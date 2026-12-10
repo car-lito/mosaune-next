@@ -1,0 +1,12 @@
+# Sorties de construction et données d'une instance locale
+/build/
+/dist/
+/data/
+node_modules/
+
+# Configuration et clés locales
+.env
+.env.*
+!.env.example
+*.private
+*.key
