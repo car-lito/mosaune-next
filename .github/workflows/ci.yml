@@ -1,0 +1,172 @@
+name: Vérifier et publier Mosaune
+
+# Every push and pull request: tests, then the amd64 and arm64 images are
+# built and started. A version tag (v0.1.0) also publishes the image
+# ghcr.io/car-lito/mosaune-next:0.1.0, only after all these checks. A
+# published number is never replaced. Nothing here deploys to a NAS: the NAS
+# changes version when its owner changes the tag in CasaOS.
+
+on:
+  push:
+    branches: [main]
+    tags: ['v*']
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: ${{ !startsWith(github.ref, 'refs/tags/') }}
+
+env:
+  IMAGE: ghcr.io/car-lito/mosaune-next
+
+jobs:
+  test:
+    name: Tests Go (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@924ae3a1cded613372ab5595356fb5720e22ba16 # v6
+        with:
+          go-version-file: go.mod
+          cache: false
+      - name: Format
+        if: runner.os == 'Linux'
+        run: test -z "$(gofmt -l .)" || { gofmt -l .; exit 1; }
+      - name: Analyse et tests
+        env:
+          CGO_ENABLED: '0'
+        run: |
+          go vet ./...
+          go test -count=1 ./...
+
+  image:
+    name: Images amd64 et arm64
+    needs: test
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    outputs:
+      version: ${{ steps.version.outputs.version }}
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - name: Identifier la version
+        id: version
+        run: |
+          if [[ "$GITHUB_REF" == refs/tags/v* ]]; then
+            version=${GITHUB_REF#refs/tags/v}
+            [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo "Étiquette invalide : $GITHUB_REF (attendu vX.Y.Z)" >&2; exit 1; }
+          else
+            version="dev-${GITHUB_SHA::7}"
+          fi
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+          echo "built=$(date -u +%Y-%m-%dT%H:%M:%SZ)" >> "$GITHUB_OUTPUT"
+      - uses: docker/setup-qemu-action@c7c53464625b32c7a7e944ae62b3e17d2b600130 # v3
+        with:
+          platforms: arm64
+      - uses: docker/setup-buildx-action@8d2750c68a42422c14e847fe6c8ac0403b4cbd6f # v3
+      - name: Construire et démarrer l'image amd64
+        uses: docker/build-push-action@10e90e3645eae34f1e60eeb005ba3a3d33f178e8 # v6
+        with:
+          context: .
+          platforms: linux/amd64
+          load: true
+          tags: mosaune-next:essai-amd64
+          build-args: |
+            VERSION=${{ steps.version.outputs.version }}
+            COMMIT=${{ github.sha }}
+            BUILT=${{ steps.version.outputs.built }}
+      - run: bash scripts/test-image.sh linux/amd64 "mosaune-next:essai-amd64=${{ steps.version.outputs.version }}"
+      - name: Construire l'image arm64
+        uses: docker/build-push-action@10e90e3645eae34f1e60eeb005ba3a3d33f178e8 # v6
+        with:
+          context: .
+          platforms: linux/arm64
+          load: true
+          tags: mosaune-next:essai-arm64
+          build-args: |
+            VERSION=${{ steps.version.outputs.version }}
+            COMMIT=${{ github.sha }}
+            BUILT=${{ steps.version.outputs.built }}
+      - name: Démarrer l'image arm64 sous émulation
+        run: bash scripts/test-image.sh linux/arm64 "mosaune-next:essai-arm64=${{ steps.version.outputs.version }}"
+
+  publish:
+    name: Publier ${{ needs.image.outputs.version }}
+    needs: image
+    if: startsWith(github.ref, 'refs/tags/v')
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    permissions:
+      contents: read
+      packages: write
+    env:
+      VERSION: ${{ needs.image.outputs.version }}
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - uses: docker/setup-qemu-action@c7c53464625b32c7a7e944ae62b3e17d2b600130 # v3
+        with:
+          platforms: arm64
+      - uses: docker/setup-buildx-action@8d2750c68a42422c14e847fe6c8ac0403b4cbd6f # v3
+      - uses: docker/login-action@c94ce9fb468520275223c153574b00df6fe4bcc9 # v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - name: Refuser un numéro déjà publié
+        run: |
+          if docker buildx imagetools inspect "$IMAGE:$VERSION" >/dev/null 2>&1; then
+            echo "$IMAGE:$VERSION existe déjà : un numéro publié n'est jamais remplacé." >&2
+            exit 1
+          fi
+      - name: Identifier la date de construction
+        id: built
+        run: echo "built=$(date -u +%Y-%m-%dT%H:%M:%SZ)" >> "$GITHUB_OUTPUT"
+      # Pushed first under the commit only; the version number is added after
+      # the pulled images pass the checks below.
+      - name: Construire et envoyer les deux architectures
+        uses: docker/build-push-action@10e90e3645eae34f1e60eeb005ba3a3d33f178e8 # v6
+        with:
+          context: .
+          platforms: linux/amd64,linux/arm64
+          push: true
+          tags: ${{ env.IMAGE }}:sha-${{ github.sha }}
+          build-args: |
+            VERSION=${{ env.VERSION }}
+            COMMIT=${{ github.sha }}
+            BUILT=${{ steps.built.outputs.built }}
+      - name: Essayer l'image envoyée (arm64), puis mise à jour et retour arrière
+        run: |
+          new="$IMAGE:sha-$GITHUB_SHA"
+          docker pull --platform linux/arm64 "$new"
+          previous=$(git tag --list 'v[0-9]*.[0-9]*.[0-9]*' --sort=-v:refname --merged "$GITHUB_SHA" | grep -vx "v$VERSION" | head -n 1 || true)
+          if [ -n "$previous" ] && docker pull --platform linux/arm64 "$IMAGE:${previous#v}"; then
+            old="$IMAGE:${previous#v}"
+            echo "Version précédente publiée : ${previous#v}"
+            bash scripts/test-image.sh linux/arm64 "$old=${previous#v}" "$new=$VERSION" "$old=${previous#v}"
+          else
+            echo "Aucune version précédente publiée : essai de la nouvelle image seule."
+            bash scripts/test-image.sh linux/arm64 "$new=$VERSION"
+          fi
+      - name: Attribuer le numéro de version
+        run: |
+          if docker buildx imagetools inspect "$IMAGE:$VERSION" >/dev/null 2>&1; then
+            echo "$IMAGE:$VERSION existe déjà." >&2
+            exit 1
+          fi
+          docker buildx imagetools create -t "$IMAGE:$VERSION" "$IMAGE:sha-$GITHUB_SHA"
+          docker buildx imagetools inspect "$IMAGE:$VERSION"

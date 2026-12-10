@@ -1,0 +1,17 @@
+# Historique
+
+## Jalon 1 — noyau vide et mise à jour (Refs #1)
+
+- **Serveur** (`cmd/mosaune`, `internal/core`).
+  - Page HTML brute, sans style (la direction visuelle viendra des maquettes) : version, révision, date de construction et de démarrage, puis « Aucune extension installée ».
+  - Routes `/api/version` (JSON) et `/healthz`. Toute autre route répond 404.
+  - En-têtes `Cache-Control: no-store` (après une mise à jour, recharger la page montre la nouvelle version) et politique de contenu fermée.
+- **Volume de données.** `instance.json` garde la version qui a créé l’instance et la version du démarrage précédent. La page montre ainsi qu’une mise à jour ou un retour arrière a conservé le même volume.
+  - Le format ne fait qu’ajouter des champs ; une version plus ancienne lit le fichier d’une plus récente.
+  - Un volume illisible ou non inscriptible est signalé sur la page, sans chemin de l’hôte, et n’est jamais écrasé.
+- **Image.** Exécutable Go statique sans CGO, compilé pour la cible sans émulation. Image `scratch`, utilisateur 65532, port 47841, contrôle de santé intégré (`-healthcheck`).
+- **CI** (`.github/workflows/ci.yml`).
+  - Formatage, analyse et tests Go sous Linux et Windows.
+  - Images amd64 et arm64 (sous émulation) démarrées comme sur le NAS : version servie, page, santé, arrêt propre.
+  - Étiquette `vX.Y.Z` : l’image est envoyée d’abord sous `sha-<commit>`, puis essayée telle que téléchargée (arm64). Si une version précédente est publiée, l’essai fait aussi mise à jour puis retour arrière sur un même volume. Ensuite seulement, le numéro `X.Y.Z` est attribué. Un numéro existant est refusé.
+- **CasaOS 0.4.15** : `deploy/casaos/docker-compose.yml` (port 47841, volume propre, aucun média, racine en lecture seule, aucun privilège) et [guide](deploy/README.md). Mise à jour et retour arrière par changement du numéro dans CasaOS.

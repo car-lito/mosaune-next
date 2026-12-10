@@ -1,0 +1,113 @@
+// Command mosaune starts the Mosaune kernel.
+//
+// Configuration comes from flags or environment variables:
+//
+//	-addr     MOSAUNE_ADDR      listening address (default 127.0.0.1:47841)
+//	-data     MOSAUNE_DATA_DIR  data folder (default ./data)
+//
+// -version prints the build and exits. -healthcheck asks the running server
+// for /healthz on the configured port and exits 0 or 1; the image uses it,
+// since it contains no shell or HTTP client.
+package main
+
+import (
+	"context"
+	"errors"
+	"flag"
+	"fmt"
+	"log"
+	"net"
+	"net/http"
+	"os"
+	"os/signal"
+	"syscall"
+	"time"
+
+	"mosaune/internal/core"
+)
+
+func main() {
+	os.Exit(run(os.Args[1:]))
+}
+
+func run(args []string) int {
+	flags := flag.NewFlagSet("mosaune", flag.ContinueOnError)
+	addr := flags.String("addr", env("MOSAUNE_ADDR", "127.0.0.1:47841"), "listening address")
+	data := flags.String("data", env("MOSAUNE_DATA_DIR", "data"), "data folder")
+	showVersion := flags.Bool("version", false, "print the version and exit")
+	health := flags.Bool("healthcheck", false, "check the running server and exit")
+	if err := flags.Parse(args); err != nil {
+		return 2
+	}
+	build := core.Current()
+	if *showVersion {
+		fmt.Println(build.Version)
+		return 0
+	}
+	if *health {
+		return healthcheck(*addr)
+	}
+
+	started := time.Now()
+	if err := os.MkdirAll(*data, 0o700); err != nil {
+		log.Printf("dossier de données : %v", err)
+	}
+	volume := core.OpenInstance(*data, build.Version, started)
+	if volume.Problem != "" {
+		log.Print(volume.Problem)
+	}
+	srv := &http.Server{
+		Addr:              *addr,
+		Handler:           (&core.Server{Build: build, Volume: volume, Started: started}).Handler(),
+		ReadHeaderTimeout: 10 * time.Second,
+		ReadTimeout:       30 * time.Second,
+		WriteTimeout:      30 * time.Second,
+		IdleTimeout:       2 * time.Minute,
+	}
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	defer stop()
+	errs := make(chan error, 1)
+	go func() { errs <- srv.ListenAndServe() }()
+	log.Printf("Mosaune %s écoute sur %s", build.Version, *addr)
+	select {
+	case err := <-errs:
+		if !errors.Is(err, http.ErrServerClosed) {
+			log.Print(err)
+			return 1
+		}
+	case <-ctx.Done():
+		shutdown, cancel := context.WithTimeout(context.Background(), 15*time.Second)
+		defer cancel()
+		if err := srv.Shutdown(shutdown); err != nil {
+			log.Print(err)
+			return 1
+		}
+	}
+	return 0
+}
+
+func env(name, fallback string) string {
+	if v := os.Getenv(name); v != "" {
+		return v
+	}
+	return fallback
+}
+
+// healthcheck reaches the local server on the configured port, whatever
+// interface it listens on.
+func healthcheck(addr string) int {
+	_, port, err := net.SplitHostPort(addr)
+	if err != nil {
+		return 1
+	}
+	client := http.Client{Timeout: 3 * time.Second}
+	resp, err := client.Get("http://" + net.JoinHostPort("127.0.0.1", port) + "/healthz")
+	if err != nil {
+		return 1
+	}
+	resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		return 1
+	}
+	return 0
+}

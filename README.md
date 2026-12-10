@@ -2,7 +2,20 @@
 
 Mosaune est un serveur multimédia personnel pour NAS. On installe les fonctions dont on a besoin. Une installation neuve ouvre une page d’accueil même si aucune famille de médias n’est installée.
 
-Ce dépôt démarre le nouveau noyau. Il contient pour l’instant le cadrage du projet. Les jalons ci-dessous décrivent les premières livraisons attendues.
+Ce dépôt démarre le nouveau noyau. Les jalons ci-dessous décrivent les premières livraisons attendues.
+
+**État : jalon 1 en cours de validation.** Le serveur (`cmd/mosaune`) affiche une page brute avec sa version et l’état de son dossier de données, et `/api/version`. Aucune extension n’existe encore. Historique : [CHANGELOG](CHANGELOG.md).
+
+## Développer
+
+Go (version de `go.mod`) suffit pour ce jalon :
+
+```sh
+go test ./...
+go run ./cmd/mosaune            # http://127.0.0.1:47841/, données dans ./data
+```
+
+Une construction locale affiche la version `dev`. Seule la CI donne un numéro, à partir de l’étiquette Git `vX.Y.Z`. Le script `scripts/test-image.sh` démarre les images comme sur le NAS : racine en lecture seule, aucun privilège, volume propre. Il est utilisé par la CI.
 
 ## Architecture
 
@@ -18,13 +31,13 @@ Les interfaces entre paquets se dessinent à partir de leur premier usage. Une f
 
 | Jalon | Preuve attendue |
 | --- | --- |
-| 1 · Noyau vide et mise à jour | Une installation de test neuve affiche sa version. Après les vérifications GitHub, une deuxième image publiée sur le canal de test est adoptée automatiquement par cette instance. La page affiche la nouvelle version. Un retour à la première image est essayé. |
+| 1 · Noyau vide et mise à jour | Une installation de test neuve affiche sa version. Après les vérifications GitHub, une deuxième image est publiée sous un nouveau numéro ; l’instance l’adopte quand ce numéro est saisi dans CasaOS. La page affiche la nouvelle version. Un retour à la première image est essayé. |
 | 2 · Films | Depuis l’installation vide, installer Films fait apparaître sa rubrique. Un dossier d’essai monté en lecture seule fournit un film visible. Retirer Films puis redémarrer laisse un noyau utilisable. Le noyau n’a besoin d’aucune règle particulière aux films. |
 | 3 · Première lecture | Ouvrir la fiche du film local et lire un fichier dans un format pris en charge par le navigateur, via le lecteur vidéo séparé. Avec une clé disponible, activer TMDB enrichit la fiche. La lecture locale fonctionne aussi sans fournisseur. |
 
 ## Développement et essai sur NAS
 
-Le développement se fait sur PC et la vérification automatisée sur GitHub. Le canal de test distribue une image Linux ARM64 construite par la CI après réussite des contrôles. Chaque publication doit pouvoir être identifiée et la version précédente retrouvée. Le mécanisme de mise à jour devra être choisi et essayé avec CasaOS 0.4.15.
+Le développement se fait sur PC et la vérification automatisée sur GitHub. La CI construit l’image Linux ARM64 (et amd64) et la publie après réussite des contrôles. Chaque version porte un numéro fixe, jamais remplacé : `ghcr.io/car-lito/mosaune-next:X.Y.Z`. Le NAS se met à jour à la demande : on change ce numéro dans les paramètres de l’application CasaOS. Le retour arrière se fait de la même façon. Aucun service de mise à jour n’est intégré à Mosaune. Voir le [guide de l’instance d’essai](deploy/README.md).
 
 L’instance d’essai sur NAS dispose de son propre port et de son propre volume de données. Le premier jalon se teste sans média. Le deuxième utilise un petit dossier d’essai monté en lecture seule. La compilation et les suites de tests tournent hors du NAS.
 

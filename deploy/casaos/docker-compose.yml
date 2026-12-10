@@ -1,0 +1,67 @@
+# Mosaune — instance d'essai du jalon 1 pour CasaOS 0.4.15.
+# Port propre (47841), volume propre, aucun accès aux médias.
+# Mise à jour ou retour arrière : changer le numéro après "mosaune-next:"
+# dans les paramètres de l'application CasaOS, puis enregistrer.
+# Guide : https://github.com/car-lito/mosaune-next/blob/main/deploy/README.md
+name: mosaune-next
+services:
+  mosaune-next:
+    image: ghcr.io/car-lito/mosaune-next:0.1.0
+    container_name: mosaune-next
+    user: "65532:65532"
+    environment:
+      TZ: Europe/Brussels
+    ports:
+      - target: 47841
+        published: "47841"
+        protocol: tcp
+    volumes:
+      - type: bind
+        source: /DATA/AppData/mosaune-next/data
+        target: /data
+        bind:
+          create_host_path: true
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    pids_limit: 64
+    stop_grace_period: 20s
+    restart: unless-stopped
+    x-casaos:
+      envs:
+        - container: TZ
+          description:
+            en_US: Time zone
+            fr_FR: Fuseau horaire
+      ports:
+        - container: "47841"
+          description:
+            en_US: Web page (HTTP, local network)
+            fr_FR: Page web (HTTP, réseau local)
+      volumes:
+        - container: /data
+          description:
+            en_US: Data of this test instance only, kept across updates
+            fr_FR: Données de cette seule instance d'essai, conservées lors des mises à jour
+x-casaos:
+  architectures: [arm64, amd64]
+  main: mosaune-next
+  author: car-lito
+  developer: car-lito
+  category: Media
+  index: /
+  port_map: "47841"
+  scheme: http
+  title:
+    en_US: Mosaune (test)
+    fr_FR: Mosaune (essai)
+  tagline:
+    en_US: New kernel, milestone 1
+    fr_FR: Nouveau noyau, jalon 1
+  description:
+    en_US: Test instance. Shows the running version only; no media access.
+    fr_FR: Instance d'essai. Affiche seulement la version en cours ; aucun accès aux médias.
+  tips:
+    before_install:
+      en_US: "Prepare the data folder first: https://github.com/car-lito/mosaune-next/blob/main/deploy/README.md"
+      fr_FR: "Préparer d'abord le dossier de données : https://github.com/car-lito/mosaune-next/blob/main/deploy/README.md"
