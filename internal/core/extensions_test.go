@@ -253,6 +253,35 @@ func TestExtensionsReceiveMediaReadOnly(t *testing.T) {
 	}
 }
 
+func TestReadOnlyFromMountinfo(t *testing.T) {
+	table := `22 1 0:21 / / rw,relatime - overlay overlay rw
+30 22 8:1 /srv/data /data rw,relatime - ext4 /dev/sda1 rw
+31 22 8:1 /srv/films /media ro,relatime - ext4 /dev/sda1 rw
+32 31 8:1 /srv/x /media/sous\040dossier rw,relatime - ext4 /dev/sda1 rw
+33 22 8:1 /srv/y /mediatheque rw - ext4 /dev/sda1 rw
+34 22 8:1 /srv/z /pile rw - ext4 /dev/sda1 rw
+35 22 8:1 /srv/z /pile ro - ext4 /dev/sda1 rw
+`
+	for path, want := range map[string]bool{
+		"/media":                     true,
+		"/media/Film (2026)":         true,
+		"/media/sous dossier/a":      false,
+		"/mediatheque":               false,
+		"/data":                      false,
+		"/pile":                      true, // stacked: the last mount wins
+		"/ailleurs":                  false,
+		"/media/sous dossierbis/a.x": true,
+	} {
+		ro, found := readOnlyFromMountinfo(table, path)
+		if !found || ro != want {
+			t.Errorf("%s: ro=%v found=%v, want %v", path, ro, found, want)
+		}
+	}
+	if _, found := readOnlyFromMountinfo("", "/media"); found {
+		t.Fatal("empty table")
+	}
+}
+
 func TestOpenMedia(t *testing.T) {
 	dir := t.TempDir()
 	if st := OpenMedia(""); st.FS != nil || st.Problem == "" {
