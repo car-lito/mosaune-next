@@ -115,7 +115,8 @@ func TestPages(t *testing.T) {
 	if code != 200 || !strings.Contains(body, "6 film(s)") || !strings.Contains(body, "Film d&#39;essai</a> (2026)") {
 		t.Fatal(code, body)
 	}
-	if strings.Contains(body, "style") {
+	// Only the theme's tokens, never a style of its own.
+	if strings.Contains(body, "<style") || strings.Contains(body, "style=") || !strings.Contains(body, `href="/noyau/theme.css"`) {
 		t.Fatal("raw page must not fix a style")
 	}
 	list, _ := Scan(context.Background(), sampleMedia(), defaultLimits)
@@ -166,6 +167,58 @@ func TestScanDoesNotWriteMedia(t *testing.T) {
 	}
 	if after := snapshot(t, dir); after != before {
 		t.Fatalf("media changed:\n%s\n%s", before, after)
+	}
+}
+
+type player struct{ prefix string }
+
+func (p player) Provider(c string) (string, bool) {
+	return p.prefix, c == extension.VideoPlayer && p.prefix != ""
+}
+
+// The detail page offers Lire only with a player; the file is served with
+// ranges, from the index only.
+func TestPlayback(t *testing.T) {
+	media := fstest.MapFS{"Essai (2026)/Essai (2026).mp4": {Data: []byte("0123456789abcdef"), ModTime: time.Date(2026, 1, 2, 3, 4, 5, 0, time.UTC)}}
+	list, _ := Scan(context.Background(), media, defaultLimits)
+	id := list[0].ID
+
+	run, _ := start(t, extension.Env{Media: media, Services: player{}})
+	if _, body := get(t, run, "/fiche/"+id); strings.Contains(body, "data-mosaune-lire") || !strings.Contains(body, "Aucun lecteur vidéo") {
+		t.Fatal("Lire without a player", body)
+	}
+
+	run, _ = start(t, extension.Env{Media: media, Services: player{"/x/lecteur/"}})
+	_, body := get(t, run, "/fiche/"+id)
+	for _, want := range []string{
+		`<script type="module" src="/x/lecteur/lecteur.js"></script>`,
+		`<script type="module" src="/noyau/mosaune.js"></script>`,
+		`data-mosaune-lire data-src="../fichier/` + id + `" data-titre="Essai (2026)" data-type="video/mp4">Lire</button>`,
+	} {
+		if !strings.Contains(body, want) {
+			t.Fatalf("missing %s in\n%s", want, body)
+		}
+	}
+
+	r := httptest.NewRequest(http.MethodGet, "/fichier/"+id, nil)
+	r.Header.Set("Range", "bytes=4-7")
+	w := httptest.NewRecorder()
+	run.ServeHTTP(w, r)
+	if w.Code != http.StatusPartialContent || w.Body.String() != "4567" || w.Header().Get("Content-Type") != "video/mp4" || w.Header().Get("Content-Range") != "bytes 4-7/16" {
+		t.Fatal(w.Code, w.Header(), w.Body.String())
+	}
+	if code, body := get(t, run, "/fichier/"+id); code != 200 || body != "0123456789abcdef" {
+		t.Fatal(code, body)
+	}
+	for _, p := range []string{"/fichier/inconnu", "/fichier/..%2f..%2fetc%2fpasswd", "/fichier/"} {
+		if code, _ := get(t, run, p); code != 404 {
+			t.Fatal(p, code)
+		}
+	}
+	// A file gone since indexing answers 404, not an error page.
+	delete(media, "Essai (2026)/Essai (2026).mp4")
+	if code, _ := get(t, run, "/fichier/"+id); code != 404 {
+		t.Fatal("removed file", code)
 	}
 }
 

@@ -1,0 +1,45 @@
+/*
+ * Thème sobre de Mosaune, en attendant les maquettes Figma.
+ *
+ * Un thème déclare des jetons (variables CSS) ; les écrans et les extensions
+ * ne fixent pas de couleurs à eux seuls. Les pages restent brutes : ce
+ * fichier ne met en forme que ce que Mosaune ajoute (le lecteur).
+ *
+ * Jetons du lecteur vidéo, modifiables par un thème :
+ *   --lecteur-zones-grand, --lecteur-colonnes-grand    disposition des commandes en grand
+ *   --lecteur-zones-bandeau, --lecteur-colonnes-bandeau disposition du bandeau
+ *   --lecteur-bandeau-hauteur, --lecteur-apercu-largeur
+ * Zones disponibles : lecture position barre duree muet volume plein-ecran
+ * reduire agrandir fermer, et pour le bandeau video titre.
+ * Chaque élément du lecteur est aussi exposé comme « part » CSS
+ * (mosaune-lecteur::part(bouton lecture) { … }).
+ */
+:root {
+  --mosaune-police: system-ui, sans-serif;
+  --mosaune-fond: Canvas;
+  --mosaune-texte: CanvasText;
+  --mosaune-surface: color-mix(in srgb, Canvas 90%, CanvasText);
+  --mosaune-bordure: color-mix(in srgb, Canvas 65%, CanvasText);
+  --mosaune-accent: LinkText;
+  --mosaune-focus: Highlight;
+  --mosaune-rayon: 0.375rem;
+  --mosaune-espace: 0.5rem;
+
+  --mosaune-video-fond: #000;
+  --mosaune-video-texte: #fff;
+  --mosaune-video-voile: rgb(0 0 0 / 0.6);
+  --mosaune-video-piste: rgb(255 255 255 / 0.3);
+  --mosaune-video-chargee: rgb(255 255 255 / 0.5);
+  --mosaune-video-lue: #fff;
+
+  --lecteur-bandeau-hauteur: 4.5rem;
+  --lecteur-apercu-largeur: 8rem;
+}
+
+/* La page laisse la place du bandeau et ne défile pas sous le lecteur en grand. */
+html[data-mosaune-lecteur="bandeau"] body {
+  padding-bottom: calc(var(--lecteur-bandeau-hauteur) + var(--mosaune-espace));
+}
+html[data-mosaune-lecteur="grand"] {
+  overflow: hidden;
+}

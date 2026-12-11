@@ -1,4 +1,4 @@
-# Mosaune — instance d'essai pour CasaOS 0.4.15 (jalon 2 : extension Films).
+# Mosaune — instance d'essai pour CasaOS 0.4.15 (jalon 3 : lecteur vidéo).
 # Port propre (47841), volume propre, un dossier d'essai monté en lecture seule.
 # Mise à jour ou retour arrière : changer le numéro après "mosaune-next:"
 # dans les paramètres de l'application CasaOS, puis enregistrer.
@@ -6,7 +6,7 @@
 name: mosaune-next
 services:
   mosaune-next:
-    image: ghcr.io/car-lito/mosaune-next:0.2.1
+    image: ghcr.io/car-lito/mosaune-next:0.3.0
     container_name: mosaune-next
     user: "65532:65532"
     environment:
@@ -66,11 +66,11 @@ x-casaos:
     en_US: Mosaune (test)
     fr_FR: Mosaune (essai)
   tagline:
-    en_US: New kernel, milestone 2 (Films)
-    fr_FR: Nouveau noyau, jalon 2 (Films)
+    en_US: New kernel, milestone 3 (video player)
+    fr_FR: Nouveau noyau, jalon 3 (lecteur vidéo)
   description:
-    en_US: Test instance. Kernel page with its version; the Films extension can be installed from it and reads a test folder, read-only.
-    fr_FR: Instance d'essai. Page du noyau avec sa version ; l'extension Films s'y installe et lit un dossier d'essai, en lecture seule.
+    en_US: Test instance. Kernel page with its version; the Films extension and its video player can be installed from it and read a test folder, read-only.
+    fr_FR: Instance d'essai. Page du noyau avec sa version ; l'extension Films et son lecteur vidéo s'y installent et lisent un dossier d'essai, en lecture seule.
   tips:
     before_install:
       en_US: "Prepare the data and test media folders first: https://github.com/car-lito/mosaune-next/blob/main/deploy/README.md"

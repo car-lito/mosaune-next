@@ -27,7 +27,33 @@ type Manifest struct {
 	ID      string // stable identifier, also the URL prefix /x/<id>/
 	Name    string // shown on the home page
 	Summary string // one sentence shown before installation
+	// Provides lists the capabilities this extension offers to others, for
+	// example VideoPlayer. Any extension providing a capability can replace
+	// another one: users of the capability know only its contract.
+	Provides []string
+	// Needs lists the capabilities this extension uses. Installing it also
+	// installs a provider from this image when none is installed; a provider
+	// still needed cannot be removed.
+	Needs []string
 }
+
+// VideoPlayer is the capability of the video player. Its provider serves
+// lecteur.js under its prefix. A page that loads that module script gets a
+// working player for every element carrying the attribute
+// data-mosaune-lire, with:
+//
+//	data-src    the address of the file (relative to the page or absolute,
+//	            same origin, supporting HTTP ranges)
+//	data-titre  the title shown by the player
+//	data-type   the MIME type of the file, when known
+//
+// The page must also load the kernel's /noyau/mosaune.js and
+// /noyau/theme.css: the player keeps playing in a strip at the bottom while
+// the user moves through Mosaune, and follows the theme tokens.
+const VideoPlayer = "lecteur-video"
+
+// ValidCapability reports whether name can be used as a capability.
+func ValidCapability(name string) bool { return validID.MatchString(name) }
 
 var validID = regexp.MustCompile(`^[a-z][a-z0-9-]{0,31}$`)
 
@@ -51,6 +77,16 @@ type Env struct {
 	// mounted.
 	Media fs.FS
 	Log   *log.Logger
+	// Services finds the providers of capabilities at the time of a
+	// request. Never nil.
+	Services Services
+}
+
+// Services is the kernel's directory of capabilities.
+type Services interface {
+	// Provider returns the URL prefix ("/x/<id>/") of the running extension
+	// that provides the capability, or false when there is none.
+	Provider(capability string) (prefix string, ok bool)
 }
 
 // Section is an entry the extension adds to the home page.

@@ -30,6 +30,9 @@ type installedList struct {
 type installedEntry struct {
 	ID        string    `json:"id"`
 	Installed time.Time `json:"installed"`
+	// Auto marks an extension installed only because another one needed
+	// it. It is removed with the last extension that needs it.
+	Auto bool `json:"auto,omitempty"`
 }
 
 // Extensions installs, starts, serves and removes the extensions built into
@@ -64,6 +67,11 @@ type ExtensionState struct {
 	Running   bool                `json:"running"`
 	Problem   string              `json:"problem,omitempty"`
 	Sections  []extension.Section `json:"sections,omitempty"`
+	// Auto: installed only because another extension needs it.
+	Auto bool `json:"auto,omitempty"`
+	// UsedBy names the installed extensions that need this one; it cannot
+	// be removed before them.
+	UsedBy []string `json:"usedBy,omitempty"`
 }
 
 // OpenExtensions reads the installed list and starts every installed
@@ -79,9 +87,15 @@ func OpenExtensions(dataDir string, media fs.FS, available []extension.Extension
 		problems:  map[string]string{},
 	}
 	for _, ext := range available {
-		id := ext.Manifest().ID
+		m := ext.Manifest()
+		id := m.ID
 		if !extension.ValidID(id) || e.available[id] != nil {
 			panic("extension: identifiant invalide ou en double : " + id)
+		}
+		for _, c := range append(append([]string(nil), m.Provides...), m.Needs...) {
+			if !extension.ValidCapability(c) {
+				panic("extension " + id + " : capacité invalide : " + c)
+			}
 		}
 		e.available[id] = ext
 		e.order = append(e.order, id)
@@ -105,6 +119,8 @@ func OpenExtensions(dataDir string, media fs.FS, available []extension.Extension
 		}
 	}
 
+	e.completeNeeds(time.Now())
+
 	for _, entry := range e.installed {
 		ext := e.available[entry.ID]
 		if ext == nil {
@@ -117,6 +133,44 @@ func OpenExtensions(dataDir string, media fs.FS, available []extension.Extension
 		}
 	}
 	return e
+}
+
+// completeNeeds installs, at startup, the providers that installed
+// extensions need but lack: Films installed by 0.2.x gets its player when
+// the instance moves to a version that has one. Nothing is written when
+// nothing is missing, or when the list could not be read.
+func (e *Extensions) completeNeeds(now time.Time) {
+	if e.fileProblem != "" {
+		return
+	}
+	var added []installedEntry
+	planned := map[string]bool{}
+	for _, entry := range e.installed {
+		if e.available[entry.ID] == nil {
+			continue
+		}
+		plan, err := e.plan(entry.ID, planned)
+		if err != nil {
+			e.problems[entry.ID] = err.Error()
+			continue
+		}
+		for _, p := range plan {
+			if !e.isInstalled(p) {
+				added = append(added, installedEntry{ID: p, Installed: now.UTC(), Auto: true})
+			}
+		}
+	}
+	if added == nil {
+		return
+	}
+	next := append(append([]installedEntry(nil), e.installed...), added...)
+	if err := e.save(next); err != nil {
+		for _, a := range added {
+			e.problems[a.ID] = "Nécessaire à une extension installée, mais " + err.Error() + "."
+		}
+		return
+	}
+	e.installed = next
 }
 
 func (e *Extensions) isInstalled(id string) bool {
@@ -140,9 +194,10 @@ func (e *Extensions) start(ext extension.Extension) error {
 		return fmt.Errorf("dossier de l’extension : %s", describe(err))
 	}
 	run, err := ext.Start(extension.Env{
-		Data:  dir,
-		Media: e.media,
-		Log:   log.New(log.Writer(), id+" : ", log.Flags()),
+		Data:     dir,
+		Media:    e.media,
+		Log:      log.New(log.Writer(), id+" : ", log.Flags()),
+		Services: e,
 	})
 	if err != nil {
 		return err
@@ -178,12 +233,12 @@ var ErrUnknownExtension = errors.New("extension inconnue")
 // ErrRemovalInProgress is returned while an extension is being removed.
 var ErrRemovalInProgress = errors.New("le retrait de cette extension est en cours ; réessayez dans un instant")
 
-// Install activates an extension built into this image and records it.
+// Install activates an extension built into this image and records it,
+// with a provider for each capability it needs when none is installed.
 func (e *Extensions) Install(id string, now time.Time) error {
 	e.mu.Lock()
 	defer e.mu.Unlock()
-	ext := e.available[id]
-	if ext == nil {
+	if e.available[id] == nil {
 		return ErrUnknownExtension
 	}
 	if e.fileProblem != "" {
@@ -193,79 +248,232 @@ func (e *Extensions) Install(id string, now time.Time) error {
 		// Its folder still belongs to the previous installation.
 		return ErrRemovalInProgress
 	}
-	if e.isInstalled(id) {
-		return nil
+	next := append([]installedEntry(nil), e.installed...)
+	for i, entry := range next {
+		if entry.ID == id {
+			if !entry.Auto {
+				return nil
+			}
+			// Asked for explicitly now: it stays when its users go.
+			next[i].Auto = false
+			if err := e.save(next); err != nil {
+				return err
+			}
+			e.installed = next
+			return nil
+		}
 	}
-	next := append(append([]installedEntry(nil), e.installed...), installedEntry{ID: id, Installed: now.UTC()})
+	plan, err := e.plan(id, map[string]bool{})
+	if err != nil {
+		return err
+	}
+	for _, p := range plan {
+		next = append(next, installedEntry{ID: p, Installed: now.UTC(), Auto: p != id})
+	}
 	if err := e.save(next); err != nil {
 		return err
 	}
 	e.installed = next
-	if err := e.start(ext); err != nil {
-		e.problems[id] = "Démarrage impossible : " + err.Error()
-		return err
+	var first error
+	for _, p := range plan {
+		if err := e.start(e.available[p]); err != nil {
+			e.problems[p] = "Démarrage impossible : " + err.Error()
+			if first == nil {
+				first = fmt.Errorf("%s : %w", e.available[p].Manifest().Name, err)
+			}
+		}
 	}
-	return nil
+	return first
+}
+
+// plan lists, dependencies first, what installing id adds. Called with the
+// lock held.
+func (e *Extensions) plan(id string, seen map[string]bool) ([]string, error) {
+	if seen[id] {
+		return nil, nil
+	}
+	seen[id] = true
+	var out []string
+	for _, c := range e.available[id].Manifest().Needs {
+		if e.providerOf(c, seen) != "" {
+			continue
+		}
+		p := ""
+		for _, cand := range e.order {
+			if cand != id && !e.retiring[cand] && provides(e.available[cand], c) {
+				p = cand
+				break
+			}
+		}
+		if p == "" {
+			return nil, fmt.Errorf("aucune extension de cette version ne fournit « %s », nécessaire à %s", c, e.available[id].Manifest().Name)
+		}
+		sub, err := e.plan(p, seen)
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, sub...)
+	}
+	return append(out, id), nil
+}
+
+// providerOf returns an installed (or planned) extension providing c.
+func (e *Extensions) providerOf(c string, planned map[string]bool) string {
+	for _, id := range e.order {
+		if (e.isInstalled(id) || planned[id]) && provides(e.available[id], c) {
+			return id
+		}
+	}
+	return ""
+}
+
+func provides(ext extension.Extension, c string) bool {
+	for _, p := range ext.Manifest().Provides {
+		if p == c {
+			return true
+		}
+	}
+	return false
+}
+
+// usedBy names the installed extensions, other than those in leaving, that
+// need a capability only id provides among the installed ones that stay.
+// Called with the lock held.
+func (e *Extensions) usedBy(id string, leaving map[string]bool) []string {
+	var users []string
+	for _, entry := range e.installed {
+		user := e.available[entry.ID]
+		if user == nil || entry.ID == id || leaving[entry.ID] {
+			continue
+		}
+		for _, c := range user.Manifest().Needs {
+			if !provides(e.available[id], c) {
+				continue
+			}
+			other := false
+			for _, o := range e.installed {
+				if o.ID != id && !leaving[o.ID] && e.available[o.ID] != nil && provides(e.available[o.ID], c) {
+					other = true
+				}
+			}
+			if !other {
+				users = append(users, user.Manifest().Name)
+				break
+			}
+		}
+	}
+	return users
+}
+
+// Provider implements extension.Services. It must not be called from Start.
+func (e *Extensions) Provider(capability string) (string, bool) {
+	e.mu.RLock()
+	defer e.mu.RUnlock()
+	for _, id := range e.order {
+		if e.running[id] != nil && provides(e.available[id], capability) {
+			return "/x/" + id + "/", true
+		}
+	}
+	return "", false
 }
 
 // Remove stops an extension, forgets it and deletes its private data. Its
 // pages answer 404 from the moment it is forgotten. Its requests still in
 // progress are cancelled and awaited before its data is deleted, without
 // holding the lock, so the other extensions keep working meanwhile.
+//
+// The extensions installed only for it and needed by no other one leave
+// with it.
 func (e *Extensions) Remove(id string) error {
-	in, removed, err := e.detach(id)
-	if err != nil || !removed {
+	leaving, err := e.detach(id)
+	if err != nil {
 		return err
 	}
-	if in != nil {
-		in.stop(id)
+	var failed []string
+	for _, l := range leaving {
+		if l.in != nil {
+			l.in.stop(l.id)
+		}
+		if err := os.RemoveAll(e.dataFor(l.id)); err != nil {
+			failed = append(failed, fmt.Sprintf("%s (%s)", l.id, describe(err)))
+		}
 	}
-	err = os.RemoveAll(e.dataFor(id))
 	e.mu.Lock()
-	delete(e.retiring, id)
+	for _, l := range leaving {
+		delete(e.retiring, l.id)
+	}
 	e.mu.Unlock()
-	if err != nil {
-		return fmt.Errorf("extension retirée, mais ses données n’ont pas pu être effacées (%s)", describe(err))
+	if failed != nil {
+		return fmt.Errorf("extension retirée, mais des données n’ont pas pu être effacées : %s", strings.Join(failed, ", "))
 	}
 	return nil
 }
 
-// detach records the removal and takes the extension out of service. When
-// removed is true the caller owns the returned instance (nil if it was not
-// running) and must clear the retiring mark once the data is deleted.
-func (e *Extensions) detach(id string) (in *instance, removed bool, err error) {
+// ErrStillNeeded is returned when removing an extension others need.
+var ErrStillNeeded = errors.New("extension encore utilisée")
+
+type leavingExtension struct {
+	id string
+	in *instance // nil if it was not running
+}
+
+// detach records the removal and takes the extensions out of service. The
+// caller then owns the returned instances and must clear their retiring
+// marks once their data is deleted. Nothing to do returns nil.
+func (e *Extensions) detach(id string) ([]leavingExtension, error) {
 	e.mu.Lock()
 	defer e.mu.Unlock()
 	if !extension.ValidID(id) {
-		return nil, false, ErrUnknownExtension
+		return nil, ErrUnknownExtension
 	}
 	if e.fileProblem != "" {
-		return nil, false, errors.New(e.fileProblem)
+		return nil, errors.New(e.fileProblem)
 	}
 	if e.retiring[id] {
-		return nil, false, ErrRemovalInProgress
+		return nil, ErrRemovalInProgress
 	}
 	if !e.isInstalled(id) {
 		if e.available[id] == nil {
-			return nil, false, ErrUnknownExtension
+			return nil, ErrUnknownExtension
 		}
-		return nil, false, nil
+		return nil, nil
+	}
+	leaving := map[string]bool{id: true}
+	if e.available[id] != nil {
+		if users := e.usedBy(id, leaving); users != nil {
+			return nil, fmt.Errorf("%w : %s sert à %s ; retirez d’abord %s", ErrStillNeeded, e.available[id].Manifest().Name, strings.Join(users, ", "), strings.Join(users, ", "))
+		}
+	}
+	// Extensions installed only for others leave once nobody needs them.
+	for changed := true; changed; {
+		changed = false
+		for _, entry := range e.installed {
+			if entry.Auto && !leaving[entry.ID] && e.available[entry.ID] != nil && !e.retiring[entry.ID] && e.usedBy(entry.ID, leaving) == nil {
+				leaving[entry.ID] = true
+				changed = true
+			}
+		}
 	}
 	var next []installedEntry
+	var out []leavingExtension
 	for _, entry := range e.installed {
-		if entry.ID != id {
+		if !leaving[entry.ID] {
 			next = append(next, entry)
+			continue
 		}
+		out = append(out, leavingExtension{id: entry.ID})
 	}
 	if err := e.save(next); err != nil {
-		return nil, false, err
+		return nil, err
 	}
 	e.installed = next
-	in = e.running[id]
-	delete(e.running, id)
-	delete(e.problems, id)
-	e.retiring[id] = true
-	return in, true, nil
+	for i := range out {
+		out[i].in = e.running[out[i].id]
+		delete(e.running, out[i].id)
+		delete(e.problems, out[i].id)
+		e.retiring[out[i].id] = true
+	}
+	return out, nil
 }
 
 func (e *Extensions) save(list []installedEntry) error {
@@ -287,6 +495,12 @@ func (e *Extensions) States() []ExtensionState {
 	for _, id := range e.order {
 		m := e.available[id].Manifest()
 		st := ExtensionState{ID: id, Name: m.Name, Summary: m.Summary, Available: true, Installed: e.isInstalled(id), Problem: e.problems[id]}
+		for _, entry := range e.installed {
+			if entry.ID == id {
+				st.Auto = entry.Auto
+				st.UsedBy = e.usedBy(id, nil)
+			}
+		}
 		if in := e.running[id]; in != nil {
 			st.Running = true
 			st.Sections = in.run.Sections()

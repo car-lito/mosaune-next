@@ -62,6 +62,7 @@ func run(args []string) int {
 		log.Print(volume.Problem)
 	}
 	media := core.OpenMedia(*mediaDir)
+	defer media.Close()
 	if media.Problem != "" {
 		log.Print(media.Problem)
 	}

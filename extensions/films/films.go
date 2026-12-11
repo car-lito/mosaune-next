@@ -11,9 +11,13 @@ import (
 	"errors"
 	"fmt"
 	"html/template"
+	"io"
+	"mime"
 	"net/http"
 	"os"
+	"path"
 	"path/filepath"
+	"strings"
 	"sync"
 	"time"
 
@@ -28,7 +32,13 @@ type films struct{ limits Limits }
 func New() extension.Extension { return films{limits: defaultLimits} }
 
 func (films) Manifest() extension.Manifest {
-	return extension.Manifest{ID: "films", Name: "Films", Summary: "Rubrique Films : classement, indexation des fichiers vidéo du dossier médias et fiches."}
+	return extension.Manifest{
+		ID:      "films",
+		Name:    "Films",
+		Summary: "Rubrique Films : classement, indexation des fichiers vidéo du dossier médias, fiches et lecture.",
+		// The player is a separate extension, shared with Séries.
+		Needs: []string{extension.VideoPlayer},
+	}
 }
 
 type savedIndex struct {
@@ -53,6 +63,7 @@ func (f films) Start(env extension.Env) (extension.Running, error) {
 	r := &running{env: env, limits: f.limits, mux: http.NewServeMux()}
 	r.mux.HandleFunc("GET /{$}", r.list)
 	r.mux.HandleFunc("GET /fiche/{id}", r.detail)
+	r.mux.HandleFunc("GET /fichier/{id}", r.file)
 	r.mux.HandleFunc("POST /reindex", r.reindex)
 	r.index(context.Background())
 	return r, nil
@@ -189,12 +200,76 @@ func (r *running) detail(w http.ResponseWriter, req *http.Request) {
 		http.NotFound(w, req)
 		return
 	}
-	w.Header().Set("Content-Type", "text/html; charset=utf-8")
-	_ = detailTemplate.Execute(w, struct {
+	data := struct {
 		Film     Film
 		Size     string
 		Modified string
-	}{film, formatSize(film.Size), formatTime(film.Modified)})
+		Player   string // prefix of the video player, "" without one
+		Type     string
+	}{Film: film, Size: formatSize(film.Size), Modified: formatTime(film.Modified), Type: mimeType(film.Path)}
+	if r.env.Services != nil {
+		data.Player, _ = r.env.Services.Provider(extension.VideoPlayer)
+	}
+	w.Header().Set("Content-Type", "text/html; charset=utf-8")
+	_ = detailTemplate.Execute(w, data)
+}
+
+// file serves a film for the player, with HTTP ranges so that the browser
+// can move through it. Only files of the index are served, read-only.
+func (r *running) file(w http.ResponseWriter, req *http.Request) {
+	r.mu.RLock()
+	i, ok := r.byID[req.PathValue("id")]
+	var film Film
+	if ok {
+		film = r.films[i]
+	}
+	r.mu.RUnlock()
+	if !ok || r.env.Media == nil {
+		http.NotFound(w, req)
+		return
+	}
+	f, err := r.env.Media.Open(film.Path)
+	if err != nil {
+		http.NotFound(w, req)
+		return
+	}
+	defer f.Close()
+	info, err := f.Stat()
+	if err != nil || !info.Mode().IsRegular() {
+		http.NotFound(w, req)
+		return
+	}
+	content, ok := f.(io.ReadSeeker)
+	if !ok {
+		http.Error(w, "Ce fichier ne peut pas être lu par plages.", http.StatusInternalServerError)
+		return
+	}
+	w.Header().Set("Content-Type", mimeType(film.Path))
+	// Keeps the file's own name if the user saves it.
+	w.Header().Set("Content-Disposition", mime.FormatMediaType("inline", map[string]string{"filename": path.Base(film.Path)}))
+	http.ServeContent(w, req, "", info.ModTime(), content)
+}
+
+// mimeType is the declared type of a video file. The browser still decides
+// from the content whether it can play it.
+func mimeType(p string) string {
+	switch strings.ToLower(path.Ext(p)) {
+	case ".mp4", ".m4v":
+		return "video/mp4"
+	case ".webm":
+		return "video/webm"
+	case ".mkv":
+		return "video/x-matroska"
+	case ".mov":
+		return "video/quicktime"
+	case ".avi":
+		return "video/x-msvideo"
+	case ".ts", ".m2ts":
+		return "video/mp2t"
+	case ".mpg", ".mpeg":
+		return "video/mpeg"
+	}
+	return "application/octet-stream"
 }
 
 func formatTime(t time.Time) string {
@@ -225,6 +300,8 @@ var listTemplate = template.Must(template.New("list").Parse(`<!doctype html>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Films</title>
+<link rel="stylesheet" href="/noyau/theme.css">
+<script type="module" src="/noyau/mosaune.js"></script>
 </head>
 <body>
 <p><a href="../../">Accueil</a></p>
@@ -253,17 +330,26 @@ var detailTemplate = template.Must(template.New("detail").Parse(`<!doctype html>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>{{.Film.Title}}</title>
+<link rel="stylesheet" href="/noyau/theme.css">
+<script type="module" src="/noyau/mosaune.js"></script>
+{{- with .Player}}
+<script type="module" src="{{.}}lecteur.js"></script>
+{{- end}}
 </head>
 <body>
-<p><a href="../">Films</a></p>
+<p><a href="../../../">Accueil</a> · <a href="../">Films</a></p>
 <h1 id="title">{{.Film.Title}}</h1>
+{{- if .Player}}
+<p><button type="button" id="lire" data-mosaune-lire data-src="../fichier/{{.Film.ID}}" data-titre="{{.Film.Title}}{{with .Film.Year}} ({{.}}){{end}}" data-type="{{.Type}}">Lire</button></p>
+{{- else}}
+<p>Aucun lecteur vidéo n’est installé.</p>
+{{- end}}
 <dl>
 <dt>Année</dt><dd id="year">{{if .Film.Year}}{{.Film.Year}}{{else}}inconnue{{end}}</dd>
 <dt>Fichier</dt><dd><code id="path">{{.Film.Path}}</code></dd>
 <dt>Taille</dt><dd>{{.Size}}</dd>
 <dt>Modifié le</dt><dd>{{.Modified}}</dd>
 </dl>
-<p>La lecture et les informations des fournisseurs arrivent au jalon suivant.</p>
 </body>
 </html>
 `))

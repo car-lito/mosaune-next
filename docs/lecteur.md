@@ -1,0 +1,119 @@
+# Lecteur vidéo
+
+Le lecteur est une extension à part, `lecteur` (`extensions/lecteur`). Elle fournit la capacité `lecteur-video`. Films en a besoin : l’installer installe aussi le lecteur, et le lecteur part avec Films s’il avait été installé pour lui. Séries utilisera la même capacité, donc le même lecteur. Une autre extension qui fournit `lecteur-video` peut le remplacer sans toucher aux familles.
+
+## Ce que fait la première version
+
+- Le navigateur décode la vidéo dans un élément `<video>` sans l’attribut `controls` : sa barre de lecture n’apparaît jamais. Son menu contextuel, qui proposerait « afficher les commandes », est désactivé sur la vidéo.
+- Commandes Mosaune :
+  - lecture et pause ;
+  - position et durée ;
+  - barre de position (clic, glisser, clavier) ;
+  - son coupé et volume, mémorisés dans le navigateur ;
+  - plein écran ;
+  - réduction dans un bandeau ;
+  - fermeture.
+- **Bandeau** : en changeant de page dans Mosaune, la vidéo continue en bas de l’écran, avec un aperçu, le titre, la position, la lecture et la pause. Cliquer l’aperçu rouvre la vidéo en grand au même instant. C’est le même élément vidéo qui continue : rien n’est rechargé.
+- **Clavier** :
+  - Espace ou K : lecture et pause ;
+  - ← et → : 5 secondes en arrière ou en avant ;
+  - J et L : 10 secondes en arrière ou en avant ;
+  - ↑ et ↓ : volume ;
+  - M : couper le son ;
+  - F : plein écran ;
+  - Échap : bandeau.
+
+  Les deux barres se règlent aussi aux flèches, à Début, Fin et Page.
+- **Formats** : un fichier que le navigateur ne sait pas lire affiche un message clair. La lecture n’est jamais présentée comme réussie.
+
+Le navigateur ne connaît pas tout Mosaune : la navigation sans rechargement vient du noyau (`/noyau/mosaune.js`). Tant qu’un élément marqué `data-mosaune-persistant` est présent, ce script charge les pages et envoie les formulaires sur place. Sans lecteur ouvert, liens et formulaires restent ordinaires.
+
+## Thèmes
+
+Le thème sobre est `/noyau/theme.css`. Il ne déclare que des jetons. Un thème peut changer :
+
+- **les couleurs et les espacements** : jetons `--mosaune-*` et `--mosaune-video-*` ;
+- **la disposition** : `--lecteur-zones-grand` et `--lecteur-colonnes-grand`, `--lecteur-zones-bandeau` et `--lecteur-colonnes-bandeau`, au format des zones de grille CSS. Les zones disponibles sont `lecture position barre duree muet volume plein-ecran reduire agrandir fermer`, plus `video titre` pour le bandeau. Le test dans le navigateur inverse ainsi l’ordre des commandes ;
+- **chaque élément** : par `mosaune-lecteur::part(…)`, par exemple `::part(bouton lecture)`, `::part(barre)`, `::part(icone-lecture)`. Une icône peut être masquée et remplacée par un dessin du thème (`::part(bouton lecture)::before`).
+
+La politique de sécurité des pages interdit les styles et scripts intégrés à la page : un thème est un fichier servi par Mosaune.
+
+## Choix de la base
+
+La première version n’embarque pas de lecteur tiers. Elle dessine ses commandes au-dessus du moteur multimédia du navigateur (`HTMLMediaElement`). Il s’agit d’un seul fichier de 18 Kio sans dépendance (`lecteur.js`) et de sa feuille de style (6 Kio).
+
+Bases examinées le 11 décembre 2026 :
+
+| Base | Licence | État | Pourquoi pas maintenant |
+|---|---|---|---|
+| Video.js 10 (`@videojs/html`) | Apache-2.0 | Réécriture qui réunit Video.js, Plyr, Vidstack et Media Chrome. Stable depuis le 1er octobre 2026, version 10.9.0 le 11 décembre. | Neuf versions mineures en dix semaines : l’interface bouge encore. Le paquet fait 14 Mo décompressés avec sept paquets internes. À réévaluer quand son rythme se sera posé. |
+| Media Chrome | MIT | 4.19.5 du 12 novembre 2026 | Son équipe travaille désormais sur Video.js 10, qui le remplace. Les versions s’espacent et le dépôt n’a pas de politique de sécurité publiée. |
+| Vidstack | MIT | 1.15.7 | Fusionné dans Video.js 10. |
+| Plyr | MIT | 3.8.5 | Interface imposée, difficile à redisposer entièrement. Dépend de polyfills. |
+
+Ce choix tient les critères de #6 :
+
+- **Licence** : le code est celui du projet, sans licence tierce à suivre.
+- **Correctifs de sécurité** : il n’y a pas de dépendance à surveiller. Le décodage reste celui du navigateur, mis à jour avec lui.
+- **Poids** : le paquet est léger, ce qui compte sur le Pi.
+- **Contrôle de l’interface** : toutes les commandes visibles sont celles de Mosaune.
+
+Pour les qualités multiples et les pistes audio, le moteur prévu est **hls.js** :
+
+- licence Apache-2.0, sans dépendance, politique de sécurité publiée ;
+- version 1.7.5 du 8 décembre 2026 ;
+- il ne fournit pas d’interface, seulement la lecture adaptative, sous nos commandes.
+
+Il ne sera ajouté qu’avec un serveur qui produit réellement plusieurs flux. Remplacer la base reste possible : c’est une autre extension qui fournit `lecteur-video`.
+
+## Formats : lecture directe ou traitement sur le serveur
+
+« Direct » signifie que le navigateur lit le fichier tel quel, sans travail du serveur. C’est le cas du premier parcours (MP4 H.264/AAC).
+
+| Élément | Lecture directe (navigateurs Chromium : Chrome, Brave, Chromium du Pi) | Sinon |
+|---|---|---|
+| Conteneur MP4, M4V, WebM | oui | — |
+| Conteneur MOV | souvent, si les codecs sont pris en charge | remuxage |
+| Conteneur MKV | non garanti | **remuxage** en MP4 ou HLS, sans réencodage, léger |
+| Conteneurs AVI, MPEG-TS, MPEG-PS | non | remuxage, ou transcodage si le codec l’exige |
+| Vidéo H.264 8 bits | oui | — |
+| Vidéo VP8, VP9 | oui | — |
+| Vidéo AV1 | oui, en logiciel | peut être trop lourd pour un Pi (à mesurer) |
+| Vidéo HEVC (H.265) | seulement avec un décodeur matériel exposé au navigateur ; à mesurer sur le Pi | **transcodage** |
+| Vidéo H.264 10 bits, MPEG-2, MPEG-4 partie 2 (DivX, Xvid), VC-1 | non | **transcodage** (lourd) |
+| Audio AAC, MP3, Opus, Vorbis, FLAC | oui | — |
+| Audio AC-3, E-AC-3, DTS, TrueHD | non dans Chrome et Brave | **conversion audio seule**, modérée |
+| Sous-titres WebVTT, SRT | oui après conversion SRT → WebVTT, triviale | — |
+| Sous-titres image (PGS, VobSub) | non | incrustation = transcodage vidéo (lourd) |
+
+Trois niveaux de traitement serveur :
+
+1. **Remuxage** : on change de conteneur sans recalculer les images. Faible coût, possible sur un Pi.
+2. **Conversion audio seule** : coût modéré.
+3. **Transcodage vidéo** : coûteux. Le Raspberry Pi 5 n’a pas d’encodeur H.264 matériel. Le Pi 4 en a un, limité. Rien ne sera promis sans mesure sur le matériel, et aucun succès ne sera affiché à la place d’une conversion absente.
+
+## Options prévues
+
+Chaque option ne s’affiche que si elle a un effet réel sur le média et l’appareil (critère de #6).
+
+- **Image dans l’image** : l’API Document Picture-in-Picture (navigateurs Chromium de bureau) place nos propres commandes dans la fenêtre flottante. L’image dans l’image classique imposerait celles du navigateur. Bouton affiché seulement si l’API existe.
+- **Pistes audio** : en lecture directe, Chrome et Brave n’exposent pas le choix de piste (`audioTracks` reste expérimental). Le choix passera par le serveur : remuxage en HLS avec une variante audio par piste, lue par hls.js. Bouton affiché s’il y a au moins deux pistes réellement sélectionnables.
+- **Qualités** : seulement si le serveur produit plusieurs qualités (transcodage), donc pas sans mesure sur le Pi. Bouton affiché si au moins deux qualités existent.
+- **Chapitres** : lus dans les métadonnées MP4 ou MKV par le serveur, servis en piste WebVTT de chapitres. Repères sur la barre et menu dès qu’un fichier en contient.
+- **Autres codecs** : les traitements du tableau ci-dessus, du moins coûteux au plus coûteux.
+
+## Essais
+
+- `go test ./...` : routes du lecteur, du fichier servi par plages (`Range`) et des capacités entre extensions.
+- `node tests/navigateur/lecteur.mjs <adresse> [navigateur]` : parcours complet dans un vrai navigateur sans fenêtre, piloté par son protocole de débogage, sans dépendance :
+  - Films installe le lecteur ;
+  - lecture, pause et reprise ;
+  - clic sur la barre et flèches ;
+  - volume et son coupé ;
+  - plein écran ;
+  - bandeau pendant la navigation, retour par l’aperçu au même instant ;
+  - clavier et retour arrière ;
+  - disposition changée par un jeton.
+
+  La vidéo d’essai est synthétique (`go run ./scripts/mp4-essai`). Le navigateur sans fenêtre refuse le plein écran qu’accorde une fenêtre ordinaire ; le test l’autorise par le protocole, puis clique vraiment le bouton.
+- `scripts/test-lecteur.sh` : le même parcours sur l’image Docker, avec `/media` en lecture seule. La CI le lance pour amd64 et arm64.

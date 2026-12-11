@@ -1,5 +1,26 @@
 # Historique
 
+## 0.3.0 — jalon 3 : lecteur vidéo (#6)
+
+- **Lecteur vidéo** (`extensions/lecteur`), extension distincte qui fournit la capacité `lecteur-video`. Films l’utilise, Séries l’utilisera aussi.
+  - Le navigateur décode ; il n’affiche jamais sa barre de lecture. Les commandes sont celles de Mosaune : lecture et pause, position et durée, barre de position, son coupé et volume, plein écran, réduction, fermeture.
+  - Pendant la navigation, la vidéo continue dans un bandeau en bas avec un aperçu. L’aperçu la rouvre en grand au même instant.
+  - Raccourcis clavier ; barres réglables aux flèches ; libellés pour les lecteurs d’écran.
+  - Un format illisible par le navigateur affiche un message, jamais une lecture simulée.
+  - Apparence réglable par le thème : jetons de couleur, dispositions par zones de grille, « parts » CSS pour chaque élément.
+- **Base retenue** : nos commandes sur le moteur du navigateur, sans dépendance (18 Kio). Comparaison avec Video.js 10, Media Chrome, Vidstack et Plyr, formats lus directement ou à convertir, options prévues : [docs/lecteur.md](docs/lecteur.md).
+- **Films** : bouton **Lire** sur la fiche quand un lecteur est installé. Le fichier est servi par plages (`Range`), seulement s’il figure dans l’index et seulement en lecture.
+- **Noyau.**
+  - Capacités entre extensions (`Provides`, `Needs`). Installer Films installe le lecteur. Le lecteur ne peut pas être retiré tant que Films en a besoin. Il part avec Films s’il avait été installé pour lui.
+  - Au démarrage, une extension déjà installée reçoit le fournisseur qui lui manque : Films installée en 0.2.x obtient le lecteur.
+  - `/noyau/theme.css` (thème sobre, jetons seulement) et `/noyau/mosaune.js` (navigation sur place tant que le lecteur est ouvert, liens et formulaires compris).
+  - Politique de sécurité des pages : scripts, styles et médias de Mosaune seulement, rien d’intégré à la page.
+  - Le dossier médias est ouvert avec `os.Root` : un lien symbolique qui en sort est refusé.
+- **Essais.**
+  - `scripts/mp4-essai` produit une vidéo H.264 synthétique, sans outil externe.
+  - `tests/navigateur/lecteur.mjs` joue le parcours dans un vrai navigateur sans fenêtre, sans dépendance. `scripts/test-lecteur.sh` le lance sur l’image Docker, avec `/media` en lecture seule.
+  - La CI le lance pour amd64, pour arm64 sous émulation, et sur l’image arm64 envoyée avant d’attribuer le numéro.
+
 ## 0.2.1 — correctifs du jalon 2
 
 - **Boutons refusés dans le navigateur** (#5). Dans la 0.2.0, **Installer** affichait « Demande refusée » dans Brave.

@@ -25,10 +25,12 @@ type fake struct {
 	started  *int
 	closed   *int
 	sawMedia *fs.FS
+	provides []string
+	needs    []string
 }
 
 func (f fake) Manifest() extension.Manifest {
-	return extension.Manifest{ID: f.id, Name: "Essai " + f.id, Summary: "Extension d’essai."}
+	return extension.Manifest{ID: f.id, Name: "Essai " + f.id, Summary: "Extension d’essai.", Provides: f.provides, Needs: f.needs}
 }
 
 func (f fake) Start(env extension.Env) (extension.Running, error) {
@@ -258,6 +260,156 @@ func TestExtensionsReceiveMediaReadOnly(t *testing.T) {
 	}
 }
 
+// Films needs a player: installing it brings one, the player cannot leave
+// while needed, and leaves with Films unless it was installed on purpose.
+func TestCapabilities(t *testing.T) {
+	dir := t.TempDir()
+	user := fake{id: "films", needs: []string{extension.VideoPlayer}}
+	player := fake{id: "lecteur", provides: []string{extension.VideoPlayer}}
+	h := newServer(t, dir, user, player)
+	installed := func() map[string]bool {
+		var list installedList
+		raw, _ := os.ReadFile(filepath.Join(dir, extensionsFile))
+		if err := json.Unmarshal(raw, &list); err != nil {
+			t.Fatal(err)
+		}
+		out := map[string]bool{}
+		for _, e := range list.Installed {
+			out[e.ID] = e.Auto
+		}
+		return out
+	}
+
+	if w := post(t, h, "/extensions/films/install", nil); w.Code != http.StatusSeeOther {
+		t.Fatal(w.Code, w.Body.String())
+	}
+	if got := installed(); len(got) != 2 || got["films"] || !got["lecteur"] {
+		t.Fatal("player installed with Films, marked automatic:", got)
+	}
+	body := get(t, h, "/").Body.String()
+	if !strings.Contains(body, "Utilisée par Essai films : installée avec, elle partira en même temps.") || strings.Contains(body, `action="/extensions/lecteur/remove"`) {
+		t.Fatal("player shown as removable", body)
+	}
+	if w := post(t, h, "/extensions/lecteur/remove", nil); w.Code != http.StatusConflict || !strings.Contains(w.Body.String(), "retirez d’abord Essai films") {
+		t.Fatal("player removed while needed", w.Code, w.Body.String())
+	}
+	if w := get(t, h, "/x/lecteur/x"); w.Code != 200 {
+		t.Fatal("player stopped", w.Code)
+	}
+
+	// Removing Films takes the automatic player with it.
+	if w := post(t, h, "/extensions/films/remove", nil); w.Code != http.StatusSeeOther {
+		t.Fatal(w.Code, w.Body.String())
+	}
+	if got := installed(); len(got) != 0 {
+		t.Fatal("left installed:", got)
+	}
+	if w := get(t, h, "/x/lecteur/x"); w.Code != 404 {
+		t.Fatal("player still served", w.Code)
+	}
+	if !strings.Contains(get(t, h, "/").Body.String(), "Aucune extension installée") {
+		t.Fatal("kernel alone")
+	}
+	if _, err := os.Stat(filepath.Join(dir, "extensions", "lecteur")); !errors.Is(err, os.ErrNotExist) {
+		t.Fatal("player data left", err)
+	}
+
+	// Installed on purpose, it stays; Films brings no second one.
+	if w := post(t, h, "/extensions/lecteur/install", nil); w.Code != http.StatusSeeOther {
+		t.Fatal(w.Code)
+	}
+	post(t, h, "/extensions/films/install", nil)
+	post(t, h, "/extensions/films/remove", nil)
+	if got := installed(); len(got) != 1 || got["lecteur"] {
+		t.Fatal("player installed on purpose must stay:", got)
+	}
+	// Installing explicitly a player brought automatically keeps it too.
+	post(t, h, "/extensions/lecteur/remove", nil)
+	post(t, h, "/extensions/films/install", nil)
+	post(t, h, "/extensions/lecteur/install", nil)
+	post(t, h, "/extensions/films/remove", nil)
+	if got := installed(); len(got) != 1 || got["lecteur"] {
+		t.Fatal("explicit install of an automatic player:", got)
+	}
+}
+
+// An instance where 0.2.x installed Films gets the player at the first
+// start of a version that has one; a complete list is not rewritten.
+func TestStartCompletesNeeds(t *testing.T) {
+	dir := t.TempDir()
+	path := filepath.Join(dir, extensionsFile)
+	old := `{"format":1,"installed":[{"id":"films","installed":"2026-12-11T12:00:00Z"}]}`
+	if err := os.WriteFile(path, []byte(old), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	exts := []extension.Extension{fake{id: "films", needs: []string{extension.VideoPlayer}}, fake{id: "lecteur", provides: []string{extension.VideoPlayer}}}
+	e := OpenExtensions(dir, nil, exts)
+	if p, ok := e.Provider(extension.VideoPlayer); !ok || p != "/x/lecteur/" {
+		t.Fatal("player not started", p, ok)
+	}
+	raw, _ := os.ReadFile(path)
+	if !strings.Contains(string(raw), `"id": "lecteur"`) || !strings.Contains(string(raw), `"auto": true`) {
+		t.Fatal(string(raw))
+	}
+	info, _ := os.Stat(path)
+	e.Close()
+	e = OpenExtensions(dir, nil, exts)
+	defer e.Close()
+	if again, _ := os.Stat(path); !again.ModTime().Equal(info.ModTime()) {
+		t.Fatal("complete list rewritten")
+	}
+}
+
+func TestProviderLookup(t *testing.T) {
+	e := OpenExtensions(t.TempDir(), nil, []extension.Extension{
+		fake{id: "films", needs: []string{extension.VideoPlayer}},
+		fake{id: "lecteur", provides: []string{extension.VideoPlayer}},
+	})
+	if _, ok := e.Provider(extension.VideoPlayer); ok {
+		t.Fatal("provider before install")
+	}
+	if err := e.Install("films", time.Now()); err != nil {
+		t.Fatal(err)
+	}
+	if p, ok := e.Provider(extension.VideoPlayer); !ok || p != "/x/lecteur/" {
+		t.Fatal(p, ok)
+	}
+	if _, ok := e.Provider("autre"); ok {
+		t.Fatal("unknown capability")
+	}
+	// No provider in the image: Films cannot be installed.
+	e = OpenExtensions(t.TempDir(), nil, []extension.Extension{fake{id: "films", needs: []string{extension.VideoPlayer}}})
+	if err := e.Install("films", time.Now()); err == nil || !strings.Contains(err.Error(), "aucune extension de cette version ne fournit") {
+		t.Fatal(err)
+	}
+	if e.States()[0].Installed {
+		t.Fatal("installed without its player")
+	}
+}
+
+// The shared page files are served under the same strict policy.
+func TestKernelWebFiles(t *testing.T) {
+	h := newServer(t, t.TempDir())
+	for path, kind := range map[string]string{"/noyau/mosaune.js": "text/javascript", "/noyau/theme.css": "text/css"} {
+		w := get(t, h, path)
+		if w.Code != 200 || !strings.HasPrefix(w.Header().Get("Content-Type"), kind) || w.Body.Len() == 0 {
+			t.Fatal(path, w.Code, w.Header())
+		}
+		csp := w.Header().Get("Content-Security-Policy")
+		for _, want := range []string{"default-src 'none'", "script-src 'self'", "media-src 'self'", "frame-ancestors 'none'"} {
+			if !strings.Contains(csp, want) {
+				t.Fatal(csp)
+			}
+		}
+		if strings.Contains(csp, "unsafe") {
+			t.Fatal(csp)
+		}
+	}
+	if w := get(t, h, "/noyau/absent.js"); w.Code != 404 {
+		t.Fatal(w.Code)
+	}
+}
+
 // slow stands for an extension whose reindex is suspended until the test
 // releases it, then writes its index whatever happened meanwhile: the worst
 // case, an extension that ignores cancellation.
@@ -441,6 +593,7 @@ func TestOpenMedia(t *testing.T) {
 		t.Fatal(st)
 	}
 	st := OpenMedia(dir)
+	defer st.Close()
 	if st.FS == nil || (st.ReadOnly != "oui" && st.ReadOnly != "non" && st.ReadOnly != "inconnu") {
 		t.Fatal(st)
 	}

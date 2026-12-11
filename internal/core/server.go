@@ -1,12 +1,15 @@
 package core
 
 import (
+	"embed"
 	"encoding/json"
 	"errors"
 	"html/template"
+	"io/fs"
 	"log"
 	"net/http"
 	"net/url"
+	"strings"
 	"time"
 )
 
@@ -34,11 +37,20 @@ func (s *Server) Handler() http.Handler {
 	})
 	mux.HandleFunc("POST /extensions/{id}/install", s.change(true))
 	mux.HandleFunc("POST /extensions/{id}/remove", s.change(false))
+	mux.Handle("GET /noyau/", http.StripPrefix("/noyau/", http.FileServerFS(webFiles)))
 	if s.Extensions != nil {
 		mux.Handle("/x/{id}/", s.Extensions)
 	}
 	return secure(mux)
 }
+
+// webFiles are the kernel's shared page files: the theme tokens and the
+// navigation that keeps the player alive between pages.
+//
+//go:embed web/mosaune.js web/theme.css
+var embedded embed.FS
+
+var webFiles, _ = fs.Sub(embedded, "web")
 
 // secure adds the headers every response needs. no-store matters here: after
 // an update, reloading the page must show the new version, not a cached one.
@@ -46,7 +58,9 @@ func secure(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		h := w.Header()
 		h.Set("Cache-Control", "no-store")
-		h.Set("Content-Security-Policy", "default-src 'none'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'")
+		// Scripts, styles and media come only from Mosaune itself, never
+		// inline: a name read from the media folder cannot become code.
+		h.Set("Content-Security-Policy", "default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self'; media-src 'self'; connect-src 'self'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'")
 		h.Set("X-Content-Type-Options", "nosniff")
 		// same-origin, not no-referrer: with no-referrer, browsers send
 		// "Origin: null" with our own forms, which sameOrigin must refuse.
@@ -146,12 +160,14 @@ var errorTemplate = template.Must(template.New("error").Parse(`<!doctype html>
 // The page is deliberately raw HTML without styles: the visual direction will
 // come from the Figma mock-ups and the theme tokens, not from this screen.
 // The ids are read by the release checks; they must stay.
-var pageTemplate = template.Must(template.New("page").Funcs(template.FuncMap{"href": sectionHref}).Parse(`<!doctype html>
+var pageTemplate = template.Must(template.New("page").Funcs(template.FuncMap{"href": sectionHref, "join": func(s []string) string { return strings.Join(s, ", ") }}).Parse(`<!doctype html>
 <html lang="fr">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Mosaune {{.Build.Version}}</title>
+<link rel="stylesheet" href="/noyau/theme.css">
+<script type="module" src="/noyau/mosaune.js"></script>
 </head>
 <body>
 <h1>Mosaune</h1>
@@ -205,9 +221,13 @@ var pageTemplate = template.Must(template.New("page").Funcs(template.FuncMap{"hr
 {{- if .Installed}} : <span class="state">installée</span>{{else}} : <span class="state">non installée</span>{{end}}
 {{- with .Summary}}<br>{{.}}{{end}}
 {{- with .Problem}}<br><strong>Problème :</strong> {{.}}{{end}}
+{{- if .UsedBy}}
+<br><span class="used-by">Utilisée par {{join .UsedBy}}{{if .Auto}} : installée avec, elle partira en même temps{{else}} : retirer d’abord {{join .UsedBy}}{{end}}.</span>
+{{- else}}
 <form method="post" action="/extensions/{{.ID}}/{{if .Installed}}remove{{else}}install{{end}}">
 <button type="submit">{{if .Installed}}Retirer{{else}}Installer{{end}}</button>
 </form>
+{{- end}}
 </li>
 {{- end}}
 </ul>

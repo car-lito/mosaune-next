@@ -4,7 +4,7 @@ Mosaune est un serveur multimédia personnel pour NAS. On installe les fonctions
 
 Ce dépôt démarre le nouveau noyau. Les jalons ci-dessous décrivent les premières livraisons attendues.
 
-**État : jalon 1 validé sur le Pi (11 décembre 2026) ; jalon 2 (Films) prêt pour l’essai sur NAS.** Le serveur (`cmd/mosaune`) affiche une page brute avec sa version, l’état de son dossier de données et du dossier médias, et les extensions disponibles. L’extension Films s’y installe et s’y retire. Historique : [CHANGELOG](CHANGELOG.md).
+**État : jalons 1 et 2 validés sur le Pi (11 décembre 2026) ; jalon 3 (lecteur vidéo) prêt pour l’essai sur NAS.** Le serveur (`cmd/mosaune`) affiche une page brute avec sa version, l’état de son dossier de données et du dossier médias, et les extensions disponibles. Installer Films installe aussi le lecteur vidéo. Depuis la fiche d’un film, **Lire** ouvre le lecteur Mosaune, qui continue dans un bandeau pendant la navigation. Historique : [CHANGELOG](CHANGELOG.md).
 
 ## Développer
 
@@ -15,7 +15,19 @@ go test ./...
 go run ./cmd/mosaune -media <dossier-d-essai>   # http://127.0.0.1:47841/, données dans ./data
 ```
 
-Une construction locale affiche la version `dev`. Seule la CI donne un numéro, à partir de l’étiquette Git `vX.Y.Z`. Le script `scripts/test-image.sh` démarre les images comme sur le NAS : racine en lecture seule, aucun privilège, volume propre. `scripts/test-films.sh` y joue le parcours Films avec un dossier d’essai synthétique monté en lecture seule. La CI utilise les deux.
+Une construction locale affiche la version `dev`. Seule la CI donne un numéro, à partir de l’étiquette Git `vX.Y.Z`. La CI lance trois scripts :
+
+- `scripts/test-image.sh` démarre les images comme sur le NAS : racine en lecture seule, aucun privilège, volume propre ;
+- `scripts/test-films.sh` y joue le parcours Films avec un dossier d’essai synthétique monté en lecture seule ;
+- `scripts/test-lecteur.sh` lit une vidéo synthétique dans un vrai navigateur sans fenêtre (`tests/navigateur/lecteur.mjs`, Node 22 ou plus, sans dépendance).
+
+Pour un essai du lecteur sur PC :
+
+```sh
+go run ./scripts/mp4-essai "essai/Film d'essai (2026)/Film d'essai (2026).mp4"
+go run ./cmd/mosaune -media essai -data "$(mktemp -d)"
+node tests/navigateur/lecteur.mjs http://127.0.0.1:47841 <chemin de Chrome ou Brave>
+```
 
 ## Architecture
 
@@ -24,13 +36,18 @@ Une construction locale affiche la version `dev`. Seule la CI donne un numéro, 
   - Il donne à chaque extension un dossier de données privé et le dossier médias en lecture seule. Il monte ses pages sous `/x/<id>/` et affiche ses rubriques.
   - Il refuse les formulaires envoyés depuis un autre site, pour lui comme pour les extensions.
   - Il ne contient aucune règle propre aux films. Les responsabilités communes y entrent lorsqu’un parcours concret en a besoin.
-- **Contrat d’extension** (`internal/extension`, version 1) : manifeste, démarrage, pages, rubriques, arrêt.
+- **Contrat d’extension** (`internal/extension`, version 1) : manifeste, démarrage, pages, rubriques, arrêt, capacités.
   - Les extensions sont pour l’instant du code Go approuvé, compilé dans l’image (`cmd/mosaune/extensions.go`).
   - Être compilée rend une extension *installable*, pas installée : le propriétaire l’installe depuis la page.
   - La retirer coupe ses pages immédiatement et efface ses données, jamais les médias.
-- **Films** (`extensions/films`). Une seule extension possède sa rubrique, les règles de classement, l’indexation des films et leurs fiches. Ces éléments vivent dans plusieurs fichiers du paquet. Un contributeur peut modifier Films ou fournir une autre extension qui la remplace ; pour l’instant, cela passe par une autre image.
+  - Une extension peut fournir une capacité (`Provides`) ou en avoir besoin (`Needs`). Le noyau installe un fournisseur avec l’extension qui en a besoin. Il refuse de retirer un fournisseur encore nécessaire, et retire avec elle un fournisseur installé seulement pour elle.
+- **Pages et thème** : le noyau sert `/noyau/theme.css` (jetons du thème sobre) et `/noyau/mosaune.js` (navigation qui garde le lecteur en vie). Les pages n’acceptent ni script ni style intégrés.
+- **Films** (`extensions/films`). Une seule extension possède sa rubrique, les règles de classement, l’indexation des films, leurs fiches et l’envoi du fichier à lire. Ces éléments vivent dans plusieurs fichiers du paquet. Un contributeur peut modifier Films ou fournir une autre extension qui la remplace ; pour l’instant, cela passe par une autre image.
+- **Lecteur vidéo** (`extensions/lecteur`), capacité `lecteur-video`, partagé par Films et bientôt Séries.
+  - Le navigateur décode ; toutes les commandes visibles sont celles de Mosaune et se règlent par le thème.
+  - Choix de la base, formats lus directement ou à convertir, options prévues : [docs/lecteur.md](docs/lecteur.md).
 - **Fournisseurs.** TMDB est une extension indépendante. Une collection locale reste consultable quand il est absent ou désactivé.
-- **Lecture.** Films et Séries partageront un lecteur vidéo, livré avec la première famille qui en a besoin. Musique apportera le lecteur audio. Les lecteurs seront remplaçables et leur apparence suivra le thème.
+- **Lecture audio.** Musique apportera le lecteur audio, remplaçable lui aussi.
 - **Interface.** Les premiers écrans servent à tester les parcours. La direction visuelle sera définie à partir de maquettes Figma. Les règles de classement et de lecture doivent rester utilisables quand la présentation change.
 
 Les interfaces entre paquets se dessinent à partir de leur premier usage. Une fonction interne devient un point d’extension lorsqu’il existe une raison concrète de la partager ou de la remplacer. Le [prototype précédent](https://github.com/car-lito/mosaune) sert de référence pour les comportements, les tests et le code réutilisable. La compatibilité avec ses paquets, sa base et ses anciennes routes ne fait pas partie des critères de cette nouvelle installation. Pour TMDB, par exemple, on peut reprendre la logique de recherche et adapter le paquet au nouveau noyau.
@@ -41,12 +58,12 @@ Les interfaces entre paquets se dessinent à partir de leur premier usage. Une f
 | --- | --- |
 | 1 · Noyau vide et mise à jour | Une installation de test neuve affiche sa version. Après les vérifications GitHub, une deuxième image est publiée sous un nouveau numéro ; l’instance l’adopte quand ce numéro est saisi dans CasaOS. La page affiche la nouvelle version. Un retour à la première image est essayé. |
 | 2 · Films | Depuis l’installation vide, installer Films fait apparaître sa rubrique. Un dossier d’essai monté en lecture seule fournit un film visible. Retirer Films puis redémarrer laisse un noyau utilisable. Le noyau n’a besoin d’aucune règle particulière aux films. |
-| 3 · Première lecture | Ouvrir la fiche du film local et lire un fichier dans un format pris en charge par le navigateur, via le lecteur vidéo séparé. Avec une clé disponible, activer TMDB enrichit la fiche. La lecture locale fonctionne aussi sans fournisseur. |
+| 3 · Première lecture | Ouvrir la fiche du film local et lire un fichier dans un format pris en charge par le navigateur, via le lecteur vidéo séparé et ses commandes Mosaune : pause, position, volume, plein écran, bandeau pendant la navigation. La lecture locale fonctionne sans fournisseur. Avec une clé disponible, activer TMDB enrichira la fiche (étape suivante). |
 
 ## Développement et essai sur NAS
 
 Le développement se fait sur PC et la vérification automatisée sur GitHub. La CI construit l’image Linux ARM64 (et amd64) et la publie après réussite des contrôles. Chaque version porte un numéro fixe, jamais remplacé : `ghcr.io/car-lito/mosaune-next:X.Y.Z`. Le NAS se met à jour à la demande : on change ce numéro dans les paramètres de l’application CasaOS. Le retour arrière se fait de la même façon. Aucun service de mise à jour n’est intégré à Mosaune. Voir le [guide de l’instance d’essai](deploy/README.md).
 
-L’instance d’essai sur NAS dispose de son propre port et de son propre volume de données. Le premier jalon se teste sans média. Le deuxième utilise un petit dossier d’essai monté en lecture seule. La compilation et les suites de tests tournent hors du NAS. Il n’y a pas encore de comptes : sur l’instance d’essai, toute personne qui atteint le port peut installer ou retirer une extension.
+L’instance d’essai sur NAS dispose de son propre port et de son propre volume de données. Le premier jalon se teste sans média. Les suivants utilisent un petit dossier d’essai monté en lecture seule. La compilation et les suites de tests tournent hors du NAS. Il n’y a pas encore de comptes : sur l’instance d’essai, toute personne qui atteint le port peut installer ou retirer une extension.
 
 La première décision d’architecture s’est prise sur le jalon Films : une extension approuvée, compilée dans l’image et activée depuis la page. Installer ou retirer Films n’a demandé aucune règle de cinéma dans le noyau. Un format de paquet chargé à part (téléversé, isolé) reste possible plus tard, quand un besoin concret le justifiera.

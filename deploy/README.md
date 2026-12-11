@@ -1,11 +1,11 @@
 # Instance d’essai sur CasaOS 0.4.15
 
-Cette instance sert à essayer les jalons. Elle a son propre port (**47841**) et son propre dossier de données. Au jalon 2, elle lit aussi un **petit dossier d’essai**, monté en lecture seule. Elle n’a pas accès à ta médiathèque et ne touche pas à l’ancienne application Mosaune (port 47831).
+Cette instance sert à essayer les jalons. Elle a son propre port (**47841**) et son propre dossier de données. Depuis le jalon 2, elle lit aussi un **petit dossier d’essai**, monté en lecture seule. Elle n’a pas accès à ta médiathèque et ne touche pas à l’ancienne application Mosaune (port 47831).
 
 ## Comment arrivent les versions
 
 1. Une version est publiée en poussant une étiquette Git `vX.Y.Z` sur ce dépôt.
-2. GitHub lance les tests, construit les images amd64 et arm64 et les démarre. Il essaie aussi le parcours Films : installation, film du dossier d’essai, redémarrage, retrait, redémarrage.
+2. GitHub lance les tests, construit les images amd64 et arm64 et les démarre. Il essaie aussi le parcours Films (installation, film du dossier d’essai, redémarrage, retrait, redémarrage). Il lit enfin une vidéo synthétique dans un vrai navigateur sans fenêtre : commandes, plein écran, bandeau pendant la navigation.
 3. Pour arm64, il essaie aussi la mise à jour depuis la version précédente publiée, puis le retour arrière, sur un même volume. À chaque étape, il vérifie séparément la version affichée, la version de création et le démarrage précédent.
 4. Seulement ensuite, l’image reçoit son numéro : `ghcr.io/car-lito/mosaune-next:X.Y.Z`.
 
@@ -27,7 +27,50 @@ C’est déjà fait sur l’instance du jalon 1 : son dossier de données sert t
 
 **À prévoir pour l’installation grand public :** Mosaune devra s’installer depuis CasaOS sans passer par le terminal. La façon de préparer les droits du dossier sans affaiblir le conteneur reste à choisir et à essayer sur CasaOS 0.4.15.
 
-## Jalon 2 : extension Films
+## Jalon 3 : lecteur vidéo
+
+### Préparer la vidéo d’essai
+
+Remplacer le fichier du dossier d’essai par une **vraie courte vidéo MP4 (H.264 et son AAC)** que tu as le droit d’utiliser, pas un film de ta médiathèque. Garder le même nom, avec l’application **Fichiers** de CasaOS :
+
+```
+/DATA/AppData/mosaune-next/media/Film d'essai (2026)/Film d'essai (2026).mp4
+```
+
+Un fichier qui n’est pas une vraie vidéo n’est pas lu. Le lecteur l’indique par un message, sans faire semblant de lire.
+
+### Passer à la version 0.3.0
+
+Dans CasaOS → application Mosaune (essai) → **Paramètres**, remplacer le numéro par `0.3.0`. Le volume `/media` du jalon 2 reste en place.
+
+- Si Films était déjà installée, la 0.3.0 installe le lecteur vidéo au démarrage.
+- Sinon, cliquer **Installer** sur Films : le lecteur vidéo s’installe avec. Sa ligne indique « Utilisée par Films : installée avec, elle partira en même temps ».
+
+Vérifier aussi sur la page d’accueil : « Monté en lecture seule : **oui** » (contrôle reporté du jalon 2).
+
+### Parcours à essayer (dans Brave, sur PC ou tablette)
+
+1. **Lire.** Films → le film → **Lire**. La vidéo s’ouvre en grand avec les commandes Mosaune : aucune barre du navigateur.
+2. **Pause et reprise** avec le bouton, puis avec la touche Espace.
+3. **Avancer** : cliquer au milieu de la barre, puis utiliser les flèches ← →. La position et la durée s’affichent à gauche et à droite de la barre.
+4. **Volume** : la barre à côté du haut-parleur ; le haut-parleur coupe et rétablit le son.
+5. **Plein écran** : le bouton à droite (ou F). En sortir avec le même bouton ou Échap : la vidéo continue au même endroit.
+6. **Bandeau** : bouton **Réduire** (le trait). La vidéo continue en bas, avec un petit aperçu. Naviguer : **Films**, **Accueil**, la flèche retour du navigateur. La vidéo ne s’arrête pas.
+7. **Aperçu** : cliquer l’aperçu dans le bandeau. La vidéo revient en grand au même instant.
+8. **Fermer** : la croix. Le lecteur disparaît.
+
+### Ce qu’il faut rapporter
+
+- le navigateur et l’appareil utilisés ;
+- la ligne « Monté en lecture seule » ;
+- pour chaque étape 1 à 8 : réussie ou non, avec une capture en cas de souci ;
+- si la vidéo saccade ou ne démarre pas : la taille et l’origine du fichier (sans le joindre).
+
+### Retour arrière
+
+Remettre `0.2.1` reste possible. Cette version signale le lecteur comme « absent de cette version » et ignore le reste ; Films y reste utilisable comme au jalon 2.
+
+## Jalon 2 : extension Films (validé)
 
 ### Préparer le dossier d’essai
 

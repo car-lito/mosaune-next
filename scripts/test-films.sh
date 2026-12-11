@@ -1,8 +1,10 @@
 #!/usr/bin/env bash
 # Milestone 2 path on a real image, as on the NAS:
-#   empty kernel → install Films → its section and a film from a read-only
-#   test folder → restart (still installed) → remove Films → restart → the
-#   kernel page still opens, Films answers 404 and its data is gone.
+#   empty kernel → install Films (the video player comes with it) → its
+#   section and a film from a read-only test folder, served by ranges →
+#   restart (still installed) → remove Films (the player leaves with it) →
+#   restart → the kernel page still opens, Films answers 404 and its data
+#   is gone. The player itself is tried in a browser by test-lecteur.sh.
 # The media folder must be left exactly as it was.
 #
 #   scripts/test-films.sh <platform> <image>
@@ -78,6 +80,9 @@ echo "== Installer Films"
 [ "$(post /extensions/films/install)" = 303 ] || fail "installation"
 home=$(page /)
 has "$home" '<a href="/x/films/">Films</a>' "rubrique Films sur l'accueil"
+has "$home" "Utilisée par Films : installée avec" "lecteur vidéo installé avec Films"
+[ "$(code /x/lecteur/lecteur.js)" = 200 ] || fail "lecteur vidéo servi"
+[ "$(post /extensions/lecteur/remove)" = 409 ] || fail "lecteur retiré alors que Films en a besoin"
 films=$(page /x/films/)
 has "$films" "Film d&#39;essai</a> (2026)" "film du dossier d'essai"
 has "$films" "1 film(s)" "un seul film (fichiers cachés et non vidéo ignorés)"
@@ -86,6 +91,8 @@ fiche=$(sed -n 's/.*href="\(fiche\/[0-9a-f]*\)".*/\1/p' <<<"$films" | head -n1)
 detail=$(page "/x/films/$fiche")
 has "$detail" "Film d&#39;essai (2026)/Film d&#39;essai (2026).mp4" "fiche : fichier"
 has "$detail" '<dd id="year">2026</dd>' "fiche : année"
+has "$detail" 'data-mosaune-lire data-src="../fichier/' "fiche : bouton Lire"
+[ "$(curl -s -o /dev/null -w '%{http_code}' -H 'Range: bytes=0-99' "$base/x/films/fichier/${fiche#fiche/}")" = 206 ] || fail "fichier servi par plages"
 [ "$(post /x/films/reindex)" = 303 ] || fail "réindexer"
 has "$(page /x/films/)" "1 film(s)" "film après réindexation"
 
@@ -98,6 +105,8 @@ echo "== Retirer Films"
 [ "$(post /extensions/films/remove)" = 303 ] || fail "retrait"
 [ "$(code /x/films/)" = 404 ] || fail "Films répond encore après retrait"
 sudo test ! -e "$data/extensions/films" || fail "données de Films restées dans le volume"
+[ "$(code /x/lecteur/lecteur.js)" = 404 ] || fail "le lecteur installé avec Films est parti avec lui"
+has "$(page /)" "Aucune extension installée" "accueil vide après retrait"
 
 echo "== Redémarrer : le noyau seul"
 docker stop -t 20 "$name" >/dev/null
