@@ -32,13 +32,19 @@ sudo chmod 700 "$data"
 fingerprint() { (cd "$media" && find . -printf '%p %s %T@ %m\n' | sort | sha256sum); }
 before=$(fingerprint)
 
-fail() { echo "ÉCHEC : $*" >&2; docker logs "$name" 2>&1 | tail -n 30 >&2 || true; exit 1; }
+# The reason is also written as a GitHub annotation, readable on the run page.
+fail() {
+  echo "ÉCHEC : $*" >&2
+  echo "::error title=Parcours Films ($platform)::$*"
+  docker logs "$name" 2>&1 | tail -n 30 >&2 || true
+  exit 1
+}
 
 start() {
   docker rm -f "$name" >/dev/null 2>&1 || true
   docker run -d --name "$name" --platform "$platform" \
     --read-only --cap-drop ALL --security-opt no-new-privileges:true \
-    -p "127.0.0.1:$port:47841" -v "$data:/data" -v "$media:/media:ro" "$image" >/dev/null
+    -p "127.0.0.1:$port:47841" -v "$data:/data" -v "$media:/media:ro" "$image" >/dev/null || fail "démarrage du conteneur"
   for _ in $(seq 1 60); do
     curl -fsS "$base/healthz" >/dev/null 2>&1 && return 0
     sleep 1
@@ -48,7 +54,7 @@ start() {
 page() { curl -fsS "$base$1"; }
 code() { curl -s -o /dev/null -w '%{http_code}' "$base$1"; }
 post() { curl -s -o /dev/null -w '%{http_code}' -X POST "$base$1"; }
-has() { grep -qF -- "$2" <<<"$1" || fail "$3 (attendu : $2)"; }
+has() { grep -qF -- "$2" <<<"$1" || fail "$3 (attendu : $2 ; lignes media : $(grep -o 'id="media[^<]*' <<<"$1" | tr '\n' ' '))"; }
 hasnt() { ! grep -qF -- "$2" <<<"$1" || fail "$3 (inattendu : $2)"; }
 
 echo "== Noyau vide"
