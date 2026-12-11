@@ -5,6 +5,7 @@ package release
 import (
 	"fmt"
 	"regexp"
+	"strings"
 )
 
 // PageState is what the kernel page says about the running version and its
@@ -46,6 +47,9 @@ func ReadPage(html string) (PageState, error) {
 	if s.Version, err = one(pageVersion, "version", true); err != nil {
 		return s, err
 	}
+	if !strings.Contains(html, `id="created-with"`) {
+		return readPage010(html, s.Version)
+	}
 	if s.CreatedWith, err = one(pageCreated, "created-with", true); err != nil {
 		return s, err
 	}
@@ -54,6 +58,30 @@ func ReadPage(html string) (PageState, error) {
 	}
 	s.FirstStart = len(pageFirst.FindAllStringIndex(html, -1)) == 1
 	if s.FirstStart == (s.Previous != "") || len(pageFirst.FindAllStringIndex(html, -1)) > 1 {
+		return s, fmt.Errorf("page : démarrage précédent ambigu")
+	}
+	return s, nil
+}
+
+// Page 0.1.0 has no markers for the volume values. Its two lines are read
+// whole, each from its own <dt>/<dd> pair, so a value of one line cannot
+// satisfy the other. Needed to try updates from, and rollbacks to, 0.1.0.
+var (
+	page010Created  = regexp.MustCompile(`<dt>Instance créée le</dt><dd>[^<]* avec la version ([^<]*)</dd>`)
+	page010Previous = regexp.MustCompile(`<dt>Démarrage précédent</dt><dd>(?:version ([^<]*)|(aucun : premier démarrage de cette instance))</dd>`)
+)
+
+func readPage010(html, version string) (PageState, error) {
+	s := PageState{Version: version}
+	created := page010Created.FindAllStringSubmatch(html, -1)
+	previous := page010Previous.FindAllStringSubmatch(html, -1)
+	if len(created) != 1 || len(previous) != 1 {
+		return s, fmt.Errorf("page : %d ligne(s) de création et %d ligne(s) de démarrage précédent", len(created), len(previous))
+	}
+	s.CreatedWith = created[0][1]
+	s.Previous = previous[0][1]
+	s.FirstStart = previous[0][2] != ""
+	if s.FirstStart == (s.Previous != "") {
 		return s, fmt.Errorf("page : démarrage précédent ambigu")
 	}
 	return s, nil

@@ -4,6 +4,8 @@ import (
 	"context"
 	"net/http"
 	"net/http/httptest"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 	"time"
@@ -70,6 +72,47 @@ func TestOnlyThePreviousStartIsWrong(t *testing.T) {
 	state, _ = ReadPage(kernelPage(t, "0.1.1", "0.1.0"))
 	if err = state.Expect("0.1.0", "0.1.0", "0.1.1"); err == nil || !strings.Contains(err.Error(), "créée") {
 		t.Fatal("wrong creation version accepted", err)
+	}
+}
+
+// Pages served by the published 0.1.0 image (testdata, captured from that
+// build): no volume markers, read line by line. Updates from and rollbacks
+// to 0.1.0 depend on it.
+func TestPage010(t *testing.T) {
+	read := func(name string) PageState {
+		t.Helper()
+		raw, err := os.ReadFile(filepath.Join("testdata", name))
+		if err != nil {
+			t.Fatal(err)
+		}
+		state, err := ReadPage(string(raw))
+		if err != nil {
+			t.Fatal(name, err)
+		}
+		return state
+	}
+	first := read("page-0.1.0-first.html")
+	if err := first.Expect("0.1.0", "0.1.0", ""); err != nil {
+		t.Fatal(err)
+	}
+	again := read("page-0.1.0-after-0.1.0.html")
+	if err := again.Expect("0.1.0", "0.1.0", "0.1.0"); err != nil {
+		t.Fatal(err)
+	}
+	// Rollback expects "previous 0.1.1"; the creation line still says
+	// "version 0.1.0" and must not satisfy it.
+	if err := again.Expect("0.1.0", "0.1.0", "0.1.1"); err == nil || !strings.Contains(err.Error(), "démarrage précédent") {
+		t.Fatal("wrong previous start accepted on a 0.1.0 page", err)
+	}
+	if err := first.Expect("0.1.0", "0.1.0", "0.1.0"); err == nil {
+		t.Fatal("first start accepted as previous 0.1.0 on a 0.1.0 page")
+	}
+	if err := again.Expect("0.1.0", "0.1.1", "0.1.0"); err == nil {
+		t.Fatal("wrong creation version accepted on a 0.1.0 page")
+	}
+	// A 0.1.0 page with a volume problem has neither line.
+	if _, err := ReadPage(`<strong id="version">0.1.0</strong><p><strong>Problème :</strong> x</p>`); err == nil {
+		t.Fatal("0.1.0 page without volume lines accepted")
 	}
 }
 
