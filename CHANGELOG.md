@@ -11,7 +11,7 @@
   - Si une version précédente existe, elle doit être présente et téléchargeable, sinon la publication s’arrête avant d’attribuer le numéro. Seule une toute première version est essayée seule.
   - L’essai arm64 enchaîne précédente → nouvelle → précédente sur un même volume.
 - **Page.** Repères `created-with`, `previous-version` et `first-start` ajoutés ; l’affichage ne change pas.
-- **Pages de la 0.1.0** (sans repères) : leurs deux lignes de volume sont lues chacune à partir de sa propre paire `<dt>`/`<dd>`. Données de test capturées depuis la 0.1.0. Une première tentative de publication de la 0.1.1 (commit 2b1fdc4) s’est arrêtée sur ce point pendant l’essai arm64, avant l’attribution du numéro. L’étiquette Git `v0.1.1` de cette tentative a été retirée ; le numéro n’avait jamais été publié.
+- **Pages de la 0.1.0** (sans repères) : leurs deux lignes de volume sont lues chacune à partir de sa propre paire `<dt>`/`<dd>`. Données de test capturées depuis la 0.1.0. Une première tentative de publication de la 0.1.1 (commit 2b1fdc4) s’est arrêtée sur ce point pendant l’essai arm64, avant l’attribution du numéro. Le numéro n’avait jamais été publié : l’étiquette Git `v0.1.1` a été déplacée sur le correctif (fd5f134), puis la publication a réussi.
 - **Tests.** Une page où seule la valeur du démarrage précédent est fausse échoue, même si « version 0.1.0 » figure sur la ligne de création. Une version de création fausse échoue aussi.
 - **Essai sur le Pi de la 0.1.0** (rapporté par le propriétaire) :
   - démarrage validé sous CasaOS 0.4.15 ;
