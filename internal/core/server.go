@@ -68,8 +68,8 @@ var pageTemplate = template.Must(template.New("page").Parse(`<!doctype html>
 <h2>Données</h2>
 {{- with .Volume.Instance}}
 <dl>
-<dt>Instance créée le</dt><dd>{{.Created.Format "2006-01-02 15:04:05 MST"}} avec la version {{.CreatedWith}}</dd>
-<dt>Démarrage précédent</dt><dd>{{if .PreviousVersion}}version {{.PreviousVersion}}{{else}}aucun : premier démarrage de cette instance{{end}}</dd>
+<dt>Instance créée le</dt><dd>{{.Created.Format "2006-01-02 15:04:05 MST"}} avec la version <span id="created-with">{{.CreatedWith}}</span></dd>
+<dt>Démarrage précédent</dt><dd>{{if .PreviousVersion}}version <span id="previous-version">{{.PreviousVersion}}</span>{{else}}<span id="first-start">aucun : premier démarrage de cette instance</span>{{end}}</dd>
 </dl>
 {{- else}}
 <p><strong>Problème :</strong> {{.Volume.Problem}}</p>

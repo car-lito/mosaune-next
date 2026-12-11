@@ -72,6 +72,12 @@ jobs:
           fi
           echo "version=$version" >> "$GITHUB_OUTPUT"
           echo "built=$(date -u +%Y-%m-%dT%H:%M:%SZ)" >> "$GITHUB_OUTPUT"
+      - uses: actions/setup-go@924ae3a1cded613372ab5595356fb5720e22ba16 # v6
+        with:
+          go-version-file: go.mod
+          cache: false
+      - name: Construire l'outil de contrôle
+        run: CGO_ENABLED=0 go build -o build/release ./cmd/release
       - uses: docker/setup-qemu-action@c7c53464625b32c7a7e944ae62b3e17d2b600130 # v3
         with:
           platforms: arm64
@@ -113,6 +119,9 @@ jobs:
       packages: write
     env:
       VERSION: ${{ needs.image.outputs.version }}
+      REPOSITORY: car-lito/mosaune-next
+      REGISTRY_USER: ${{ github.actor }}
+      REGISTRY_PASSWORD: ${{ secrets.GITHUB_TOKEN }}
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
         with:
@@ -127,12 +136,30 @@ jobs:
           registry: ghcr.io
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
-      - name: Refuser un numéro déjà publié
+      - uses: actions/setup-go@924ae3a1cded613372ab5595356fb5720e22ba16 # v6
+        with:
+          go-version-file: go.mod
+          cache: false
+      - name: Construire l'outil de contrôle
+        run: CGO_ENABLED=0 go build -o build/release ./cmd/release
+      # The registry must say clearly that the number is free: an outage or a
+      # refused access stops publication (#2).
+      - name: Vérifier que le numéro est libre
+        run: build/release require-absent "$REPOSITORY" "$VERSION"
+      # Only a first version may be tried alone. When an earlier version is
+      # known, it must be available, or publication stops (#2).
+      - name: Identifier et vérifier la version précédente
+        id: previous
         run: |
-          if docker buildx imagetools inspect "$IMAGE:$VERSION" >/dev/null 2>&1; then
-            echo "$IMAGE:$VERSION existe déjà : un numéro publié n'est jamais remplacé." >&2
-            exit 1
+          previous=$(git tag --list 'v*' --merged "$GITHUB_SHA" | build/release previous "$VERSION")
+          if [ -n "$previous" ]; then
+            build/release require-present "$REPOSITORY" "$previous"
+            docker pull --platform linux/arm64 "$IMAGE:$previous"
+            echo "Version précédente publiée : $previous"
+          else
+            echo "Première version : aucune version précédente."
           fi
+          echo "version=$previous" >> "$GITHUB_OUTPUT"
       - name: Identifier la date de construction
         id: built
         run: echo "built=$(date -u +%Y-%m-%dT%H:%M:%SZ)" >> "$GITHUB_OUTPUT"
@@ -150,23 +177,19 @@ jobs:
             COMMIT=${{ github.sha }}
             BUILT=${{ steps.built.outputs.built }}
       - name: Essayer l'image envoyée (arm64), puis mise à jour et retour arrière
+        env:
+          PREVIOUS: ${{ steps.previous.outputs.version }}
         run: |
           new="$IMAGE:sha-$GITHUB_SHA"
           docker pull --platform linux/arm64 "$new"
-          previous=$(git tag --list 'v[0-9]*.[0-9]*.[0-9]*' --sort=-v:refname --merged "$GITHUB_SHA" | grep -vx "v$VERSION" | head -n 1 || true)
-          if [ -n "$previous" ] && docker pull --platform linux/arm64 "$IMAGE:${previous#v}"; then
-            old="$IMAGE:${previous#v}"
-            echo "Version précédente publiée : ${previous#v}"
-            bash scripts/test-image.sh linux/arm64 "$old=${previous#v}" "$new=$VERSION" "$old=${previous#v}"
+          if [ -n "$PREVIOUS" ]; then
+            old="$IMAGE:$PREVIOUS"
+            bash scripts/test-image.sh linux/arm64 "$old=$PREVIOUS" "$new=$VERSION" "$old=$PREVIOUS"
           else
-            echo "Aucune version précédente publiée : essai de la nouvelle image seule."
             bash scripts/test-image.sh linux/arm64 "$new=$VERSION"
           fi
       - name: Attribuer le numéro de version
         run: |
-          if docker buildx imagetools inspect "$IMAGE:$VERSION" >/dev/null 2>&1; then
-            echo "$IMAGE:$VERSION existe déjà." >&2
-            exit 1
-          fi
+          build/release require-absent "$REPOSITORY" "$VERSION"
           docker buildx imagetools create -t "$IMAGE:$VERSION" "$IMAGE:sha-$GITHUB_SHA"
           docker buildx imagetools inspect "$IMAGE:$VERSION"

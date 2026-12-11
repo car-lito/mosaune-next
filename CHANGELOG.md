@@ -1,6 +1,24 @@
 # Historique
 
-## Jalon 1 — noyau vide et mise à jour (Refs #1)
+## 0.1.1 — contrôles de publication fiables (Refs #2, Refs #1)
+
+- **Outil de contrôle** `cmd/release` (CI seulement, absent de l’image), testé avec un registre simulé.
+  - `require-absent` / `require-present` : seule une réponse claire du registre compte. 200 vaut « présent ». Un 404 avec `MANIFEST_UNKNOWN` ou `NAME_UNKNOWN` vaut « absent ». Toute autre réponse arrête la publication : panne, 401, 403, 404 sans code, jeton refusé, registre injoignable.
+  - `previous` : version précédente d’après les étiquettes Git ; refuse une version qui ne serait pas la plus récente.
+  - `check-page` : lit la version, la version de création et le démarrage précédent, chacun par son propre repère dans la page (`id`), et les compare séparément.
+- **Publication.**
+  - Le numéro cible est vérifié libre avant l’envoi, puis de nouveau juste avant son attribution.
+  - Si une version précédente existe, elle doit être présente et téléchargeable, sinon la publication s’arrête avant d’attribuer le numéro. Seule une toute première version est essayée seule.
+  - L’essai arm64 enchaîne précédente → nouvelle → précédente sur un même volume.
+- **Page.** Repères `created-with`, `previous-version` et `first-start` ajoutés ; l’affichage ne change pas.
+- **Tests.** Une page où seule la valeur du démarrage précédent est fausse échoue, même si « version 0.1.0 » figure sur la ligne de création. Une version de création fausse échoue aussi.
+- **Essai sur le Pi de la 0.1.0** (rapporté par le propriétaire) :
+  - démarrage validé sous CasaOS 0.4.15 ;
+  - le dossier créé par CasaOS donnait « permission refusée » ; après correction des droits, l’instance est enregistrée ;
+  - création de référence : 11 décembre 2026, 12:18:07 UTC.
+- **Grand public.** Installer depuis CasaOS sans terminal est noté comme exigence à venir.
+
+## 0.1.0 — jalon 1 : noyau vide et mise à jour (Refs #1)
 
 - **Serveur** (`cmd/mosaune`, `internal/core`).
   - Page HTML brute, sans style (la direction visuelle viendra des maquettes) : version, révision, date de construction et de démarrage, puis « Aucune extension installée ».

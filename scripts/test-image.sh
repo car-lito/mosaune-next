@@ -8,11 +8,16 @@
 #   scripts/test-image.sh linux/arm64 old:0.1.0=0.1.0 new:0.1.1=0.1.1 old:0.1.0=0.1.0
 #
 # The container runs as on the NAS: read-only root, no capability, own port,
-# own volume, no media.
+# own volume, no media. The page is checked by the release tool (cmd/release,
+# path in $RELEASE, default build/release): version, creation version (the
+# first image of the list) and previous start, each from its own marker (#2).
 set -euo pipefail
 
 platform=$1
 shift
+release=${RELEASE:-build/release}
+[ -x "$release" ] || { echo "Outil de contrôle absent : $release (go build -o build/release ./cmd/release)" >&2; exit 1; }
+first=${1##*=}
 data=$(mktemp -d)
 sudo chown 65532:65532 "$data"
 sudo chmod 700 "$data"
@@ -44,15 +49,12 @@ for pair in "$@"; do
     echo "Version servie : '${served}', attendue : '${expected}'" >&2
     exit 1
   fi
-  page=$(curl -fsS "http://127.0.0.1:$port/")
-  grep -q "<strong id=\"version\">$expected</strong>" <<<"$page" || { echo "Page sans la version $expected" >&2; exit 1; }
-  if grep -q "Problème" <<<"$page"; then
-    echo "Volume signalé en défaut :" >&2; grep "Problème" <<<"$page" >&2; exit 1
-  fi
+  # Version, creation version and previous start, each checked on its own
+  # (an empty previous means "first start" is expected).
   if [ -z "$previous" ]; then
-    grep -q "premier démarrage" <<<"$page" || { echo "Premier démarrage non signalé" >&2; exit 1; }
+    "$release" check-page "http://127.0.0.1:$port/" "$expected" "$first"
   else
-    grep -q "version $previous" <<<"$page" || { echo "Démarrage précédent $previous absent" >&2; exit 1; }
+    "$release" check-page "http://127.0.0.1:$port/" "$expected" "$first" "$previous"
   fi
 
   health=""
