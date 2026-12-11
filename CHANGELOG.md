@@ -1,5 +1,24 @@
 # Historique
 
+## 0.2.0 — jalon 2 : extension Films
+
+- **Contrat d’extension** (`internal/extension`, version 1) : manifeste, démarrage avec un dossier de données privé et le dossier médias en lecture seule (`fs.FS`, sans écriture possible), pages, rubriques, arrêt.
+- **Noyau.**
+  - Liste des extensions installées dans `extensions.json`, écrite atomiquement. Un fichier illisible n’est jamais réécrit : l’installation et le retrait sont alors refusés.
+  - Installer active l’extension tout de suite. Retirer coupe ses pages tout de suite (404), puis efface son dossier de données.
+  - Une extension inscrite mais absente de l’image reste dans la liste et est signalée ; la page du noyau s’ouvre toujours.
+  - Formulaires refusés s’ils viennent d’un autre site (`Sec-Fetch-Site`, `Origin`), pour le noyau et pour les extensions.
+  - Dossier médias (`-media`, `MOSAUNE_MEDIA_DIR`, `/media` dans l’image) : la page dit s’il est disponible et s’il est monté en lecture seule, sans rien y écrire.
+  - `/api/extensions` décrit les extensions disponibles et installées.
+- **Films** (`extensions/films`), dans une seule extension :
+  - indexation bornée (entrées, profondeur, nombre de films) ; fichiers cachés, liens symboliques, dossiers système des NAS et bandes-annonces ignorés ;
+  - titre et année tirés du nom du fichier ou de son dossier ;
+  - classement par titre sans tenir compte de la casse, des accents ni de l’article initial ;
+  - rubrique, liste et fiches ; index enregistré dans son dossier, affiché avec la raison si le dossier médias manque.
+- **Essais.** Tests Go du noyau (avec une extension factice) et de Films. `scripts/test-films.sh` joue le parcours sur l’image réelle, avec un dossier d’essai synthétique en lecture seule : noyau vide → installation → film visible → redémarrage → retrait → redémarrage. Il vérifie aussi que le dossier médias n’a pas changé. La CI le lance pour amd64, pour arm64 sous émulation, et sur l’image arm64 envoyée avant d’attribuer le numéro.
+- **CasaOS.** Le fichier compose ajoute `/DATA/AppData/mosaune-next/media` → `/media` en lecture seule.
+- **Jalon 1** validé sur le Pi le 11 décembre 2026 (0.1.0 → 0.1.1 → 0.1.0, même volume).
+
 ## 0.1.1 — contrôles de publication fiables (Refs #2, Refs #1)
 
 - **Outil de contrôle** `cmd/release` (CI seulement, absent de l’image), testé avec un registre simulé.

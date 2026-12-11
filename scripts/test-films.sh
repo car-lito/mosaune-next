@@ -1,0 +1,104 @@
+#!/usr/bin/env bash
+# Milestone 2 path on a real image, as on the NAS:
+#   empty kernel → install Films → its section and a film from a read-only
+#   test folder → restart (still installed) → remove Films → restart → the
+#   kernel page still opens, Films answers 404 and its data is gone.
+# The media folder must be left exactly as it was.
+#
+#   scripts/test-films.sh <platform> <image>
+set -euo pipefail
+
+platform=$1
+image=$2
+port=47842
+name=mosaune-films
+base="http://127.0.0.1:$port"
+data=$(mktemp -d)
+media=$(mktemp -d)
+cleanup() {
+  docker rm -f "$name" >/dev/null 2>&1 || true
+  sudo rm -rf "$data" "$media"
+}
+trap cleanup EXIT
+
+# Synthetic test folder: one small file named like a film, plus noise.
+mkdir -p "$media/Film d'essai (2026)" "$media/.cache"
+head -c 4096 /dev/zero > "$media/Film d'essai (2026)/Film d'essai (2026).mp4"
+echo "notes" > "$media/notes.txt"
+echo "x" > "$media/.cache/caché (2020).mp4"
+chmod -R a+rX "$media"
+sudo chown 65532:65532 "$data"
+sudo chmod 700 "$data"
+fingerprint() { (cd "$media" && find . -printf '%p %s %T@ %m\n' | sort | sha256sum); }
+before=$(fingerprint)
+
+fail() { echo "ÉCHEC : $*" >&2; docker logs "$name" 2>&1 | tail -n 30 >&2 || true; exit 1; }
+
+start() {
+  docker rm -f "$name" >/dev/null 2>&1 || true
+  docker run -d --name "$name" --platform "$platform" \
+    --read-only --cap-drop ALL --security-opt no-new-privileges:true \
+    -p "127.0.0.1:$port:47841" -v "$data:/data" -v "$media:/media:ro" "$image" >/dev/null
+  for _ in $(seq 1 60); do
+    curl -fsS "$base/healthz" >/dev/null 2>&1 && return 0
+    sleep 1
+  done
+  fail "le serveur ne répond pas"
+}
+page() { curl -fsS "$base$1"; }
+code() { curl -s -o /dev/null -w '%{http_code}' "$base$1"; }
+post() { curl -s -o /dev/null -w '%{http_code}' -X POST "$base$1"; }
+has() { grep -qF -- "$2" <<<"$1" || fail "$3 (attendu : $2)"; }
+hasnt() { ! grep -qF -- "$2" <<<"$1" || fail "$3 (inattendu : $2)"; }
+
+echo "== Noyau vide"
+start
+home=$(page /)
+has "$home" "Aucune extension installée" "accueil vide"
+hasnt "$home" 'id="sections"' "aucune rubrique avant installation"
+has "$home" 'action="/extensions/films/install"' "Films proposée à l'installation"
+has "$home" '<dd id="media-read-only">oui</dd>' "médias montés en lecture seule"
+[ "$(code /x/films/)" = 404 ] || fail "Films répond avant installation"
+
+echo "== Installer Films"
+[ "$(post /extensions/films/install)" = 303 ] || fail "installation"
+home=$(page /)
+has "$home" '<a href="/x/films/">Films</a>' "rubrique Films sur l'accueil"
+films=$(page /x/films/)
+has "$films" "Film d&#39;essai</a> (2026)" "film du dossier d'essai"
+has "$films" "1 film(s)" "un seul film (fichiers cachés et non vidéo ignorés)"
+fiche=$(sed -n 's/.*href="\(fiche\/[0-9a-f]*\)".*/\1/p' <<<"$films" | head -n1)
+[ -n "$fiche" ] || fail "lien vers la fiche"
+detail=$(page "/x/films/$fiche")
+has "$detail" "Film d&#39;essai (2026)/Film d&#39;essai (2026).mp4" "fiche : fichier"
+has "$detail" '<dd id="year">2026</dd>' "fiche : année"
+
+echo "== Redémarrer : Films reste installée"
+docker stop -t 20 "$name" >/dev/null
+start
+has "$(page /x/films/)" "Film d&#39;essai</a> (2026)" "film après redémarrage"
+
+echo "== Retirer Films"
+[ "$(post /extensions/films/remove)" = 303 ] || fail "retrait"
+[ "$(code /x/films/)" = 404 ] || fail "Films répond encore après retrait"
+sudo test ! -e "$data/extensions/films" || fail "données de Films restées dans le volume"
+
+echo "== Redémarrer : le noyau seul"
+docker stop -t 20 "$name" >/dev/null
+start
+home=$(page /)
+has "$home" "Aucune extension installée" "accueil après retrait"
+hasnt "$home" 'id="sections"' "aucune rubrique après retrait"
+has "$home" '<strong id="version">' "page du noyau"
+[ "$(code /x/films/)" = 404 ] || fail "Films répond après redémarrage"
+health=""
+for _ in $(seq 1 60); do
+  health=$(docker inspect -f '{{.State.Health.Status}}' "$name")
+  [ "$health" = healthy ] && break
+  sleep 2
+done
+[ "$health" = healthy ] || fail "contrôle de santé : $health"
+docker stop -t 20 "$name" >/dev/null
+
+[ "$(fingerprint)" = "$before" ] || fail "le dossier médias a changé"
+echo "Parcours Films réussi."

@@ -1,0 +1,182 @@
+package films
+
+import (
+	"io"
+	"log"
+	"net/http"
+	"net/http/httptest"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+	"testing/fstest"
+	"time"
+
+	"mosaune/internal/extension"
+)
+
+// Synthetic media: names only, no real catalogue.
+func sampleMedia() fstest.MapFS {
+	mod := time.Date(2026, 1, 2, 3, 4, 5, 0, time.UTC)
+	file := func(n int) *fstest.MapFile { return &fstest.MapFile{Data: make([]byte, n), ModTime: mod} }
+	return fstest.MapFS{
+		"Film d'essai (2026).mp4":             file(10),
+		"Le Mépris (1963).mkv":                file(20),
+		"Blade.Runner.2049.2017.1080p.mkv":    file(30),
+		"Zorro/film.webm":                     file(5),
+		"Autre Titre (2001)/video.mp4":        file(5),
+		"Autre Titre (2001)/sample.mp4":       file(1),
+		"notes.txt":                           file(1),
+		".cache/caché (2020).mp4":             file(1),
+		"@eaDir/vignette (2020).mp4":          file(1),
+		"Courts/Été (2019)/Été (2019).MOV":    file(7),
+		"Courts/Un Avion - bande-annonce.mp4": file(1),
+	}
+}
+
+func titles(list []Film) []string {
+	var out []string
+	for _, f := range list {
+		out = append(out, f.Title)
+	}
+	return out
+}
+
+func TestScanIndexesAndSortsFilms(t *testing.T) {
+	list, err := Scan(sampleMedia(), defaultLimits)
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := "Autre Titre|Blade Runner 2049|Été|film|Film d'essai|Le Mépris"
+	if got := strings.Join(titles(list), "|"); got != want {
+		t.Fatalf("got %s\nwant %s", got, want)
+	}
+	byTitle := map[string]Film{}
+	for _, f := range list {
+		byTitle[f.Title] = f
+	}
+	cases := map[string]int{"Autre Titre": 2001, "Blade Runner 2049": 2017, "Été": 2019, "Film d'essai": 2026, "Le Mépris": 1963, "film": 0}
+	for title, year := range cases {
+		if byTitle[title].Year != year {
+			t.Errorf("%s: year %d, want %d", title, byTitle[title].Year, year)
+		}
+	}
+	if f := byTitle["Autre Titre"]; f.Path != "Autre Titre (2001)/video.mp4" || f.Size != 5 || len(f.ID) != 16 {
+		t.Fatalf("%+v", f)
+	}
+}
+
+func TestSortKey(t *testing.T) {
+	for in, want := range map[string]string{"Le Mépris": "mepris", "L'Âge d'or": "age d'or", "The Thing": "thing", "Les": "les", "Été": "ete"} {
+		if got := SortKey(in); got != want {
+			t.Errorf("%q: %q, want %q", in, got, want)
+		}
+	}
+}
+
+func TestScanLimits(t *testing.T) {
+	list, err := Scan(sampleMedia(), Limits{MaxEntries: 1000, MaxDepth: 12, MaxFilms: 2})
+	if err != ErrLimit || len(list) != 2 {
+		t.Fatal(err, len(list))
+	}
+	list, err = Scan(sampleMedia(), Limits{MaxEntries: 1000, MaxDepth: 1, MaxFilms: 100})
+	if err != nil || strings.Contains(strings.Join(titles(list), "|"), "Été") {
+		t.Fatal("depth", err, titles(list))
+	}
+}
+
+func start(t *testing.T, media extension.Env) (extension.Running, string) {
+	t.Helper()
+	if media.Data == "" {
+		media.Data = t.TempDir()
+	}
+	media.Log = log.New(io.Discard, "", 0)
+	run, err := New().Start(media)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return run, media.Data
+}
+
+func get(t *testing.T, h http.Handler, path string) (int, string) {
+	t.Helper()
+	w := httptest.NewRecorder()
+	h.ServeHTTP(w, httptest.NewRequest(http.MethodGet, path, nil))
+	return w.Code, w.Body.String()
+}
+
+func TestPages(t *testing.T) {
+	run, data := start(t, extension.Env{Media: sampleMedia()})
+	if s := run.Sections(); len(s) != 1 || s[0].Title != "Films" {
+		t.Fatal(s)
+	}
+	code, body := get(t, run, "/")
+	if code != 200 || !strings.Contains(body, "6 film(s)") || !strings.Contains(body, "Film d&#39;essai</a> (2026)") {
+		t.Fatal(code, body)
+	}
+	if strings.Contains(body, "style") {
+		t.Fatal("raw page must not fix a style")
+	}
+	list, _ := Scan(sampleMedia(), defaultLimits)
+	code, body = get(t, run, "/fiche/"+list[0].ID)
+	if code != 200 || !strings.Contains(body, `<h1 id="title">Autre Titre</h1>`) || !strings.Contains(body, "Autre Titre (2001)/video.mp4") {
+		t.Fatal(code, body)
+	}
+	if code, _ = get(t, run, "/fiche/inconnu"); code != 404 {
+		t.Fatal(code)
+	}
+	if _, err := os.Stat(filepath.Join(data, indexFile)); err != nil {
+		t.Fatal("index not saved", err)
+	}
+	w := httptest.NewRecorder()
+	run.ServeHTTP(w, httptest.NewRequest(http.MethodPost, "/reindex", nil))
+	if w.Code != http.StatusSeeOther || w.Header().Get("Location") != "./" {
+		t.Fatal(w.Code, w.Header())
+	}
+}
+
+// Without media, the last saved index is shown with the reason; with
+// neither, the page says so instead of an empty result.
+func TestMissingMedia(t *testing.T) {
+	_, data := start(t, extension.Env{Media: sampleMedia()})
+	run, _ := start(t, extension.Env{Data: data})
+	if _, body := get(t, run, "/"); !strings.Contains(body, "Aucun dossier médias") || !strings.Contains(body, "Dernier index") || !strings.Contains(body, "6 film(s)") {
+		t.Fatal(body)
+	}
+	run, _ = start(t, extension.Env{})
+	if _, body := get(t, run, "/"); !strings.Contains(body, "Aucun dossier médias") || !strings.Contains(body, "Aucun film trouvé") {
+		t.Fatal(body)
+	}
+}
+
+// The media folder is only read: a scan of a real folder leaves it as it was.
+func TestScanDoesNotWriteMedia(t *testing.T) {
+	dir := t.TempDir()
+	if err := os.MkdirAll(filepath.Join(dir, "Essai (2026)"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "Essai (2026)", "essai.mp4"), []byte("x"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	before := snapshot(t, dir)
+	run, _ := start(t, extension.Env{Media: os.DirFS(dir)})
+	if _, body := get(t, run, "/"); !strings.Contains(body, "Essai</a> (2026)") {
+		t.Fatal(body)
+	}
+	if after := snapshot(t, dir); after != before {
+		t.Fatalf("media changed:\n%s\n%s", before, after)
+	}
+}
+
+func snapshot(t *testing.T, dir string) string {
+	t.Helper()
+	var b strings.Builder
+	_ = filepath.Walk(dir, func(p string, info os.FileInfo, err error) error {
+		if err != nil {
+			t.Fatal(err)
+		}
+		b.WriteString(p + " " + info.ModTime().String() + "\n")
+		return nil
+	})
+	return b.String()
+}

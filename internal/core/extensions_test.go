@@ -1,0 +1,271 @@
+package core
+
+import (
+	"encoding/json"
+	"errors"
+	"io/fs"
+	"net/http"
+	"net/http/httptest"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+	"testing/fstest"
+	"time"
+
+	"mosaune/internal/extension"
+)
+
+// fake is a minimal extension: the kernel tests must not depend on Films.
+type fake struct {
+	id       string
+	fail     bool
+	started  *int
+	closed   *int
+	sawMedia *fs.FS
+}
+
+func (f fake) Manifest() extension.Manifest {
+	return extension.Manifest{ID: f.id, Name: "Essai " + f.id, Summary: "Extension d’essai."}
+}
+
+func (f fake) Start(env extension.Env) (extension.Running, error) {
+	if f.fail {
+		return nil, errors.New("échec voulu")
+	}
+	if f.started != nil {
+		*f.started++
+	}
+	if f.sawMedia != nil {
+		*f.sawMedia = env.Media
+	}
+	if err := os.WriteFile(filepath.Join(env.Data, "état"), []byte("x"), 0o600); err != nil {
+		return nil, err
+	}
+	return fakeRun(f), nil
+}
+
+type fakeRun fake
+
+func (r fakeRun) ServeHTTP(w http.ResponseWriter, req *http.Request) {
+	_, _ = w.Write([]byte(r.id + " " + req.Method + " " + req.URL.Path))
+}
+func (r fakeRun) Sections() []extension.Section {
+	return []extension.Section{{Title: "Rubrique " + r.id, Path: "liste"}}
+}
+func (r fakeRun) Close() error {
+	if r.closed != nil {
+		*r.closed++
+	}
+	return nil
+}
+
+func newServer(t *testing.T, dir string, exts ...extension.Extension) http.Handler {
+	t.Helper()
+	now := time.Date(2026, 12, 11, 12, 0, 0, 0, time.UTC)
+	s := &Server{
+		Build:      BuildInfo{Version: "0.2.0"},
+		Volume:     OpenInstance(dir, "0.2.0", now),
+		Extensions: OpenExtensions(dir, fstest.MapFS{}, exts),
+		Started:    now,
+		Now:        func() time.Time { return now },
+	}
+	return s.Handler()
+}
+
+func post(t *testing.T, h http.Handler, path string, headers map[string]string) *httptest.ResponseRecorder {
+	t.Helper()
+	r := httptest.NewRequest(http.MethodPost, path, nil)
+	for k, v := range headers {
+		r.Header.Set(k, v)
+	}
+	w := httptest.NewRecorder()
+	h.ServeHTTP(w, r)
+	return w
+}
+
+// The milestone 2 path with a stand-in extension: empty kernel, install,
+// section shown and pages served, restart keeps it, removal then restart
+// leaves a working kernel and no data of the extension.
+func TestInstallRemoveAndRestart(t *testing.T) {
+	dir := t.TempDir()
+	started, closed := 0, 0
+	ext := fake{id: "essai", started: &started, closed: &closed}
+
+	h := newServer(t, dir, ext)
+	body := get(t, h, "/").Body.String()
+	if !strings.Contains(body, "Aucune extension installée") || strings.Contains(body, `id="sections"`) || !strings.Contains(body, `action="/extensions/essai/install"`) {
+		t.Fatal("empty kernel", body)
+	}
+	if w := get(t, h, "/x/essai/liste"); w.Code != 404 {
+		t.Fatal("not installed yet", w.Code)
+	}
+
+	w := post(t, h, "/extensions/essai/install", map[string]string{"Origin": "http://example.com", "Sec-Fetch-Site": "same-origin"})
+	if w.Code != http.StatusSeeOther || w.Header().Get("Location") != "/" || started != 1 {
+		t.Fatal("install", w.Code, w.Body.String(), started)
+	}
+	body = get(t, h, "/").Body.String()
+	if !strings.Contains(body, `<a href="/x/essai/liste">Rubrique essai</a>`) || strings.Contains(body, "Aucune extension installée") || !strings.Contains(body, `action="/extensions/essai/remove"`) {
+		t.Fatal("section", body)
+	}
+	if w = get(t, h, "/x/essai/liste"); w.Code != 200 || w.Body.String() != "essai GET /liste" {
+		t.Fatal("dispatch", w.Code, w.Body.String())
+	}
+	if w = post(t, h, "/extensions/essai/install", nil); w.Code != http.StatusSeeOther || started != 1 {
+		t.Fatal("second install must change nothing", w.Code, started)
+	}
+
+	// Restart: the installed list is read back and the extension restarted.
+	h = newServer(t, dir, ext)
+	if started != 2 || !strings.Contains(get(t, h, "/").Body.String(), "Rubrique essai") {
+		t.Fatal("restart", started)
+	}
+
+	if w = post(t, h, "/extensions/essai/remove", nil); w.Code != http.StatusSeeOther || closed != 1 {
+		t.Fatal("remove", w.Code, w.Body.String(), closed)
+	}
+	if w = get(t, h, "/x/essai/liste"); w.Code != 404 {
+		t.Fatal("calls must stop after removal", w.Code)
+	}
+	if _, err := os.Stat(filepath.Join(dir, "extensions", "essai")); !errors.Is(err, os.ErrNotExist) {
+		t.Fatal("extension data left", err)
+	}
+
+	// Restart after removal: plain kernel page, nothing started.
+	h = newServer(t, dir, ext)
+	if w = get(t, h, "/"); w.Code != 200 || !strings.Contains(w.Body.String(), "Aucune extension installée") || started != 2 {
+		t.Fatal("kernel after removal", w.Code, started)
+	}
+	var list installedList
+	raw, _ := os.ReadFile(filepath.Join(dir, extensionsFile))
+	if json.Unmarshal(raw, &list) != nil || list.Format != 1 || len(list.Installed) != 0 {
+		t.Fatal("installed list", string(raw))
+	}
+}
+
+func TestCrossSiteChangesAreRefused(t *testing.T) {
+	dir := t.TempDir()
+	h := newServer(t, dir, fake{id: "essai"})
+	for _, headers := range []map[string]string{
+		{"Origin": "http://autre.example"},
+		{"Sec-Fetch-Site": "cross-site"},
+		{"Sec-Fetch-Site": "same-site"},
+	} {
+		if w := post(t, h, "/extensions/essai/install", headers); w.Code != http.StatusForbidden {
+			t.Fatal(headers, w.Code)
+		}
+	}
+	if _, err := os.Stat(filepath.Join(dir, extensionsFile)); !errors.Is(err, os.ErrNotExist) {
+		t.Fatal("refused request changed the volume")
+	}
+	if w := post(t, h, "/extensions/essai/install", nil); w.Code != http.StatusSeeOther {
+		t.Fatal(w.Code)
+	}
+	// The same rule protects the extensions' own forms.
+	if w := post(t, h, "/x/essai/liste", map[string]string{"Sec-Fetch-Site": "cross-site"}); w.Code != http.StatusForbidden {
+		t.Fatal("extension form", w.Code)
+	}
+	if w := post(t, h, "/x/essai/liste", map[string]string{"Sec-Fetch-Site": "same-origin"}); w.Code != 200 {
+		t.Fatal("extension form", w.Code)
+	}
+}
+
+func TestUnknownAndFailingExtensions(t *testing.T) {
+	dir := t.TempDir()
+	h := newServer(t, dir, fake{id: "essai"}, fake{id: "casse", fail: true})
+	for _, path := range []string{"/extensions/inconnue/install", "/extensions/inconnue/remove", "/extensions/..%2f/install"} {
+		if w := post(t, h, path, nil); w.Code != 404 {
+			t.Fatal(path, w.Code)
+		}
+	}
+	if w := post(t, h, "/extensions/casse/install", nil); w.Code != http.StatusConflict || !strings.Contains(w.Body.String(), "échec voulu") {
+		t.Fatal("failing start", w.Code, w.Body.String())
+	}
+	if body := get(t, h, "/").Body.String(); !strings.Contains(body, "Démarrage impossible : échec voulu") {
+		t.Fatal("problem shown", body)
+	}
+	// It can still be removed.
+	if w := post(t, h, "/extensions/casse/remove", nil); w.Code != http.StatusSeeOther {
+		t.Fatal(w.Code)
+	}
+
+	// An extension recorded by another image but missing here is kept and
+	// reported; the kernel page still opens.
+	raw := `{"format":1,"installed":[{"id":"essai","installed":"2026-12-11T12:00:00Z"},{"id":"series","installed":"2026-12-11T12:00:00Z"}]}`
+	if err := os.WriteFile(filepath.Join(dir, extensionsFile), []byte(raw), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	h = newServer(t, dir, fake{id: "essai"})
+	body := get(t, h, "/").Body.String()
+	if !strings.Contains(body, "absente de cette version") || !strings.Contains(body, "Rubrique essai") {
+		t.Fatal("missing extension", body)
+	}
+	if w := post(t, h, "/extensions/essai/remove", nil); w.Code != http.StatusSeeOther {
+		t.Fatal(w.Code)
+	}
+	if got, _ := os.ReadFile(filepath.Join(dir, extensionsFile)); !strings.Contains(string(got), `"series"`) {
+		t.Fatal("missing extension dropped from the list", string(got))
+	}
+}
+
+func TestUnreadableListIsNeverOverwritten(t *testing.T) {
+	dir := t.TempDir()
+	path := filepath.Join(dir, extensionsFile)
+	if err := os.WriteFile(path, []byte("{cassé"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	h := newServer(t, dir, fake{id: "essai"})
+	if body := get(t, h, "/").Body.String(); !strings.Contains(body, "extensions.json du volume est illisible") {
+		t.Fatal(body)
+	}
+	if w := post(t, h, "/extensions/essai/install", nil); w.Code != http.StatusConflict {
+		t.Fatal(w.Code)
+	}
+	if raw, _ := os.ReadFile(path); string(raw) != "{cassé" {
+		t.Fatal("overwritten")
+	}
+	var api struct {
+		Problem    string           `json:"problem"`
+		Extensions []ExtensionState `json:"extensions"`
+	}
+	if w := get(t, h, "/api/extensions"); json.Unmarshal(w.Body.Bytes(), &api) != nil || api.Problem == "" || len(api.Extensions) != 1 || api.Extensions[0].Installed {
+		t.Fatal("api", w.Body.String())
+	}
+}
+
+func TestExtensionsReceiveMediaReadOnly(t *testing.T) {
+	var seen fs.FS
+	dir := t.TempDir()
+	media := fstest.MapFS{"a.mp4": {}}
+	e := OpenExtensions(dir, media, []extension.Extension{fake{id: "essai", sawMedia: &seen}})
+	if err := e.Install("essai", time.Now()); err != nil {
+		t.Fatal(err)
+	}
+	if _, ok := seen.(fstest.MapFS); !ok {
+		t.Fatalf("media given: %T", seen)
+	}
+	// fs.FS has no write method: an extension cannot write through it.
+	if _, ok := seen.(interface {
+		Create(string) (*os.File, error)
+	}); ok {
+		t.Fatal("media writable")
+	}
+}
+
+func TestOpenMedia(t *testing.T) {
+	dir := t.TempDir()
+	if st := OpenMedia(""); st.FS != nil || st.Problem == "" {
+		t.Fatal(st)
+	}
+	if st := OpenMedia(filepath.Join(dir, "absent")); st.FS != nil || !strings.Contains(st.Problem, "indisponible") || strings.Contains(st.Problem, dir) {
+		t.Fatal(st)
+	}
+	st := OpenMedia(dir)
+	if st.FS == nil || (st.ReadOnly != "oui" && st.ReadOnly != "non" && st.ReadOnly != "inconnu") {
+		t.Fatal(st)
+	}
+	if entries, _ := os.ReadDir(dir); len(entries) != 0 {
+		t.Fatal("OpenMedia wrote to the media folder")
+	}
+}

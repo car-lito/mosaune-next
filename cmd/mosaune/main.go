@@ -4,6 +4,10 @@
 //
 //	-addr     MOSAUNE_ADDR      listening address (default 127.0.0.1:47841)
 //	-data     MOSAUNE_DATA_DIR  data folder (default ./data)
+//	-media    MOSAUNE_MEDIA_DIR media folder, read-only (default none)
+//
+// The extensions built into this image are listed in extensions.go; the
+// kernel installs only those chosen on its page.
 //
 // -version prints the build and exits. -healthcheck asks the running server
 // for /healthz on the configured port and exits 0 or 1; the image uses it,
@@ -34,6 +38,7 @@ func run(args []string) int {
 	flags := flag.NewFlagSet("mosaune", flag.ContinueOnError)
 	addr := flags.String("addr", env("MOSAUNE_ADDR", "127.0.0.1:47841"), "listening address")
 	data := flags.String("data", env("MOSAUNE_DATA_DIR", "data"), "data folder")
+	mediaDir := flags.String("media", env("MOSAUNE_MEDIA_DIR", ""), "media folder, read-only")
 	showVersion := flags.Bool("version", false, "print the version and exit")
 	health := flags.Bool("healthcheck", false, "check the running server and exit")
 	if err := flags.Parse(args); err != nil {
@@ -56,9 +61,20 @@ func run(args []string) int {
 	if volume.Problem != "" {
 		log.Print(volume.Problem)
 	}
+	media := core.OpenMedia(*mediaDir)
+	if media.Problem != "" {
+		log.Print(media.Problem)
+	}
+	var extensions *core.Extensions
+	if volume.Instance != nil {
+		// Extensions write to the volume: without a usable volume the kernel
+		// page opens alone and shows the problem.
+		extensions = core.OpenExtensions(*data, media.FS, builtIn())
+		defer extensions.Close()
+	}
 	srv := &http.Server{
 		Addr:              *addr,
-		Handler:           (&core.Server{Build: build, Volume: volume, Started: started}).Handler(),
+		Handler:           (&core.Server{Build: build, Volume: volume, Media: media, Extensions: extensions, Started: started}).Handler(),
 		ReadHeaderTimeout: 10 * time.Second,
 		ReadTimeout:       30 * time.Second,
 		WriteTimeout:      30 * time.Second,

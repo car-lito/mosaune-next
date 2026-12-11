@@ -1,12 +1,12 @@
-# Mosaune — instance d'essai du jalon 1 pour CasaOS 0.4.15.
-# Port propre (47841), volume propre, aucun accès aux médias.
+# Mosaune — instance d'essai pour CasaOS 0.4.15 (jalon 2 : extension Films).
+# Port propre (47841), volume propre, un dossier d'essai monté en lecture seule.
 # Mise à jour ou retour arrière : changer le numéro après "mosaune-next:"
 # dans les paramètres de l'application CasaOS, puis enregistrer.
 # Guide : https://github.com/car-lito/mosaune-next/blob/main/deploy/README.md
 name: mosaune-next
 services:
   mosaune-next:
-    image: ghcr.io/car-lito/mosaune-next:0.1.0
+    image: ghcr.io/car-lito/mosaune-next:0.2.0
     container_name: mosaune-next
     user: "65532:65532"
     environment:
@@ -19,6 +19,12 @@ services:
       - type: bind
         source: /DATA/AppData/mosaune-next/data
         target: /data
+        bind:
+          create_host_path: true
+      - type: bind
+        source: /DATA/AppData/mosaune-next/media
+        target: /media
+        read_only: true
         bind:
           create_host_path: true
     read_only: true
@@ -43,6 +49,10 @@ services:
           description:
             en_US: Data of this test instance only, kept across updates
             fr_FR: Données de cette seule instance d'essai, conservées lors des mises à jour
+        - container: /media
+          description:
+            en_US: Test media folder, read-only (never your real library)
+            fr_FR: Dossier médias d'essai, en lecture seule (jamais ta vraie médiathèque)
 x-casaos:
   architectures: [arm64, amd64]
   main: mosaune-next
@@ -56,12 +66,12 @@ x-casaos:
     en_US: Mosaune (test)
     fr_FR: Mosaune (essai)
   tagline:
-    en_US: New kernel, milestone 1
-    fr_FR: Nouveau noyau, jalon 1
+    en_US: New kernel, milestone 2 (Films)
+    fr_FR: Nouveau noyau, jalon 2 (Films)
   description:
-    en_US: Test instance. Shows the running version only; no media access.
-    fr_FR: Instance d'essai. Affiche seulement la version en cours ; aucun accès aux médias.
+    en_US: Test instance. Kernel page with its version; the Films extension can be installed from it and reads a test folder, read-only.
+    fr_FR: Instance d'essai. Page du noyau avec sa version ; l'extension Films s'y installe et lit un dossier d'essai, en lecture seule.
   tips:
     before_install:
-      en_US: "Prepare the data folder first: https://github.com/car-lito/mosaune-next/blob/main/deploy/README.md"
-      fr_FR: "Préparer d'abord le dossier de données : https://github.com/car-lito/mosaune-next/blob/main/deploy/README.md"
+      en_US: "Prepare the data and test media folders first: https://github.com/car-lito/mosaune-next/blob/main/deploy/README.md"
+      fr_FR: "Préparer d'abord les dossiers de données et de médias d'essai : https://github.com/car-lito/mosaune-next/blob/main/deploy/README.md"

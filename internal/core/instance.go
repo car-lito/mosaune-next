@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"strings"
 	"time"
 )
 
@@ -60,12 +61,14 @@ func OpenInstance(dir, running string, now time.Time) VolumeState {
 	return VolumeState{Instance: &record}
 }
 
-func writeAtomically(dir, path string, record Instance) error {
+// writeAtomically replaces path with record as JSON: a reader sees the old
+// file or the new one, never a partial write.
+func writeAtomically(dir, path string, record any) error {
 	raw, err := json.MarshalIndent(record, "", "  ")
 	if err != nil {
 		return err
 	}
-	tmp, err := os.CreateTemp(dir, ".instance-*.tmp")
+	tmp, err := os.CreateTemp(dir, "."+strings.TrimSuffix(filepath.Base(path), ".json")+"-*.tmp")
 	if err != nil {
 		return err
 	}

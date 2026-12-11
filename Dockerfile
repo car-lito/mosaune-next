@@ -7,6 +7,7 @@ WORKDIR /source
 COPY go.mod ./
 COPY cmd ./cmd
 COPY internal ./internal
+COPY extensions ./extensions
 ARG TARGETOS
 ARG TARGETARCH
 ARG VERSION=dev
@@ -22,13 +23,13 @@ ARG VERSION=dev
 ARG COMMIT=
 LABEL org.opencontainers.image.title="Mosaune" \
       org.opencontainers.image.source="https://github.com/car-lito/mosaune-next" \
-      org.opencontainers.image.description="Noyau Mosaune — jalon 1 (page de version)" \
+      org.opencontainers.image.description="Noyau Mosaune et extensions approuvées" \
       org.opencontainers.image.version="${VERSION}" \
       org.opencontainers.image.revision="${COMMIT}"
 COPY --from=build /out/mosaune /mosaune
 COPY --from=build --chown=65532:65532 /empty-data /data
 USER 65532:65532
-ENV MOSAUNE_ADDR=0.0.0.0:47841 MOSAUNE_DATA_DIR=/data
+ENV MOSAUNE_ADDR=0.0.0.0:47841 MOSAUNE_DATA_DIR=/data MOSAUNE_MEDIA_DIR=/media
 WORKDIR /data
 EXPOSE 47841
 STOPSIGNAL SIGTERM

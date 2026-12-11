@@ -2,16 +2,24 @@ package core
 
 import (
 	"encoding/json"
+	"errors"
 	"html/template"
+	"log"
 	"net/http"
+	"net/url"
 	"time"
 )
 
-// Server serves the milestone 1 page: no extension, no media, no account.
+// Server serves the kernel page, the extension controls and the pages of
+// running extensions. The test instance has no accounts yet: whoever reaches
+// the port may install or remove an extension.
 type Server struct {
-	Build   BuildInfo
-	Volume  VolumeState
-	Started time.Time
+	Build      BuildInfo
+	Volume     VolumeState
+	Media      MediaState
+	Extensions *Extensions // nil: no extension support (tests of the page alone)
+	Started    time.Time
+	Now        func() time.Time
 }
 
 // Handler returns the kernel's routes. Anything else is 404.
@@ -19,10 +27,16 @@ func (s *Server) Handler() http.Handler {
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /{$}", s.page)
 	mux.HandleFunc("GET /api/version", s.versionJSON)
+	mux.HandleFunc("GET /api/extensions", s.extensionsJSON)
 	mux.HandleFunc("GET /healthz", func(w http.ResponseWriter, _ *http.Request) {
 		w.Header().Set("Content-Type", "text/plain; charset=utf-8")
 		_, _ = w.Write([]byte("ok\n"))
 	})
+	mux.HandleFunc("POST /extensions/{id}/install", s.change(true))
+	mux.HandleFunc("POST /extensions/{id}/remove", s.change(false))
+	if s.Extensions != nil {
+		mux.Handle("/x/{id}/", s.Extensions)
+	}
 	return secure(mux)
 }
 
@@ -32,11 +46,67 @@ func secure(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		h := w.Header()
 		h.Set("Cache-Control", "no-store")
-		h.Set("Content-Security-Policy", "default-src 'none'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'")
+		h.Set("Content-Security-Policy", "default-src 'none'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'")
 		h.Set("X-Content-Type-Options", "nosniff")
 		h.Set("Referrer-Policy", "no-referrer")
 		next.ServeHTTP(w, r)
 	})
+}
+
+// sameOrigin refuses a form posted from another site. Browsers send
+// Sec-Fetch-Site or Origin; a request with neither (curl, tests) comes from
+// no page at all.
+func sameOrigin(r *http.Request) bool {
+	switch r.Header.Get("Sec-Fetch-Site") {
+	case "", "same-origin", "none":
+	default:
+		return false
+	}
+	if origin := r.Header.Get("Origin"); origin != "" {
+		u, err := url.Parse(origin)
+		if err != nil || u.Host != r.Host {
+			return false
+		}
+	}
+	return true
+}
+
+func (s *Server) change(install bool) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		if !sameOrigin(r) {
+			http.Error(w, "Demande refusée : elle ne vient pas de cette page.", http.StatusForbidden)
+			return
+		}
+		if s.Extensions == nil {
+			http.NotFound(w, r)
+			return
+		}
+		id := r.PathValue("id")
+		var err error
+		if install {
+			err = s.Extensions.Install(id, s.now())
+		} else {
+			err = s.Extensions.Remove(id)
+		}
+		switch {
+		case errors.Is(err, ErrUnknownExtension):
+			http.NotFound(w, r)
+		case err != nil:
+			log.Printf("%s : %v", id, err)
+			w.Header().Set("Content-Type", "text/html; charset=utf-8")
+			w.WriteHeader(http.StatusConflict)
+			_ = errorTemplate.Execute(w, err.Error())
+		default:
+			http.Redirect(w, r, "/", http.StatusSeeOther)
+		}
+	}
+}
+
+func (s *Server) now() time.Time {
+	if s.Now != nil {
+		return s.Now()
+	}
+	return time.Now()
 }
 
 func (s *Server) versionJSON(w http.ResponseWriter, _ *http.Request) {
@@ -44,9 +114,36 @@ func (s *Server) versionJSON(w http.ResponseWriter, _ *http.Request) {
 	_ = json.NewEncoder(w).Encode(s.Build)
 }
 
+func (s *Server) extensionsJSON(w http.ResponseWriter, _ *http.Request) {
+	out := struct {
+		Contract   int              `json:"contract"`
+		Problem    string           `json:"problem,omitempty"`
+		Extensions []ExtensionState `json:"extensions"`
+	}{Contract: 1, Extensions: []ExtensionState{}}
+	if s.Extensions != nil {
+		out.Problem = s.Extensions.FileProblem()
+		if states := s.Extensions.States(); states != nil {
+			out.Extensions = states
+		}
+	}
+	w.Header().Set("Content-Type", "application/json; charset=utf-8")
+	_ = json.NewEncoder(w).Encode(out)
+}
+
+var errorTemplate = template.Must(template.New("error").Parse(`<!doctype html>
+<html lang="fr">
+<head><meta charset="utf-8"><title>Mosaune : échec</title></head>
+<body>
+<p><strong>Échec :</strong> {{.}}</p>
+<p><a href="/">Retour</a></p>
+</body>
+</html>
+`))
+
 // The page is deliberately raw HTML without styles: the visual direction will
 // come from the Figma mock-ups and the theme tokens, not from this screen.
-var pageTemplate = template.Must(template.New("page").Parse(`<!doctype html>
+// The ids are read by the release checks; they must stay.
+var pageTemplate = template.Must(template.New("page").Funcs(template.FuncMap{"href": sectionHref}).Parse(`<!doctype html>
 <html lang="fr">
 <head>
 <meta charset="utf-8">
@@ -56,6 +153,15 @@ var pageTemplate = template.Must(template.New("page").Parse(`<!doctype html>
 <body>
 <h1>Mosaune</h1>
 <p>Version : <strong id="version">{{.Build.Version}}</strong></p>
+{{- with .Sections}}
+<nav id="sections" aria-label="Rubriques">
+<ul>
+{{- range .}}
+<li><a href="{{href .ID .Path}}">{{.Title}}</a></li>
+{{- end}}
+</ul>
+</nav>
+{{- end}}
 <dl>
 {{- if .Build.Commit}}
 <dt>Révision</dt><dd><code>{{.Build.Commit}}</code></dd>
@@ -74,18 +180,67 @@ var pageTemplate = template.Must(template.New("page").Parse(`<!doctype html>
 {{- else}}
 <p><strong>Problème :</strong> {{.Volume.Problem}}</p>
 {{- end}}
+<h2>Médias</h2>
+<dl>
+<dt>Dossier médias</dt><dd id="media">{{if .Media.FS}}disponible{{else}}absent{{end}}</dd>
+<dt>Monté en lecture seule</dt><dd id="media-read-only">{{.Media.ReadOnly}}</dd>
+</dl>
+{{- with .Media.Problem}}
+<p><strong>Attention :</strong> {{.}}</p>
+{{- end}}
 <h2>Extensions</h2>
+{{- with .ExtensionsProblem}}
+<p><strong>Problème :</strong> {{.}}</p>
+{{- end}}
+{{- if not .Installed}}
 <p>Aucune extension installée.</p>
-<p><a href="/api/version">/api/version</a></p>
+{{- end}}
+{{- if .Extensions}}
+<ul id="extensions">
+{{- range .Extensions}}
+<li id="extension-{{.ID}}"><strong>{{.Name}}</strong>
+{{- if .Installed}} : <span class="state">installée</span>{{else}} : <span class="state">non installée</span>{{end}}
+{{- with .Summary}}<br>{{.}}{{end}}
+{{- with .Problem}}<br><strong>Problème :</strong> {{.}}{{end}}
+<form method="post" action="/extensions/{{.ID}}/{{if .Installed}}remove{{else}}install{{end}}">
+<button type="submit">{{if .Installed}}Retirer{{else}}Installer{{end}}</button>
+</form>
+</li>
+{{- end}}
+</ul>
+{{- end}}
+<p><a href="/api/version">/api/version</a> · <a href="/api/extensions">/api/extensions</a></p>
 </body>
 </html>
 `))
 
+type pageSection struct {
+	ID    string
+	Title string
+	Path  string
+}
+
 func (s *Server) page(w http.ResponseWriter, _ *http.Request) {
+	data := struct {
+		Build             BuildInfo
+		Volume            VolumeState
+		Media             MediaState
+		Started           string
+		Sections          []pageSection
+		Extensions        []ExtensionState
+		ExtensionsProblem string
+		Installed         bool
+	}{Build: s.Build, Volume: s.Volume, Media: s.Media, Started: s.Started.UTC().Format("2006-01-02 15:04:05 MST")}
+	if s.Extensions != nil {
+		data.Extensions = s.Extensions.States()
+		data.ExtensionsProblem = s.Extensions.FileProblem()
+		for _, st := range data.Extensions {
+			data.Installed = data.Installed || st.Installed
+			for _, sec := range st.Sections {
+				data.Sections = append(data.Sections, pageSection{ID: st.ID, Title: sec.Title, Path: sec.Path})
+			}
+		}
+	}
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
-	_ = pageTemplate.Execute(w, struct {
-		Build   BuildInfo
-		Volume  VolumeState
-		Started string
-	}{s.Build, s.Volume, s.Started.UTC().Format("2006-01-02 15:04:05 MST")})
+	_ = pageTemplate.Execute(w, data)
 }
