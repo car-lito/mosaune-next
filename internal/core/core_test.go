@@ -33,7 +33,9 @@ func TestPageShowsTheRunningVersion(t *testing.T) {
 	if !strings.Contains(body, "premier démarrage") || !strings.Contains(body, "Aucune extension installée") {
 		t.Fatal("page content", body)
 	}
-	if w.Header().Get("Cache-Control") != "no-store" || !strings.Contains(w.Header().Get("Content-Security-Policy"), "default-src 'none'") {
+	// Issue #5: no-referrer makes browsers post our own forms with
+	// "Origin: null", which the origin check refuses.
+	if w.Header().Get("Cache-Control") != "no-store" || !strings.Contains(w.Header().Get("Content-Security-Policy"), "default-src 'none'") || w.Header().Get("Referrer-Policy") != "same-origin" {
 		t.Fatal("headers", w.Header())
 	}
 	if strings.Contains(body, "<style") || strings.Contains(body, "style=") {

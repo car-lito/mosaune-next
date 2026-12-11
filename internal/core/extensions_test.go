@@ -151,6 +151,9 @@ func TestCrossSiteChangesAreRefused(t *testing.T) {
 	h := newServer(t, dir, fake{id: "essai"})
 	for _, headers := range []map[string]string{
 		{"Origin": "http://autre.example"},
+		{"Origin": "null"},
+		{"Origin": "null", "Sec-Fetch-Site": "same-origin"},
+		{"Origin": "http://example.com", "Sec-Fetch-Site": "cross-site"},
 		{"Sec-Fetch-Site": "cross-site"},
 		{"Sec-Fetch-Site": "same-site"},
 	} {

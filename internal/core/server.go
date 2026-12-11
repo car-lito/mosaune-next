@@ -48,14 +48,17 @@ func secure(next http.Handler) http.Handler {
 		h.Set("Cache-Control", "no-store")
 		h.Set("Content-Security-Policy", "default-src 'none'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'")
 		h.Set("X-Content-Type-Options", "nosniff")
-		h.Set("Referrer-Policy", "no-referrer")
+		// same-origin, not no-referrer: with no-referrer, browsers send
+		// "Origin: null" with our own forms, which sameOrigin must refuse.
+		// Other sites still receive no referrer.
+		h.Set("Referrer-Policy", "same-origin")
 		next.ServeHTTP(w, r)
 	})
 }
 
 // sameOrigin refuses a form posted from another site. Browsers send
 // Sec-Fetch-Site or Origin; a request with neither (curl, tests) comes from
-// no page at all.
+// no page at all. An opaque origin ("null") is refused like a foreign one.
 func sameOrigin(r *http.Request) bool {
 	switch r.Header.Get("Sec-Fetch-Site") {
 	case "", "same-origin", "none":

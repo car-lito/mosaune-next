@@ -1,8 +1,14 @@
 # Historique
 
-## Non publié
+## 0.2.1 — correctifs du jalon 2
 
-- **Retrait d’une extension pendant une requête** (#4). Avant, une réindexation de Films encore en cours pouvait écrire son ancien index dans le dossier d’une nouvelle installation, après un retrait suivi d’une réinstallation.
+- **Boutons refusés dans le navigateur** (#5). Dans la 0.2.0, **Installer** affichait « Demande refusée » dans Brave.
+  - Cause : la page demandait `Referrer-Policy: no-referrer`. Les navigateurs envoient alors `Origin: null` avec les formulaires de la page elle-même, et le contrôle de provenance refuse les origines opaques.
+  - Correctif : la page demande désormais `same-origin`. Les formulaires internes envoient leur vraie origine, et les autres sites ne reçoivent toujours aucun référent.
+  - Les demandes venant d’une origine étrangère ou opaque restent refusées.
+  - Vérification : Installer, Réindexer et Retirer ont été essayés dans un vrai navigateur. Avec l’ancien en-tête, Installer y reproduit bien le refus.
+  - `scripts/test-films.sh` poste maintenant comme un navigateur. Il vérifie l’en-tête, le refus des origines `null` et étrangères, et Réindexer.
+- **Retrait d’une extension pendant une requête** (#4). Avant, une réindexation de Films encore en cours pouvait écrire son ancien index dans le dossier d’une nouvelle installation, après un retrait suivi d’une réinstallation. d’une extension pendant une requête** (#4). Avant, une réindexation de Films encore en cours pouvait écrire son ancien index dans le dossier d’une nouvelle installation, après un retrait suivi d’une réinstallation.
   - Le noyau compte les requêtes en cours de chaque extension.
   - Au retrait comme à l’arrêt, il annule ces requêtes et les attend, puis il ferme l’extension et efface ses données. Il ne garde pas le verrou pendant l’attente, donc les autres extensions continuent de répondre.
   - Pendant ce temps, réinstaller ou retirer à nouveau la même extension est refusé avec un message clair.

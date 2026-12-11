@@ -41,12 +41,14 @@ Y mettre un seul petit fichier vidéo, par exemple avec l’application **Fichie
 
 Le titre et l’année viennent du nom du fichier (ou de son dossier). Au jalon 2, le contenu n’est pas lu. Pour le jalon 3 (lecture), prendre dès maintenant une courte vidéo MP4 (H.264/AAC) que tu as le droit d’utiliser, et pas un film de ta médiathèque.
 
-### Passer à la version 0.2.0 avec le dossier d’essai
+### Passer à la version 0.2.1 avec le dossier d’essai
 
-La 0.2.0 a besoin d’un second montage, `/media`, en lecture seule. Changer seulement le numéro ne suffit donc pas cette fois.
+Utiliser la 0.2.1. Dans la 0.2.0, le bouton **Installer** affichait « Demande refusée » dans le navigateur (#5).
+
+Depuis la 0.2.0 avec le volume `/media` déjà ajouté, il suffit de remplacer le numéro par `0.2.1` dans les Paramètres. Depuis la 0.1.1, la version a besoin d’un second montage, `/media`, en lecture seule :
 
 1. CasaOS → application Mosaune (essai) → **Paramètres**.
-2. Remplacer le numéro de l’image par `0.2.0`.
+2. Remplacer le numéro de l’image par `0.2.1`.
 3. Ajouter un volume : hôte `/DATA/AppData/mosaune-next/media`, conteneur `/media`, en **lecture seule** si l’option est proposée.
    - Si les Paramètres permettent d’importer un fichier compose, coller plutôt [`casaos/docker-compose.yml`](casaos/docker-compose.yml) : il contient déjà ce montage en lecture seule.
 4. Enregistrer, puis ouvrir `http://<adresse-du-nas>:47841/`.
@@ -59,9 +61,9 @@ Si elle affiche « non », le dossier est monté en écriture. Mosaune n’y éc
 
 ### Parcours à essayer
 
-1. **Noyau vide.** La page affiche `Version : 0.2.0`, « Aucune extension installée » et, sous Extensions, **Films : non installée** avec un bouton **Installer**. Il n’y a pas de rubrique.
+1. **Noyau vide.** La page affiche `Version : 0.2.1`, « Aucune extension installée » et, sous Extensions, **Films : non installée** avec un bouton **Installer**. Il n’y a pas de rubrique.
 2. **Installer Films.** Cliquer **Installer**. La page revient avec un lien **Films** en haut et « Films : installée ».
-3. **Voir le film.** Cliquer **Films** : « 1 film(s) » et « Film d’essai (2026) ». Cliquer le titre : la fiche montre l’année et le chemin du fichier.
+3. **Voir le film.** Cliquer **Films** : « 1 film(s) » et « Film d’essai (2026) ». Cliquer **Réindexer** : la page revient avec le même film. Cliquer le titre : la fiche montre l’année et le chemin du fichier.
 4. **Retirer Films.** Revenir à l’accueil, cliquer **Retirer**. Le lien Films disparaît. L’ancienne adresse `…/x/films/` répond « 404 page not found ».
 5. **Redémarrer.** Dans CasaOS, redémarrer l’application. La page du noyau s’ouvre, toujours sans rubrique, avec « Aucune extension installée ».
 

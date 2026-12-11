@@ -53,7 +53,10 @@ start() {
 }
 page() { curl -fsS "$base$1"; }
 code() { curl -s -o /dev/null -w '%{http_code}' "$base$1"; }
-post() { curl -s -o /dev/null -w '%{http_code}' -X POST "$base$1"; }
+# Like a browser posting a form of the page itself (issue #5).
+post() { curl -s -o /dev/null -w '%{http_code}' -X POST -H "Origin: $base" -H 'Sec-Fetch-Site: same-origin' "$base$1"; }
+# An opaque or foreign origin is refused before any change.
+post_from() { curl -s -o /dev/null -w '%{http_code}' -X POST -H "Origin: $2" "$base$1"; }
 has() { grep -qF -- "$2" <<<"$1" || fail "$3 (attendu : $2 ; lignes media : $(grep -o 'id="media[^<]*' <<<"$1" | tr '\n' ' '))"; }
 hasnt() { ! grep -qF -- "$2" <<<"$1" || fail "$3 (inattendu : $2)"; }
 
@@ -65,6 +68,11 @@ hasnt "$home" 'id="sections"' "aucune rubrique avant installation"
 has "$home" 'action="/extensions/films/install"' "Films proposée à l'installation"
 has "$home" '<dd id="media-read-only">oui</dd>' "médias montés en lecture seule"
 [ "$(code /x/films/)" = 404 ] || fail "Films répond avant installation"
+# With no-referrer, browsers post our own forms with "Origin: null" (#5).
+curl -fsSI "$base/" | tr -d '\r' | grep -qix 'referrer-policy: same-origin' || fail "Referrer-Policy same-origin"
+[ "$(post_from /extensions/films/install null)" = 403 ] || fail "origine opaque refusée"
+[ "$(post_from /extensions/films/install http://autre.example)" = 403 ] || fail "origine étrangère refusée"
+hasnt "$(page /)" '<a href="/x/films/">Films</a>' "rien installé par une demande refusée"
 
 echo "== Installer Films"
 [ "$(post /extensions/films/install)" = 303 ] || fail "installation"
@@ -78,6 +86,8 @@ fiche=$(sed -n 's/.*href="\(fiche\/[0-9a-f]*\)".*/\1/p' <<<"$films" | head -n1)
 detail=$(page "/x/films/$fiche")
 has "$detail" "Film d&#39;essai (2026)/Film d&#39;essai (2026).mp4" "fiche : fichier"
 has "$detail" '<dd id="year">2026</dd>' "fiche : année"
+[ "$(post /x/films/reindex)" = 303 ] || fail "réindexer"
+has "$(page /x/films/)" "1 film(s)" "film après réindexation"
 
 echo "== Redémarrer : Films reste installée"
 docker stop -t 20 "$name" >/dev/null
