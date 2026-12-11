@@ -6,6 +6,7 @@
 package films
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -53,13 +54,15 @@ func (f films) Start(env extension.Env) (extension.Running, error) {
 	r.mux.HandleFunc("GET /{$}", r.list)
 	r.mux.HandleFunc("GET /fiche/{id}", r.detail)
 	r.mux.HandleFunc("POST /reindex", r.reindex)
-	r.index()
+	r.index(context.Background())
 	return r, nil
 }
 
 // index scans the media folder. When it cannot, the last saved index is
-// shown with the reason, never an empty list presented as a result.
-func (r *running) index() {
+// shown with the reason, never an empty list presented as a result. When
+// ctx is cancelled (the extension is being removed), it stops without
+// writing anything and returns false.
+func (r *running) index(ctx context.Context) bool {
 	var found []Film
 	var problem string
 	now := time.Now().UTC()
@@ -67,8 +70,10 @@ func (r *running) index() {
 		problem = "Aucun dossier médias n’est disponible."
 	} else {
 		var err error
-		found, err = Scan(r.env.Media, r.limits)
+		found, err = Scan(ctx, r.env.Media, r.limits)
 		switch {
+		case ctx.Err() != nil:
+			return false
 		case errors.Is(err, ErrLimit):
 			problem = fmt.Sprintf("Exploration arrêtée (%v) : seuls les %d premiers films sont listés.", err, len(found))
 		case err != nil:
@@ -79,10 +84,13 @@ func (r *running) index() {
 	if found == nil && problem != "" {
 		if saved, ok := r.load(); ok {
 			r.set(saved.Films, saved.Scanned, problem+" Dernier index enregistré affiché.")
-			return
+			return true
 		}
 		r.set(nil, time.Time{}, problem)
-		return
+		return true
+	}
+	if ctx.Err() != nil {
+		return false
 	}
 	if err := r.save(savedIndex{Format: 1, Scanned: now, Films: found}); err != nil {
 		r.env.Log.Printf("index : %v", err)
@@ -91,6 +99,7 @@ func (r *running) index() {
 		}
 	}
 	r.set(found, now, problem)
+	return true
 }
 
 func (r *running) set(list []Film, scanned time.Time, problem string) {
@@ -147,7 +156,10 @@ func (r *running) ServeHTTP(w http.ResponseWriter, req *http.Request) { r.mux.Se
 func (r *running) Close() error { return nil }
 
 func (r *running) reindex(w http.ResponseWriter, req *http.Request) {
-	r.index()
+	if !r.index(req.Context()) {
+		http.Error(w, "Réindexation interrompue.", http.StatusServiceUnavailable)
+		return
+	}
 	// Relative to the page, whatever prefix the kernel mounts us under.
 	w.Header().Set("Location", "./")
 	w.WriteHeader(http.StatusSeeOther)

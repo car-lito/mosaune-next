@@ -62,6 +62,13 @@ type Section struct {
 // Running is a started extension. The kernel serves its pages under
 // /x/<id>/ with that prefix removed, and stops sending it requests as soon
 // as it is removed.
+//
+// On removal or shutdown the kernel cancels the context of the requests
+// still in progress and waits for them to return; only then does it call
+// Close, delete Data or let the extension be installed again. A request
+// should therefore stop early when its context is cancelled. Close must stop
+// any work the extension started itself and must return only once nothing
+// of this instance can still write to Data.
 type Running interface {
 	http.Handler
 	Sections() []Section

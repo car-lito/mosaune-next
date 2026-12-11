@@ -1,6 +1,7 @@
 package films
 
 import (
+	"context"
 	"io"
 	"log"
 	"net/http"
@@ -43,7 +44,7 @@ func titles(list []Film) []string {
 }
 
 func TestScanIndexesAndSortsFilms(t *testing.T) {
-	list, err := Scan(sampleMedia(), defaultLimits)
+	list, err := Scan(context.Background(), sampleMedia(), defaultLimits)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -75,11 +76,11 @@ func TestSortKey(t *testing.T) {
 }
 
 func TestScanLimits(t *testing.T) {
-	list, err := Scan(sampleMedia(), Limits{MaxEntries: 1000, MaxDepth: 12, MaxFilms: 2})
+	list, err := Scan(context.Background(), sampleMedia(), Limits{MaxEntries: 1000, MaxDepth: 12, MaxFilms: 2})
 	if err != ErrLimit || len(list) != 2 {
 		t.Fatal(err, len(list))
 	}
-	list, err = Scan(sampleMedia(), Limits{MaxEntries: 1000, MaxDepth: 1, MaxFilms: 100})
+	list, err = Scan(context.Background(), sampleMedia(), Limits{MaxEntries: 1000, MaxDepth: 1, MaxFilms: 100})
 	if err != nil || strings.Contains(strings.Join(titles(list), "|"), "Été") {
 		t.Fatal("depth", err, titles(list))
 	}
@@ -117,7 +118,7 @@ func TestPages(t *testing.T) {
 	if strings.Contains(body, "style") {
 		t.Fatal("raw page must not fix a style")
 	}
-	list, _ := Scan(sampleMedia(), defaultLimits)
+	list, _ := Scan(context.Background(), sampleMedia(), defaultLimits)
 	code, body = get(t, run, "/fiche/"+list[0].ID)
 	if code != 200 || !strings.Contains(body, `<h1 id="title">Autre Titre</h1>`) || !strings.Contains(body, "Autre Titre (2001)/video.mp4") {
 		t.Fatal(code, body)
@@ -165,6 +166,34 @@ func TestScanDoesNotWriteMedia(t *testing.T) {
 	}
 	if after := snapshot(t, dir); after != before {
 		t.Fatalf("media changed:\n%s\n%s", before, after)
+	}
+}
+
+// A reindex whose request is cancelled (the kernel is removing Films) stops
+// without writing its index nor changing what the page shows.
+func TestCancelledReindexWritesNothing(t *testing.T) {
+	run, data := start(t, extension.Env{Media: sampleMedia()})
+	if err := os.Remove(filepath.Join(data, indexFile)); err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	w := httptest.NewRecorder()
+	run.ServeHTTP(w, httptest.NewRequest(http.MethodPost, "/reindex", nil).WithContext(ctx))
+	if w.Code != http.StatusServiceUnavailable {
+		t.Fatal(w.Code)
+	}
+	if _, err := os.Stat(filepath.Join(data, indexFile)); !os.IsNotExist(err) {
+		t.Fatal("cancelled reindex wrote its index", err)
+	}
+	if entries, _ := os.ReadDir(data); len(entries) != 0 {
+		t.Fatal("cancelled reindex left files", entries)
+	}
+	if _, body := get(t, run, "/"); !strings.Contains(body, "6 film(s)") {
+		t.Fatal(body)
+	}
+	if _, err := Scan(ctx, sampleMedia(), defaultLimits); err != context.Canceled {
+		t.Fatal(err)
 	}
 }
 

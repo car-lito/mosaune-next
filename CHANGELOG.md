@@ -1,5 +1,15 @@
 # Historique
 
+## Non publié
+
+- **Retrait d’une extension pendant une requête** (#4). Avant, une réindexation de Films encore en cours pouvait écrire son ancien index dans le dossier d’une nouvelle installation, après un retrait suivi d’une réinstallation.
+  - Le noyau compte les requêtes en cours de chaque extension.
+  - Au retrait comme à l’arrêt, il annule ces requêtes et les attend, puis il ferme l’extension et efface ses données. Il ne garde pas le verrou pendant l’attente, donc les autres extensions continuent de répondre.
+  - Pendant ce temps, réinstaller ou retirer à nouveau la même extension est refusé avec un message clair.
+  - Films arrête une réindexation annulée sans rien enregistrer.
+  - Le contrat d’extension décrit désormais cette règle.
+  - Un test déterministe suspend une réindexation, puis retire et réinstalle l’extension, et vérifie que seul le nouvel index subsiste. Lancé sur l’ancien noyau, ce test échoue.
+
 ## 0.2.0 — jalon 2 : extension Films
 
 - **Contrat d’extension** (`internal/extension`, version 1) : manifeste, démarrage avec un dossier de données privé et le dossier médias en lecture seule (`fs.FS`, sans écriture possible), pages, rubriques, arrêt.

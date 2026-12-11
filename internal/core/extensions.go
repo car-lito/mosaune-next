@@ -1,6 +1,7 @@
 package core
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -42,8 +43,12 @@ type Extensions struct {
 
 	mu        sync.RWMutex
 	installed []installedEntry
-	running   map[string]extension.Running
-	problems  map[string]string
+	running   map[string]*instance
+	// retiring holds the extensions being removed: their requests are
+	// finishing and their data folder is not yet deleted. They cannot be
+	// installed again until then.
+	retiring map[string]bool
+	problems map[string]string
 	// fileProblem is set when extensions.json cannot be read: the file is
 	// then never rewritten, and install and removal are refused.
 	fileProblem string
@@ -69,7 +74,8 @@ func OpenExtensions(dataDir string, media fs.FS, available []extension.Extension
 		dataDir:   dataDir,
 		media:     media,
 		available: map[string]extension.Extension{},
-		running:   map[string]extension.Running{},
+		running:   map[string]*instance{},
+		retiring:  map[string]bool{},
 		problems:  map[string]string{},
 	}
 	for _, ext := range available {
@@ -141,13 +147,36 @@ func (e *Extensions) start(ext extension.Extension) error {
 	if err != nil {
 		return err
 	}
-	e.running[id] = run
+	ctx, cancel := context.WithCancel(context.Background())
+	e.running[id] = &instance{run: run, ctx: ctx, cancel: cancel}
 	delete(e.problems, id)
 	return nil
 }
 
+// instance is one start of an extension and the requests it is serving.
+type instance struct {
+	run      extension.Running
+	ctx      context.Context // cancelled when this start is stopped
+	cancel   context.CancelFunc
+	requests sync.WaitGroup
+}
+
+// stop is called by whoever removed the instance from Extensions.running,
+// without the lock: it cancels the requests in progress, waits for them and
+// closes the extension. Afterwards nothing of this start writes any more.
+func (in *instance) stop(id string) {
+	in.cancel()
+	in.requests.Wait()
+	if err := in.run.Close(); err != nil {
+		log.Printf("%s : arrêt : %v", id, err)
+	}
+}
+
 // ErrUnknownExtension is returned for an identifier this image does not have.
 var ErrUnknownExtension = errors.New("extension inconnue")
+
+// ErrRemovalInProgress is returned while an extension is being removed.
+var ErrRemovalInProgress = errors.New("le retrait de cette extension est en cours ; réessayez dans un instant")
 
 // Install activates an extension built into this image and records it.
 func (e *Extensions) Install(id string, now time.Time) error {
@@ -159,6 +188,10 @@ func (e *Extensions) Install(id string, now time.Time) error {
 	}
 	if e.fileProblem != "" {
 		return errors.New(e.fileProblem)
+	}
+	if e.retiring[id] {
+		// Its folder still belongs to the previous installation.
+		return ErrRemovalInProgress
 	}
 	if e.isInstalled(id) {
 		return nil
@@ -176,21 +209,47 @@ func (e *Extensions) Install(id string, now time.Time) error {
 }
 
 // Remove stops an extension, forgets it and deletes its private data. Its
-// pages answer 404 from the moment the lock is taken.
+// pages answer 404 from the moment it is forgotten. Its requests still in
+// progress are cancelled and awaited before its data is deleted, without
+// holding the lock, so the other extensions keep working meanwhile.
 func (e *Extensions) Remove(id string) error {
+	in, removed, err := e.detach(id)
+	if err != nil || !removed {
+		return err
+	}
+	if in != nil {
+		in.stop(id)
+	}
+	err = os.RemoveAll(e.dataFor(id))
+	e.mu.Lock()
+	delete(e.retiring, id)
+	e.mu.Unlock()
+	if err != nil {
+		return fmt.Errorf("extension retirée, mais ses données n’ont pas pu être effacées (%s)", describe(err))
+	}
+	return nil
+}
+
+// detach records the removal and takes the extension out of service. When
+// removed is true the caller owns the returned instance (nil if it was not
+// running) and must clear the retiring mark once the data is deleted.
+func (e *Extensions) detach(id string) (in *instance, removed bool, err error) {
 	e.mu.Lock()
 	defer e.mu.Unlock()
 	if !extension.ValidID(id) {
-		return ErrUnknownExtension
+		return nil, false, ErrUnknownExtension
 	}
 	if e.fileProblem != "" {
-		return errors.New(e.fileProblem)
+		return nil, false, errors.New(e.fileProblem)
+	}
+	if e.retiring[id] {
+		return nil, false, ErrRemovalInProgress
 	}
 	if !e.isInstalled(id) {
 		if e.available[id] == nil {
-			return ErrUnknownExtension
+			return nil, false, ErrUnknownExtension
 		}
-		return nil
+		return nil, false, nil
 	}
 	var next []installedEntry
 	for _, entry := range e.installed {
@@ -199,20 +258,14 @@ func (e *Extensions) Remove(id string) error {
 		}
 	}
 	if err := e.save(next); err != nil {
-		return err
+		return nil, false, err
 	}
 	e.installed = next
-	if run := e.running[id]; run != nil {
-		delete(e.running, id)
-		if err := run.Close(); err != nil {
-			log.Printf("%s : arrêt : %v", id, err)
-		}
-	}
+	in = e.running[id]
+	delete(e.running, id)
 	delete(e.problems, id)
-	if err := os.RemoveAll(e.dataFor(id)); err != nil {
-		return fmt.Errorf("extension retirée, mais ses données n’ont pas pu être effacées (%s)", describe(err))
-	}
-	return nil
+	e.retiring[id] = true
+	return in, true, nil
 }
 
 func (e *Extensions) save(list []installedEntry) error {
@@ -234,9 +287,9 @@ func (e *Extensions) States() []ExtensionState {
 	for _, id := range e.order {
 		m := e.available[id].Manifest()
 		st := ExtensionState{ID: id, Name: m.Name, Summary: m.Summary, Available: true, Installed: e.isInstalled(id), Problem: e.problems[id]}
-		if run := e.running[id]; run != nil {
+		if in := e.running[id]; in != nil {
 			st.Running = true
-			st.Sections = run.Sections()
+			st.Sections = in.run.Sections()
 		}
 		out = append(out, st)
 	}
@@ -264,30 +317,40 @@ func (e *Extensions) FileProblem() string {
 func (e *Extensions) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	id := r.PathValue("id")
 	e.mu.RLock()
-	run := e.running[id]
+	in := e.running[id]
+	if in != nil {
+		// Counted under the lock: whoever takes the instance out of service
+		// afterwards waits for this request.
+		in.requests.Add(1)
+	}
 	e.mu.RUnlock()
-	if run == nil {
+	if in == nil {
 		http.NotFound(w, r)
 		return
 	}
+	defer in.requests.Done()
 	// The kernel refuses, for every extension, a change posted from another
 	// site; extensions do not each have to remember it.
 	if r.Method != http.MethodGet && r.Method != http.MethodHead && !sameOrigin(r) {
 		http.Error(w, "Demande refusée : elle ne vient pas de cette page.", http.StatusForbidden)
 		return
 	}
-	http.StripPrefix("/x/"+id, run).ServeHTTP(w, r)
+	// The request is cancelled if the extension is removed meanwhile.
+	ctx, cancel := context.WithCancel(r.Context())
+	defer cancel()
+	defer context.AfterFunc(in.ctx, cancel)()
+	http.StripPrefix("/x/"+id, in.run).ServeHTTP(w, r.WithContext(ctx))
 }
 
-// Close stops every running extension (kernel shutdown).
+// Close stops every running extension (kernel shutdown), after their
+// requests in progress.
 func (e *Extensions) Close() {
 	e.mu.Lock()
-	defer e.mu.Unlock()
-	for id, run := range e.running {
-		if err := run.Close(); err != nil {
-			log.Printf("%s : arrêt : %v", id, err)
-		}
-		delete(e.running, id)
+	stopping := e.running
+	e.running = map[string]*instance{}
+	e.mu.Unlock()
+	for id, in := range stopping {
+		in.stop(id)
 	}
 }
 

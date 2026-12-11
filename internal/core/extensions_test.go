@@ -3,11 +3,13 @@ package core
 import (
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io/fs"
 	"net/http"
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 	"testing/fstest"
@@ -251,6 +253,151 @@ func TestExtensionsReceiveMediaReadOnly(t *testing.T) {
 	}); ok {
 		t.Fatal("media writable")
 	}
+}
+
+// slow stands for an extension whose reindex is suspended until the test
+// releases it, then writes its index whatever happened meanwhile: the worst
+// case, an extension that ignores cancellation.
+type slow struct {
+	starts    *int
+	entered   chan struct{}
+	release   chan struct{}
+	cancelled chan struct{} // closed when the suspended request sees its cancellation
+}
+
+func newSlow() slow {
+	return slow{starts: new(int), entered: make(chan struct{}), release: make(chan struct{}), cancelled: make(chan struct{})}
+}
+
+func (s slow) Manifest() extension.Manifest {
+	return extension.Manifest{ID: "lent", Name: "Lent"}
+}
+
+func (s slow) Start(env extension.Env) (extension.Running, error) {
+	*s.starts++
+	run := &slowRun{slow: s, data: env.Data, gen: *s.starts}
+	return run, run.write("démarrage")
+}
+
+type slowRun struct {
+	slow
+	data string
+	gen  int
+}
+
+func (r *slowRun) write(what string) error {
+	return os.WriteFile(filepath.Join(r.data, "index.json"), []byte(fmt.Sprintf("installation %d : %s", r.gen, what)), 0o600)
+}
+
+func (r *slowRun) ServeHTTP(w http.ResponseWriter, req *http.Request) {
+	r.entered <- struct{}{}
+	select {
+	case <-req.Context().Done():
+		close(r.cancelled)
+		<-r.release
+	case <-r.release:
+	}
+	_ = r.write("réindexation")
+}
+func (r *slowRun) Sections() []extension.Section { return nil }
+func (r *slowRun) Close() error                  { return nil }
+
+// Issue #4: a reindex still in progress when the extension is removed must
+// not write into the folder of a new installation. The removal waits for
+// it before deleting the data, a reinstallation meanwhile is refused, and
+// the other extensions keep answering.
+func TestRemovalWaitsForRequestsInProgress(t *testing.T) {
+	dir := t.TempDir()
+	ext := newSlow()
+	e := OpenExtensions(dir, nil, []extension.Extension{ext, fake{id: "autre"}})
+	for _, id := range []string{"lent", "autre"} {
+		if err := e.Install(id, time.Now()); err != nil {
+			t.Fatal(err)
+		}
+	}
+	mux := http.NewServeMux()
+	mux.Handle("/x/{id}/", e)
+	serve := func(method, path string) *httptest.ResponseRecorder {
+		r := httptest.NewRequest(method, path, nil)
+		r.Header.Set("Sec-Fetch-Site", "same-origin")
+		w := httptest.NewRecorder()
+		mux.ServeHTTP(w, r)
+		return w
+	}
+
+	reindexDone := make(chan struct{})
+	go func() { serve(http.MethodPost, "/x/lent/reindex"); close(reindexDone) }()
+	<-ext.entered // the reindex is now suspended
+
+	removeDone := make(chan error, 1)
+	go func() { removeDone <- e.Remove("lent") }()
+	for e.States()[0].Installed { // until the removal is recorded
+		runtime.Gosched()
+	}
+
+	// While the old reindex is suspended:
+	if err := e.Install("lent", time.Now()); !errors.Is(err, ErrRemovalInProgress) {
+		close(ext.release)
+		<-reindexDone
+		raw, _ := os.ReadFile(filepath.Join(dir, "extensions", "lent", "index.json"))
+		t.Fatalf("reinstall accepted during the removal (%v); index of the new installation: %q", err, raw)
+	}
+	removeAgain := e.Remove("lent")
+	other := serve(http.MethodGet, "/x/autre/liste")
+	gone := serve(http.MethodGet, "/x/lent/")
+	if !errors.Is(removeAgain, ErrRemovalInProgress) {
+		t.Fatal("second removal during the removal:", removeAgain)
+	}
+	if other.Code != 200 || gone.Code != 404 {
+		t.Fatal("other extension blocked or removed one still served", other.Code, gone.Code)
+	}
+	<-ext.cancelled // the removal cancels the request in progress
+	select {
+	case err := <-removeDone:
+		t.Fatal("removal ended before the request in progress", err)
+	default:
+	}
+	close(ext.release)
+	<-reindexDone
+	if err := <-removeDone; err != nil {
+		t.Fatal("remove", err)
+	}
+	if _, err := os.Stat(filepath.Join(dir, "extensions", "lent")); !errors.Is(err, os.ErrNotExist) {
+		t.Fatal("data of the removed installation left", err)
+	}
+
+	// Installed again afterwards: only the new index exists.
+	if err := e.Install("lent", time.Now()); err != nil {
+		t.Fatal(err)
+	}
+	raw, err := os.ReadFile(filepath.Join(dir, "extensions", "lent", "index.json"))
+	if err != nil || string(raw) != "installation 2 : démarrage" {
+		t.Fatalf("index after reinstall: %q %v", raw, err)
+	}
+	e.Close()
+}
+
+// Kernel shutdown also cancels and awaits the requests in progress.
+func TestCloseWaitsForRequestsInProgress(t *testing.T) {
+	ext := newSlow()
+	e := OpenExtensions(t.TempDir(), nil, []extension.Extension{ext})
+	if err := e.Install("lent", time.Now()); err != nil {
+		t.Fatal(err)
+	}
+	mux := http.NewServeMux()
+	mux.Handle("/x/{id}/", e)
+	go mux.ServeHTTP(httptest.NewRecorder(), httptest.NewRequest(http.MethodGet, "/x/lent/", nil))
+	<-ext.entered
+	closed := make(chan struct{})
+	go func() { e.Close(); close(closed) }()
+	<-ext.cancelled
+	select {
+	case <-closed:
+		t.Fatal("Close returned before the request ended")
+	default:
+	}
+	close(ext.release)
+	<-closed
 }
 
 func TestReadOnlyFromMountinfo(t *testing.T) {

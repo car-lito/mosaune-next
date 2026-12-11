@@ -1,6 +1,7 @@
 package films
 
 import (
+	"context"
 	"crypto/sha256"
 	"encoding/hex"
 	"errors"
@@ -44,11 +45,15 @@ var videoExtensions = map[string]bool{
 var skippedFolders = map[string]bool{"@eadir": true, "#recycle": true, "#snapshot": true, "lost+found": true, "$recycle.bin": true, "system volume information": true}
 
 // Scan walks media read-only and returns the films found. Hidden entries,
-// NAS system folders and symbolic links are skipped.
-func Scan(media fs.FS, limits Limits) ([]Film, error) {
+// NAS system folders and symbolic links are skipped. It stops with ctx's
+// error as soon as ctx is cancelled.
+func Scan(ctx context.Context, media fs.FS, limits Limits) ([]Film, error) {
 	var films []Film
 	visited := 0
 	err := fs.WalkDir(media, ".", func(p string, d fs.DirEntry, err error) error {
+		if ctxErr := ctx.Err(); ctxErr != nil {
+			return ctxErr
+		}
 		if err != nil {
 			if p == "." {
 				return err
