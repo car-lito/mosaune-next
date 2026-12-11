@@ -11,6 +11,8 @@ import (
 	"net/url"
 	"strings"
 	"time"
+
+	"mosaune/internal/extension"
 )
 
 // Server serves the kernel page, the extension controls and the pages of
@@ -37,7 +39,7 @@ func (s *Server) Handler() http.Handler {
 	})
 	mux.HandleFunc("POST /extensions/{id}/install", s.change(true))
 	mux.HandleFunc("POST /extensions/{id}/remove", s.change(false))
-	mux.Handle("GET /noyau/", http.StripPrefix("/noyau/", http.FileServerFS(webFiles)))
+	mux.Handle("GET /noyau/", http.StripPrefix("/noyau/", extension.StaticFiles(webFiles)))
 	if s.Extensions != nil {
 		mux.Handle("/x/{id}/", s.Extensions)
 	}

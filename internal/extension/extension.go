@@ -15,6 +15,7 @@ import (
 	"io/fs"
 	"log"
 	"net/http"
+	"path"
 	"regexp"
 )
 
@@ -51,6 +52,23 @@ type Manifest struct {
 // /noyau/theme.css: the player keeps playing in a strip at the bottom while
 // the user moves through Mosaune, and follows the theme tokens.
 const VideoPlayer = "lecteur-video"
+
+// StaticFiles serves the page files of the kernel or of an extension. The
+// type of scripts and style sheets is fixed here rather than taken from the
+// system, whose table may differ (on Windows it comes from the registry):
+// a browser runs a module script only with a JavaScript type.
+func StaticFiles(files fs.FS) http.Handler {
+	server := http.FileServerFS(files)
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch path.Ext(r.URL.Path) {
+		case ".js", ".mjs":
+			w.Header().Set("Content-Type", "text/javascript; charset=utf-8")
+		case ".css":
+			w.Header().Set("Content-Type", "text/css; charset=utf-8")
+		}
+		server.ServeHTTP(w, r)
+	})
+}
 
 // ValidCapability reports whether name can be used as a capability.
 func ValidCapability(name string) bool { return validID.MatchString(name) }

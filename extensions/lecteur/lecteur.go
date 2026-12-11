@@ -38,7 +38,7 @@ func (lecteur) Manifest() extension.Manifest {
 
 func (lecteur) Start(extension.Env) (extension.Running, error) {
 	mux := http.NewServeMux()
-	mux.Handle("GET /", http.FileServerFS(files))
+	mux.Handle("GET /", extension.StaticFiles(files))
 	return running{mux}, nil
 }
 
