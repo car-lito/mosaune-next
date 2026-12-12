@@ -1,0 +1,67 @@
+# Interface et thèmes
+
+L’interface est une coquille commune (barre latérale, contenu) dont toute l’apparence vient d’un thème. Un thème est un fichier CSS qui redéfinit des **jetons** (variables CSS), et rien d’autre. On peut ainsi remplacer couleurs, arrondis, polices, ombres, icônes et logo sans toucher aux pages.
+
+## Où sont les fichiers
+
+| Fichier | Rôle |
+|---|---|
+| `internal/core/web/theme.css` | Mise en page commune et valeurs de repli des jetons. Aucune couleur fixée. |
+| `internal/core/web/themes/<id>.css` | Un thème. Première ligne : `/* Thème : <nom affiché> */`. |
+| `internal/core/web/icones/*.svg` | Icônes par défaut, dessinées pour Mosaune. |
+| `internal/core/web/apparence.js` | Choix du thème et du mode clair ou sombre, propre au navigateur. |
+| `internal/extension/shell.go` | Coquille HTML partagée par le noyau et les extensions. |
+
+Les thèmes sont chargés dans la couche CSS `mosaune-themes`, après les valeurs de repli (`mosaune-repli`). Le thème par défaut (`terre`) utilise le sélecteur `:root`. Les autres utilisent `:root[data-mosaune-theme="<id>"]`. Un nom de thème inconnu laisse donc s’appliquer le thème par défaut.
+
+## Ajouter un thème
+
+1. Copier un fichier de `themes/` sous un nouvel identifiant (minuscules, chiffres, tirets).
+2. Changer la première ligne (`/* Thème : … */`) et le sélecteur `:root[data-mosaune-theme="<id>"]`.
+3. Ajouter la ligne `@import url("themes/<id>.css") layer(mosaune-themes);` en tête de `theme.css`.
+4. Facultatif : la règle `[data-mosaune-theme-apercu="<id>"] { background: … }` dessine la pastille du choix sur l’accueil.
+
+Le test `TestThemesOnlySetTokens` refuse un thème qui n’est pas importé, qui n’a pas de nom ou qui déclare autre chose que des jetons.
+
+Chaque couleur peut être donnée pour les deux modes avec `light-dark(clair, sombre)`. Le mode suit l’appareil, sauf choix « Clair » ou « Sombre » sur l’accueil (`data-mosaune-mode` sur `<html>`).
+
+## Jetons
+
+| Famille | Jetons |
+|---|---|
+| Polices | `--mosaune-police`, `--mosaune-police-titres`, `--mosaune-titres-graisse`, `--mosaune-titres-casse` |
+| Couleurs | `--mosaune-fond`, `--mosaune-surface`, `--mosaune-surface-2`, `--mosaune-texte`, `--mosaune-texte-doux`, `--mosaune-bordure`, `--mosaune-accent`, `--mosaune-sur-accent`, `--mosaune-second`, `--mosaune-lien`, `--mosaune-focus`, `--mosaune-alerte` |
+| Barre latérale | `--mosaune-barre-fond`, `--mosaune-barre-texte`, `--mosaune-barre-survol`, `--mosaune-barre-actif`, `--mosaune-barre-actif-texte`, `--mosaune-barre-largeur`, `--mosaune-barre-rayon` |
+| Formes | `--mosaune-rayon`, `--mosaune-rayon-bouton`, `--mosaune-rayon-carte`, `--mosaune-rayon-affiche`, `--mosaune-espace`, `--mosaune-marge`, `--mosaune-ombre`, `--mosaune-affiche-largeur` |
+| Jaquettes sans affiche | `--mosaune-jaquette-0` à `--mosaune-jaquette-5`, `--mosaune-jaquette-texte` |
+| Icônes | `--mosaune-icone-rubrique` (générique), `-accueil`, `-films`, `-series`, `-musique`, `-reglages`, `-lecture` |
+| Logo | `--mosaune-logo` : fond CSS (par exemple `url(…) center / cover`) qui remplace la marque dessinée |
+| Lecteur vidéo | `--mosaune-video-*`, `--lecteur-*` : voir [lecteur.md](lecteur.md) |
+
+Une icône est une image utilisée comme masque : elle prend la couleur du texte. Un thème peut fournir ses propres SVG, servis par Mosaune (`img-src 'self'`).
+
+## Classes pour les pages
+
+Les extensions composent leurs pages avec la coquille (`extension.Page`, `extension.NewShell`) et ces classes. Elles ne fixent aucune couleur.
+
+- Coquille : `mosaune-barre`, `mosaune-contenu`, `mosaune-entete`, `mosaune-fil` (lien de retour).
+- Blocs : `mosaune-bloc`, `mosaune-panneau`, `mosaune-colonnes`, `mosaune-alerte`, `mosaune-discret`.
+- Commandes : `mosaune-bouton`, `mosaune-bouton-principal`, `mosaune-choix`.
+- Listes : `mosaune-liste`, `mosaune-infos` (liste de définitions), `mosaune-tuiles` / `mosaune-tuile`.
+- Bibliothèque : `mosaune-grille`, `mosaune-carte`, `mosaune-carte-titre`, `mosaune-carte-annee`, `mosaune-jaquette` (`data-teinte="0"` à `"5"`), `mosaune-fiche`, `mosaune-fiche-meta`, `mosaune-actions`, `mosaune-details`.
+- Icônes : attribut `data-icone="<nom>"` sur un lien ou un bouton.
+
+Une rubrique déclare son icône et son groupe dans `extension.Section` : `Icon` (nom d’icône du thème) et `Kind` (`SectionSettings` pour un réglage, listé à part).
+
+## Polices
+
+Pour l’instant, les thèmes utilisent des polices déjà présentes sur les appareils (Palatino ou Iowan, Bahnschrift, Rockwell, Calibri…). Rien n’est téléchargé et l’image ne grossit pas. Embarquer des polices libres (licence OFL) se fera quand une direction sera choisie. La politique de sécurité devra alors autoriser `font-src 'self'`.
+
+## Choix des palettes
+
+Les quatre thèmes de départ évitent volontairement :
+
+- les teintes associées aux interfaces générées par IA : dégradés violet-bleu, indigo, police Inter ;
+- les couleurs des plateformes connues : rouge et noir, jaune sur noir, bleu nuit, bleu clair, vert vif, violet.
+
+Ils servent à comparer des directions sur la vraie interface. Les thèmes non retenus pourront être retirés.

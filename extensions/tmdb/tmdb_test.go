@@ -114,6 +114,8 @@ func (services) Provider(c string) (string, bool) {
 	return "", false
 }
 
+func (services) Navigation() []extension.NavEntry { return nil }
+
 func start(t *testing.T, f *fakeTMDB, data string) *running {
 	t.Helper()
 	ext := tmdb{newClient: func() *client {
@@ -250,7 +252,7 @@ func TestKeyForm(t *testing.T) {
 		t.Fatal("stale removal", code)
 	}
 	// Shown at /x/tmdb/cle/retirer: its forms must not depend on that address.
-	for _, want := range []string{`action="/x/tmdb/cle"`, `action="/x/tmdb/cle/retirer"`, `<a href="/">Accueil</a>`} {
+	for _, want := range []string{`action="/x/tmdb/cle"`, `action="/x/tmdb/cle/retirer"`, `<a href="/" data-icone="accueil">Accueil</a>`} {
 		if !strings.Contains(body, want) {
 			t.Fatalf("missing %s in\n%s", want, body)
 		}
@@ -320,7 +322,7 @@ func TestFilmDetails(t *testing.T) {
 		`<dd>Actrice Un (Rôle), Acteur Deux</dd>`,
 		`<dt>Note TMDB</dt><dd>7,4 / 10 (120 votes)</dd>`,
 		`Un résumé &lt;script&gt;alert(1)&lt;/script&gt;`,
-		`<img src="/x/tmdb/affiche/w342/affiche.jpg" alt="Affiche de Film d&#39;essai" width="185">`,
+		`<img class="tmdb-affiche" src="/x/tmdb/affiche/w342/affiche.jpg" alt="Affiche de Film d&#39;essai" width="185" data-mosaune-affiche>`,
 		`<a href="https://www.themoviedb.org/movie/42" rel="noreferrer">`,
 		`not endorsed or certified by TMDB`,
 	} {

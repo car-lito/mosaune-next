@@ -520,6 +520,24 @@ func (e *Extensions) States() []ExtensionState {
 	return out
 }
 
+// Navigation implements extension.Services: the sections of the running
+// extensions, in the order of this image.
+func (e *Extensions) Navigation() []extension.NavEntry {
+	e.mu.RLock()
+	defer e.mu.RUnlock()
+	var out []extension.NavEntry
+	for _, id := range e.order {
+		in := e.running[id]
+		if in == nil {
+			continue
+		}
+		for _, sec := range in.run.Sections() {
+			out = append(out, extension.NavEntry{Title: sec.Title, Href: sectionHref(id, sec.Path), Icon: sec.Icon, Kind: sec.Kind})
+		}
+	}
+	return out
+}
+
 // FileProblem reports an unreadable installed list.
 func (e *Extensions) FileProblem() string {
 	e.mu.RLock()

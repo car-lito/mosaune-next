@@ -41,14 +41,14 @@ node tests/navigateur/lecteur.mjs http://127.0.0.1:47841 <chemin de Chrome ou Br
   - Être compilée rend une extension *installable*, pas installée : le propriétaire l’installe depuis la page.
   - La retirer coupe ses pages immédiatement et efface ses données, jamais les médias.
   - Une extension peut fournir une capacité (`Provides`) ou en avoir besoin (`Needs`). Le noyau installe un fournisseur avec l’extension qui en a besoin. Il refuse de retirer un fournisseur encore nécessaire, et retire avec elle un fournisseur installé seulement pour elle.
-- **Pages et thème** : le noyau sert `/noyau/theme.css` (jetons du thème sobre) et `/noyau/mosaune.js` (navigation qui garde le lecteur en vie). Les pages n’acceptent ni script ni style intégrés.
+- **Pages et thèmes** : une coquille commune (barre latérale des rubriques installées) et des thèmes remplaçables faits seulement de jetons (couleurs, polices, arrondis, icônes), en mode clair et sombre. `/noyau/mosaune.js` garde le lecteur en vie pendant la navigation. Les pages n’acceptent ni script ni style intégrés. Voir [docs/themes.md](docs/themes.md).
 - **Films** (`extensions/films`). Une seule extension possède sa rubrique, les règles de classement, l’indexation des films, leurs fiches et l’envoi du fichier à lire. Ces éléments vivent dans plusieurs fichiers du paquet. Un contributeur peut modifier Films ou fournir une autre extension qui la remplace ; pour l’instant, cela passe par une autre image.
 - **Lecteur vidéo** (`extensions/lecteur`), capacité `lecteur-video`, partagé par Films et bientôt Séries.
   - Le navigateur décode ; toutes les commandes visibles sont celles de Mosaune et se règlent par le thème.
   - Choix de la base, formats lus directement ou à convertir, options prévues : [docs/lecteur.md](docs/lecteur.md).
-- **Fournisseurs.** TMDB (extensions/tmdb, capacité iche-film) est une extension indépendante. Une collection locale reste consultable quand il est absent, sans clé ou injoignable. Clé, recherche, cache et limites : [docs/tmdb.md](docs/tmdb.md).
+- **Fournisseurs.** TMDB (`extensions/tmdb`, capacité `fiche-film`) est une extension indépendante. Une collection locale reste consultable quand il est absent, sans clé ou injoignable. Clé, recherche, cache et limites : [docs/tmdb.md](docs/tmdb.md).
 - **Lecture audio.** Musique apportera le lecteur audio, remplaçable lui aussi.
-- **Interface.** Les premiers écrans servent à tester les parcours. La direction visuelle sera définie à partir de maquettes Figma. Les règles de classement et de lecture doivent rester utilisables quand la présentation change.
+- **Interface.** Organisation proche des serveurs multimédias connus (barre latérale, grille de jaquettes, fiche riche), avec une identité propre. Quatre thèmes d’essai sont à comparer sur la vraie interface. Les règles de classement et de lecture restent indépendantes de la présentation.
 
 Les interfaces entre paquets se dessinent à partir de leur premier usage. Une fonction interne devient un point d’extension lorsqu’il existe une raison concrète de la partager ou de la remplacer. Le [prototype précédent](https://github.com/car-lito/mosaune) sert de référence pour les comportements, les tests et le code réutilisable. La compatibilité avec ses paquets, sa base et ses anciennes routes ne fait pas partie des critères de cette nouvelle installation. Pour TMDB, par exemple, on peut reprendre la logique de recherche et adapter le paquet au nouveau noyau.
 

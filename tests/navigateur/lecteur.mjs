@@ -104,8 +104,12 @@ class Page {
 
   // Clic réel au centre de l’élément (ou à la fraction fx de sa largeur).
   async cliquer(element, fx = 0.5) {
-    const r = await this.eval(`(() => { const e = ${element}; if (!e) return null; e.scrollIntoView({block: "nearest"}); const b = e.getBoundingClientRect(); return {x: b.left, y: b.top, w: b.width, h: b.height}; })()`);
+    const r = await this.eval(`(() => { const e = ${element}; if (!e) return null; e.scrollIntoView({block: "nearest"}); const b = e.getBoundingClientRect();
+      const x = b.left + b.width * ${fx}, y = b.top + b.height / 2;
+      const p = e.getRootNode().elementFromPoint ? e.getRootNode().elementFromPoint(x, y) : document.elementFromPoint(x, y);
+      return {x: b.left, y: b.top, w: b.width, h: b.height, cache: p && !e.contains(p) ? p.outerHTML.slice(0, 160) : ""}; })()`);
     if (!r || r.w === 0) echec(`élément introuvable ou invisible : ${element}`);
+    if (r.cache) echec(`élément caché par un autre : ${element} sous ${r.cache}`);
     const x = r.x + r.w * fx;
     const y = r.y + r.h / 2;
     await this.envoyer("Input.dispatchMouseEvent", { type: "mouseMoved", x, y });
@@ -190,13 +194,15 @@ const V = ombre("video");
 async function aller(page, chemin) {
   await page.envoyer("Page.navigate", { url: base + chemin });
   await page.jusqua(`location.pathname === ${JSON.stringify(new URL(base + chemin).pathname)} && document.readyState === "complete"`, `chargement de ${chemin}`);
+  // Le navigateur ignore un clic arrivé avant le premier affichage.
+  await page.eval(`new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(() => r(true))))`);
 }
 
 async function parcours(page) {
   await aller(page, "/");
   verifier(await page.eval(`document.body.textContent.includes("Aucune extension installée")`), "noyau vide");
   await page.cliquer(`document.querySelector('form[action="/extensions/films/install"] button')`);
-  await page.jusqua(`document.querySelector("#extension-films .state")?.textContent === "installée"`, "installation de Films");
+  await page.jusqua(`document.querySelector("#extension-films .state")?.textContent === "installée"`, "installation de Films", 10000, `location.href + " " + document.body.innerText.slice(0, 400)`);
   verifier(await page.eval(`document.querySelector("#extension-lecteur").textContent.includes("Utilisée par Films")`), "le lecteur est installé avec Films");
 
   await aller(page, "/x/films/");
@@ -262,7 +268,7 @@ async function parcours(page) {
   const t5 = await page.eval(`${V}.currentTime`);
   await page.jusqua(`!${V}.paused && ${V}.currentTime > ${t5} + 0.3`, "la vidéo continue dans le bandeau");
   await page.capture("3-bandeau");
-  await page.cliquer(`document.querySelector('a[href="../../"]')`);
+  await page.cliquer(`document.querySelector('.mosaune-barre a[href="/"][data-icone="accueil"]')`);
   await page.jusqua(`location.pathname === "/" && document.getElementById("version")`, "accueil chargé sur place");
   verifier(await page.eval(`!${V}.paused && window.__marque === "même document"`), "la vidéo continue sur l’accueil");
 
@@ -364,7 +370,7 @@ async function formulaireIncertain(page) {
   const fin = Date.now() + 5000;
   while (!retenue && Date.now() < fin) await attendre(50);
   verifier(retenue !== null, "demande en suspens");
-  await page.cliquer(`document.querySelector('a[href="../../"]')`);
+  await page.cliquer(`document.querySelector('.mosaune-barre a[href="/"][data-icone="accueil"]')`);
   await page.jusqua(`location.pathname === "/" && document.getElementById("version")`, "accueil pendant la demande en suspens");
   await page.envoyer("Fetch.failRequest", { requestId: retenue, errorReason: "ConnectionReset" });
   await attendre(800);

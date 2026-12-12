@@ -1,0 +1,44 @@
+/* Thème : Sapin et cuivre */
+/*
+ * Vert sapin très sombre, cuivre en accent, titres en capitales étroites,
+ * angles presque droits. Couleurs : light-dark(clair, sombre).
+ */
+:root[data-mosaune-theme="sapin"] {
+  --mosaune-police-titres: Bahnschrift, "DIN Alternate", "Roboto Condensed", "Arial Narrow", sans-serif-condensed, sans-serif;
+  --mosaune-titres-graisse: 600;
+  --mosaune-titres-casse: uppercase;
+
+  --mosaune-fond: light-dark(#edf0ea, #0f1714);
+  --mosaune-surface: light-dark(#f8faf6, #16211d);
+  --mosaune-surface-2: light-dark(#dfe6dd, #1d2b26);
+  --mosaune-texte: light-dark(#14201c, #e4ebe4);
+  --mosaune-texte-doux: light-dark(#4f5f58, #93a59c);
+  --mosaune-bordure: light-dark(#c5d0c6, #2a3a34);
+  --mosaune-accent: light-dark(#94572f, #cf8f5e);
+  --mosaune-sur-accent: light-dark(#fffaf4, #0f1714);
+  --mosaune-second: light-dark(#3d7563, #6fae96);
+  --mosaune-lien: light-dark(#7d4724, #dca277);
+  --mosaune-focus: light-dark(#3d7563, #8fd0b6);
+
+  --mosaune-barre-fond: light-dark(#1b2d27, #0a110e);
+  --mosaune-barre-texte: #dfe8e1;
+  --mosaune-barre-actif: rgb(223 232 225 / 0.12);
+  --mosaune-barre-actif-texte: #f0c49c;
+  --mosaune-barre-survol: rgb(223 232 225 / 0.07);
+  --mosaune-barre-rayon: 0;
+
+  --mosaune-rayon: 3px;
+  --mosaune-rayon-bouton: 4px;
+  --mosaune-rayon-carte: 6px;
+  --mosaune-rayon-affiche: 3px;
+  --mosaune-ombre: 0 2px 6px rgb(0 10 5 / 0.25);
+
+  --mosaune-jaquette-0: #1f4a3d;
+  --mosaune-jaquette-1: #6e4a2c;
+  --mosaune-jaquette-2: #2e4f5c;
+  --mosaune-jaquette-3: #5b5a2e;
+  --mosaune-jaquette-4: #48352f;
+  --mosaune-jaquette-5: #335447;
+  --mosaune-jaquette-texte: #f1e6d8;
+}
+[data-mosaune-theme-apercu="sapin"] { background: linear-gradient(135deg, #1b2d27 50%, #cf8f5e 50%); }

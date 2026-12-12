@@ -11,6 +11,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"hash/fnv"
 	"html/template"
 	"io"
 	"mime"
@@ -160,7 +161,7 @@ func (r *running) save(saved savedIndex) error {
 }
 
 func (r *running) Sections() []extension.Section {
-	return []extension.Section{{Title: "Films", Path: ""}}
+	return []extension.Section{{Title: "Films", Path: "", Icon: "films"}}
 }
 
 func (r *running) ServeHTTP(w http.ResponseWriter, req *http.Request) { r.mux.ServeHTTP(w, req) }
@@ -177,13 +178,14 @@ func (r *running) reindex(w http.ResponseWriter, req *http.Request) {
 	w.WriteHeader(http.StatusSeeOther)
 }
 
-func (r *running) list(w http.ResponseWriter, _ *http.Request) {
+func (r *running) list(w http.ResponseWriter, req *http.Request) {
 	r.mu.RLock()
 	data := struct {
+		Shell   extension.Shell
 		Films   []Film
 		Scanned string
 		Problem string
-	}{r.films, formatTime(r.scanned), r.problem}
+	}{extension.NewShell(req, r.env.Services, "Films"), r.films, formatTime(r.scanned), r.problem}
 	r.mu.RUnlock()
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
 	_ = listTemplate.Execute(w, data)
@@ -202,6 +204,7 @@ func (r *running) detail(w http.ResponseWriter, req *http.Request) {
 		return
 	}
 	data := struct {
+		Shell    extension.Shell
 		Film     Film
 		Size     string
 		Modified string
@@ -217,6 +220,14 @@ func (r *running) detail(w http.ResponseWriter, req *http.Request) {
 			data.Details = p
 		}
 	}
+	var scripts []string
+	if data.Player != "" {
+		scripts = append(scripts, data.Player+"lecteur.js")
+	}
+	if data.Details != "" {
+		scripts = append(scripts, data.Details+"fiche.js")
+	}
+	data.Shell = extension.NewShell(req, r.env.Services, film.Title, scripts...)
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
 	_ = detailTemplate.Execute(w, data)
 }
@@ -299,70 +310,75 @@ func formatSize(n int64) string {
 	return fmt.Sprintf("%.1f %s", v, units[u])
 }
 
-// Raw pages, like the kernel's: no style until the theme exists. Links are
-// relative so the pages work under any prefix the kernel chooses.
-var listTemplate = template.Must(template.New("list").Parse(`<!doctype html>
-<html lang="fr">
-<head>
-<meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Films</title>
-<link rel="stylesheet" href="/noyau/theme.css">
-<script type="module" src="/noyau/mosaune.js"></script>
-</head>
-<body>
-<p><a href="../../">Accueil</a></p>
+// teinte picks one of the theme's six jacket tints for a film, always the
+// same for the same film.
+func teinte(id string) int {
+	h := fnv.New32a()
+	h.Write([]byte(id))
+	return int(h.Sum32() % 6)
+}
+
+var funcs = template.FuncMap{"teinte": teinte}
+
+// The pages use the kernel's shell and theme classes (docs/themes.md). Links
+// to Films' own pages are relative so they work under any prefix.
+var listTemplate = extension.Page("list", funcs, `
+{{- template "debut" .Shell}}
+<header class="mosaune-entete">
+<div>
 <h1>Films</h1>
+{{- if .Films}}
+<p id="count" class="mosaune-discret">{{len .Films}} film(s){{with .Scanned}}, index du {{.}}{{end}}.</p>
+{{- else}}
+<p id="count" class="mosaune-discret">Aucun film trouvé{{with .Scanned}} (index du {{.}}){{end}}.</p>
+{{- end}}
+</div>
+<form method="post" action="reindex"><button type="submit" class="mosaune-bouton">Réindexer</button></form>
+</header>
 {{- with .Problem}}
-<p><strong>Problème :</strong> {{.}}</p>
+<p class="mosaune-alerte mosaune-bloc"><strong>Problème :</strong> {{.}}</p>
 {{- end}}
 {{- if .Films}}
-<p id="count">{{len .Films}} film(s){{with .Scanned}}, index du {{.}}{{end}}.</p>
-<ul id="films">
+<ul id="films" class="mosaune-grille">
 {{- range .Films}}
-<li><a href="fiche/{{.ID}}">{{.Title}}</a>{{if .Year}} ({{.Year}}){{end}}</li>
+<li><a class="mosaune-carte" href="fiche/{{.ID}}"><span class="mosaune-jaquette" data-teinte="{{teinte .ID}}" aria-hidden="true">{{.Title}}</span><span class="mosaune-carte-titre">{{.Title}}</span>{{if .Year}}<span class="mosaune-carte-annee">{{.Year}}</span>{{end}}</a></li>
 {{- end}}
 </ul>
 {{- else}}
-<p id="count">Aucun film trouvé{{with .Scanned}} (index du {{.}}){{end}}.</p>
+<p class="mosaune-panneau">Rangez chaque film dans un dossier « Titre (Année) » du dossier médias, puis réindexez.</p>
 {{- end}}
-<form method="post" action="reindex"><button type="submit">Réindexer</button></form>
-</body>
-</html>
-`))
+{{- template "fin" .Shell}}`)
 
-var detailTemplate = template.Must(template.New("detail").Parse(`<!doctype html>
-<html lang="fr">
-<head>
-<meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
-<title>{{.Film.Title}}</title>
-<link rel="stylesheet" href="/noyau/theme.css">
-<script type="module" src="/noyau/mosaune.js"></script>
-{{- with .Player}}
-<script type="module" src="{{.}}lecteur.js"></script>
-{{- end}}
-{{- with .Details}}
-<script type="module" src="{{.}}fiche.js"></script>
-{{- end}}
-</head>
-<body>
-<p><a href="../../../">Accueil</a> · <a href="../">Films</a></p>
+var detailTemplate = extension.Page("detail", funcs, `
+{{- template "debut" .Shell}}
+<p class="mosaune-fil"><a href="../">Films</a></p>
+<article class="mosaune-fiche">
+<div class="mosaune-jaquette" data-teinte="{{teinte .Film.ID}}" data-mosaune-fiche-affiche><span aria-hidden="true">{{.Film.Title}}</span></div>
+<div>
 <h1 id="title">{{.Film.Title}}</h1>
+<ul class="mosaune-fiche-meta">
+{{- if .Film.Year}}<li>{{.Film.Year}}</li>{{end}}
+<li>{{.Size}}</li>
+</ul>
+<div class="mosaune-actions">
 {{- if .Player}}
-<p><button type="button" id="lire" data-mosaune-lire data-src="../fichier/{{.Film.ID}}" data-titre="{{.Film.Title}}{{with .Film.Year}} ({{.}}){{end}}" data-type="{{.Type}}">Lire</button></p>
+<button type="button" id="lire" class="mosaune-bouton mosaune-bouton-principal" data-icone="lecture" data-mosaune-lire data-src="../fichier/{{.Film.ID}}" data-titre="{{.Film.Title}}{{with .Film.Year}} ({{.}}){{end}}" data-type="{{.Type}}">Lire</button>
 {{- else}}
 <p>Aucun lecteur vidéo n’est installé.</p>
 {{- end}}
-<dl>
+</div>
+{{- if .Details}}
+<section id="fiche-en-ligne" data-mosaune-fiche-film data-titre="{{.Film.Title}}" data-annee="{{.Film.Year}}" aria-live="polite"></section>
+{{- end}}
+<details class="mosaune-details">
+<summary>Fichier</summary>
+<dl class="mosaune-infos">
 <dt>Année</dt><dd id="year">{{if .Film.Year}}{{.Film.Year}}{{else}}inconnue{{end}}</dd>
 <dt>Fichier</dt><dd><code id="path">{{.Film.Path}}</code></dd>
 <dt>Taille</dt><dd>{{.Size}}</dd>
 <dt>Modifié le</dt><dd>{{.Modified}}</dd>
 </dl>
-{{- if .Details}}
-<section id="fiche-en-ligne" data-mosaune-fiche-film data-titre="{{.Film.Title}}" data-annee="{{.Film.Year}}" aria-live="polite"></section>
-{{- end}}
-</body>
-</html>
-`))
+</details>
+</div>
+</article>
+{{- template "fin" .Shell}}`)

@@ -32,6 +32,10 @@ async function remplir(el) {
   // Le fragment vient de Mosaune, déjà échappé ; DOMParser n’exécute rien.
   const doc = new DOMParser().parseFromString(texte, "text/html");
   el.replaceChildren(...[...doc.body.childNodes].map((n) => document.adoptNode(n)));
+  // L’affiche prend la place de la jaquette de la page, quand elle en a une.
+  const affiche = el.querySelector("img[data-mosaune-affiche]");
+  const place = document.querySelector("[data-mosaune-fiche-affiche]");
+  if (affiche && place) place.replaceChildren(affiche);
 }
 
 function tout() {

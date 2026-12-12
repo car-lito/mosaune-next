@@ -1,0 +1,44 @@
+/* Thème : Bleu canard et orange */
+/*
+ * D'après la première maquette du projet : barre bleu canard arrondie,
+ * beige rosé, orange brûlé, grands arrondis. Couleurs : light-dark(clair, sombre).
+ */
+:root[data-mosaune-theme="canard"] {
+  --mosaune-police: Carlito, Calibri, ui-sans-serif, "Segoe UI", "Noto Sans", sans-serif;
+  --mosaune-police-titres: Carlito, Calibri, ui-sans-serif, "Segoe UI", sans-serif;
+  --mosaune-titres-graisse: 700;
+
+  --mosaune-fond: light-dark(#fdf6ef, #10232b);
+  --mosaune-surface: light-dark(#ffffff, #183039);
+  --mosaune-surface-2: light-dark(#f1ddce, #203a45);
+  --mosaune-texte: light-dark(#203a45, #f1ddce);
+  --mosaune-texte-doux: light-dark(#5a6f78, #a9b8bd);
+  --mosaune-bordure: light-dark(#ead6c5, #2c4a57);
+  --mosaune-accent: light-dark(#c36128, #de7a3f);
+  --mosaune-sur-accent: #fdf2e9;
+  --mosaune-second: light-dark(#315767, #7fa6b6);
+  --mosaune-lien: light-dark(#a9501e, #eb9461);
+  --mosaune-focus: light-dark(#315767, #9cc6d6);
+
+  --mosaune-barre-fond: #203a45;
+  --mosaune-barre-texte: #fff8f0;
+  --mosaune-barre-actif: #315767;
+  --mosaune-barre-actif-texte: #fff8f0;
+  --mosaune-barre-survol: rgb(255 248 240 / 0.08);
+  --mosaune-barre-rayon: 20px;
+
+  --mosaune-rayon: 8px;
+  --mosaune-rayon-bouton: 10px;
+  --mosaune-rayon-carte: 20px;
+  --mosaune-rayon-affiche: 10px;
+  --mosaune-ombre: 0 4px 10px rgb(32 58 69 / 0.22);
+
+  --mosaune-jaquette-0: #315767;
+  --mosaune-jaquette-1: #c36128;
+  --mosaune-jaquette-2: #6a4f63;
+  --mosaune-jaquette-3: #2f6a62;
+  --mosaune-jaquette-4: #8c5a3c;
+  --mosaune-jaquette-5: #46546e;
+  --mosaune-jaquette-texte: #fdf2e9;
+}
+[data-mosaune-theme-apercu="canard"] { background: linear-gradient(135deg, #203a45 50%, #c36128 50%); }

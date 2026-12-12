@@ -110,7 +110,7 @@ func TestInstallRemoveAndRestart(t *testing.T) {
 		t.Fatal("install", w.Code, w.Body.String(), started)
 	}
 	body = get(t, h, "/").Body.String()
-	if !strings.Contains(body, `<a href="/x/essai/liste">Rubrique essai</a>`) || strings.Contains(body, "Aucune extension installée") || !strings.Contains(body, `action="/extensions/essai/remove"`) {
+	if !strings.Contains(body, `<a class="mosaune-tuile" href="/x/essai/liste" data-icone="">Rubrique essai</a>`) || strings.Contains(body, "Aucune extension installée") || !strings.Contains(body, `action="/extensions/essai/remove"`) {
 		t.Fatal("section", body)
 	}
 	if w = get(t, h, "/x/essai/liste"); w.Code != 200 || w.Body.String() != "essai GET /liste" {

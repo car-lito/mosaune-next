@@ -79,7 +79,7 @@ func (t tmdb) Start(env extension.Env) (extension.Running, error) {
 func (r *running) ServeHTTP(w http.ResponseWriter, req *http.Request) { r.mux.ServeHTTP(w, req) }
 
 func (r *running) Sections() []extension.Section {
-	return []extension.Section{{Title: "TMDB (réglages)", Path: ""}}
+	return []extension.Section{{Title: "TMDB", Path: "", Icon: "reglages", Kind: extension.SectionSettings}}
 }
 
 // Close has nothing to stop: every call to TMDB belongs to a request, which
@@ -157,6 +157,7 @@ func writeFile(dir, name string, raw []byte) error {
 // ——— Réglages ———
 
 type settingsPage struct {
+	Shell    extension.Shell
 	HasKey   bool
 	Kind     string
 	Revision int
@@ -166,7 +167,7 @@ type settingsPage struct {
 }
 
 func (r *running) settings(w http.ResponseWriter, req *http.Request) {
-	r.render(w, http.StatusOK, messages[req.URL.Query().Get("etat")], "")
+	r.render(w, req, http.StatusOK, messages[req.URL.Query().Get("etat")], "")
 }
 
 // Fixed messages after a change: nothing typed by the user is echoed.
@@ -175,9 +176,9 @@ var messages = map[string]string{
 	"retiree":     "Clé retirée. Les fiches déjà enregistrées restent affichées.",
 }
 
-func (r *running) render(w http.ResponseWriter, code int, message, problem string) {
+func (r *running) render(w http.ResponseWriter, req *http.Request, code int, message, problem string) {
 	key, revision := r.current()
-	page := settingsPage{HasKey: key != nil, Revision: revision, Message: message, Problem: problem}
+	page := settingsPage{Shell: extension.NewShell(req, r.env.Services, "TMDB"), HasKey: key != nil, Revision: revision, Message: message, Problem: problem}
 	page.Prefix, _ = r.env.Services.Provider(extension.FilmDetails)
 	if key != nil {
 		page.Kind = map[string]string{"v3": "clé API", "v4": "jeton d’accès en lecture"}[key.Kind]
@@ -218,22 +219,22 @@ func form(w http.ResponseWriter, req *http.Request, fields ...string) (map[strin
 func (r *running) setKey(w http.ResponseWriter, req *http.Request) {
 	values, ok := form(w, req, "revision", "cle")
 	if !ok {
-		r.render(w, http.StatusBadRequest, "", "Formulaire incomplet ou inattendu.")
+		r.render(w, req, http.StatusBadRequest, "", "Formulaire incomplet ou inattendu.")
 		return
 	}
 	revision, err := strconv.Atoi(values["revision"])
 	if err != nil {
-		r.render(w, http.StatusBadRequest, "", "Formulaire incomplet ou inattendu.")
+		r.render(w, req, http.StatusBadRequest, "", "Formulaire incomplet ou inattendu.")
 		return
 	}
 	key, err := ParseKey(values["cle"])
 	if err != nil {
-		r.render(w, http.StatusBadRequest, "", err.Error())
+		r.render(w, req, http.StatusBadRequest, "", err.Error())
 		return
 	}
 	// Checked before the call, then again when writing.
 	if _, current := r.current(); current != revision {
-		r.render(w, http.StatusConflict, "", errChanged.Error())
+		r.render(w, req, http.StatusConflict, "", errChanged.Error())
 		return
 	}
 	if err := r.client.check(req.Context(), key); err != nil {
@@ -244,11 +245,11 @@ func (r *running) setKey(w http.ResponseWriter, req *http.Request) {
 		if !errors.Is(err, errRefused) {
 			msg = "Vérification impossible, clé non enregistrée : " + msg
 		}
-		r.render(w, http.StatusBadGateway, "", msg)
+		r.render(w, req, http.StatusBadGateway, "", msg)
 		return
 	}
 	if err := r.writeKey(revision, &key); err != nil {
-		r.fail(w, err)
+		r.fail(w, req, err)
 		return
 	}
 	w.Header().Set("Location", "./?etat=enregistree")
@@ -258,73 +259,68 @@ func (r *running) setKey(w http.ResponseWriter, req *http.Request) {
 func (r *running) removeKey(w http.ResponseWriter, req *http.Request) {
 	values, ok := form(w, req, "revision")
 	if !ok {
-		r.render(w, http.StatusBadRequest, "", "Formulaire incomplet ou inattendu.")
+		r.render(w, req, http.StatusBadRequest, "", "Formulaire incomplet ou inattendu.")
 		return
 	}
 	revision, err := strconv.Atoi(values["revision"])
 	if err != nil {
-		r.render(w, http.StatusBadRequest, "", "Formulaire incomplet ou inattendu.")
+		r.render(w, req, http.StatusBadRequest, "", "Formulaire incomplet ou inattendu.")
 		return
 	}
 	if key, _ := r.current(); key == nil {
-		r.render(w, http.StatusConflict, "", "Aucune clé n’est enregistrée.")
+		r.render(w, req, http.StatusConflict, "", "Aucune clé n’est enregistrée.")
 		return
 	}
 	if err := r.writeKey(revision, nil); err != nil {
-		r.fail(w, err)
+		r.fail(w, req, err)
 		return
 	}
 	w.Header().Set("Location", "../?etat=retiree")
 	w.WriteHeader(http.StatusSeeOther)
 }
 
-func (r *running) fail(w http.ResponseWriter, err error) {
+func (r *running) fail(w http.ResponseWriter, req *http.Request, err error) {
 	if errors.Is(err, errChanged) {
-		r.render(w, http.StatusConflict, "", err.Error())
+		r.render(w, req, http.StatusConflict, "", err.Error())
 		return
 	}
 	r.env.Log.Printf("clé : %v", err)
-	r.render(w, http.StatusInternalServerError, "", "La clé n’a pas pu être enregistrée dans le volume.")
+	r.render(w, req, http.StatusInternalServerError, "", "La clé n’a pas pu être enregistrée dans le volume.")
 }
 
-const attribution = `<p><small>Données et images : <a href="https://www.themoviedb.org/" rel="noreferrer">TMDB</a>. This product uses the TMDB API but is not endorsed or certified by TMDB. Ce produit utilise l’API de TMDB sans être approuvé ni certifié par TMDB.</small></p>`
+const attribution = `<p class="mosaune-discret"><small>Données et images : <a href="https://www.themoviedb.org/" rel="noreferrer">TMDB</a>. This product uses the TMDB API but is not endorsed or certified by TMDB. Ce produit utilise l’API de TMDB sans être approuvé ni certifié par TMDB.</small></p>`
 
-var settingsTemplate = template.Must(template.New("settings").Funcs(template.FuncMap{
+var settingsTemplate = extension.Page("settings", template.FuncMap{
 	"attribution": func() template.HTML { return attribution },
-}).Parse(`<!doctype html>
-<html lang="fr">
-<head>
-<meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
-<title>TMDB</title>
-<link rel="stylesheet" href="/noyau/theme.css">
-<script type="module" src="/noyau/mosaune.js"></script>
-</head>
-<body>
-<p><a href="/">Accueil</a></p>
-<h1>TMDB</h1>
+}, `
+{{- template "debut" .Shell}}
+<header class="mosaune-entete"><h1>TMDB</h1></header>
 {{- with .Message}}
-<p id="message" role="status">{{.}}</p>
+<p id="message" class="mosaune-alerte mosaune-bloc" role="status">{{.}}</p>
 {{- end}}
 {{- with .Problem}}
-<p id="probleme" role="alert"><strong>Problème :</strong> {{.}}</p>
+<p id="probleme" class="mosaune-alerte mosaune-bloc" role="alert"><strong>Problème :</strong> {{.}}</p>
 {{- end}}
-<p>TMDB complète la fiche de chaque film : résumé, affiche, genres, réalisation, distribution. Il faut une clé personnelle, gratuite, créée dans les réglages d’un compte TMDB (« API »). Mosaune accepte la clé API ou le jeton d’accès en lecture.</p>
+<div class="mosaune-colonnes">
+<section class="mosaune-panneau">
 <p id="etat-cle">Clé enregistrée : {{if .HasKey}}<strong>oui</strong> ({{.Kind}}){{else}}<strong>non</strong>{{end}}.</p>
 <form method="post" action="{{.Prefix}}cle">
 <input type="hidden" name="revision" value="{{.Revision}}">
 <p><label for="cle">{{if .HasKey}}Remplacer la clé{{else}}Clé TMDB{{end}}</label><br>
 <input type="password" id="cle" name="cle" autocomplete="off" spellcheck="false" required size="40"></p>
-<p><button type="submit">Vérifier et enregistrer</button></p>
+<p><button type="submit" class="mosaune-bouton mosaune-bouton-principal">Vérifier et enregistrer</button></p>
 </form>
 {{- if .HasKey}}
 <form method="post" action="{{.Prefix}}cle/retirer">
 <input type="hidden" name="revision" value="{{.Revision}}">
-<p><button type="submit">Retirer la clé</button></p>
+<p><button type="submit" class="mosaune-bouton">Retirer la clé</button></p>
 </form>
 {{- end}}
+</section>
+<section>
+<p>TMDB complète la fiche de chaque film : résumé, affiche, genres, réalisation, distribution. Il faut une clé personnelle, gratuite, créée dans les réglages d’un compte TMDB (« API »). Mosaune accepte la clé API ou le jeton d’accès en lecture.</p>
 <p>La clé reste dans le volume de Mosaune, n’est jamais réaffichée et part avec l’extension si on la retire. Seuls api.themoviedb.org et image.tmdb.org sont appelés.</p>
 {{attribution}}
-</body>
-</html>
-`))
+</section>
+</div>
+{{- template "fin" .Shell}}`)

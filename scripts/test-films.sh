@@ -74,17 +74,20 @@ has "$home" '<dd id="media-read-only">oui</dd>' "médias montés en lecture seul
 curl -fsSI "$base/" | tr -d '\r' | grep -qix 'referrer-policy: same-origin' || fail "Referrer-Policy same-origin"
 [ "$(post_from /extensions/films/install null)" = 403 ] || fail "origine opaque refusée"
 [ "$(post_from /extensions/films/install http://autre.example)" = 403 ] || fail "origine étrangère refusée"
-hasnt "$(page /)" '<a href="/x/films/">Films</a>' "rien installé par une demande refusée"
+hasnt "$(page /)" 'href="/x/films/"' "rien installé par une demande refusée"
 
 echo "== Installer Films"
 [ "$(post /extensions/films/install)" = 303 ] || fail "installation"
 home=$(page /)
-has "$home" '<a href="/x/films/">Films</a>' "rubrique Films sur l'accueil"
+has "$home" '<a class="mosaune-tuile" href="/x/films/" data-icone="films">Films</a>' "rubrique Films sur l'accueil"
+has "$home" '<a href="/x/films/" data-icone="films">Films</a>' "rubrique Films dans la barre"
+[ "$(code /noyau/icones/films.svg)" = 200 ] || fail "icônes du thème servies"
+[ "$(code /noyau/themes/sapin.css)" = 200 ] || fail "thèmes servis"
 has "$home" "Utilisée par Films : installée avec" "lecteur vidéo installé avec Films"
 [ "$(code /x/lecteur/lecteur.js)" = 200 ] || fail "lecteur vidéo servi"
 [ "$(post /extensions/lecteur/remove)" = 409 ] || fail "lecteur retiré alors que Films en a besoin"
 films=$(page /x/films/)
-has "$films" "Film d&#39;essai</a> (2026)" "film du dossier d'essai"
+has "$films" '<span class="mosaune-carte-titre">Film d&#39;essai</span><span class="mosaune-carte-annee">2026</span>' "film du dossier d'essai"
 has "$films" "1 film(s)" "un seul film (fichiers cachés et non vidéo ignorés)"
 fiche=$(sed -n 's/.*href="\(fiche\/[0-9a-f]*\)".*/\1/p' <<<"$films" | head -n1)
 [ -n "$fiche" ] || fail "lien vers la fiche"
@@ -105,6 +108,7 @@ docker rm "$cid" >/dev/null
 [ "$(grep -c "BEGIN CERTIFICATE" <<<"$certs")" -gt 50 ] || fail "certificats racine absents de l'image"
 [ "$(post /extensions/tmdb/install)" = 303 ] || fail "installation de TMDB"
 has "$(page /x/tmdb/)" "Clé enregistrée : <strong>non</strong>" "réglages TMDB"
+has "$(page /)" '<a href="/x/tmdb/" data-icone="reglages">TMDB</a>' "TMDB dans les réglages de la barre"
 detail=$(page "/x/films/$fiche")
 has "$detail" '<script type="module" src="/x/tmdb/fiche.js"></script>' "fiche : script TMDB"
 has "$detail" 'data-mosaune-fiche-film data-titre="Film d&#39;essai" data-annee="2026"' "fiche : emplacement TMDB"
@@ -119,7 +123,7 @@ hasnt "$(page "/x/films/$fiche")" "data-mosaune-fiche-film" "fiche locale seule 
 echo "== Redémarrer : Films reste installée"
 docker stop -t 20 "$name" >/dev/null
 start
-has "$(page /x/films/)" "Film d&#39;essai</a> (2026)" "film après redémarrage"
+has "$(page /x/films/)" '<span class="mosaune-carte-titre">Film d&#39;essai</span>' "film après redémarrage"
 
 echo "== Retirer Films"
 [ "$(post /extensions/films/remove)" = 303 ] || fail "retrait"

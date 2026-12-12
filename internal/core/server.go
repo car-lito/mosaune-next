@@ -9,6 +9,7 @@ import (
 	"log"
 	"net/http"
 	"net/url"
+	"regexp"
 	"strings"
 	"time"
 
@@ -46,13 +47,50 @@ func (s *Server) Handler() http.Handler {
 	return secure(mux)
 }
 
-// webFiles are the kernel's shared page files: the theme tokens and the
-// navigation that keeps the player alive between pages.
+// webFiles are the kernel's shared page files: the theme and its tokens, the
+// themes to choose from, the icons, the navigation that keeps the player
+// alive between pages and the choice of appearance.
 //
-//go:embed web/mosaune.js web/theme.css
+//go:embed web
 var embedded embed.FS
 
 var webFiles, _ = fs.Sub(embedded, "web")
+
+// Theme is a theme offered on the home page. Its file web/themes/<id>.css
+// starts with "/* Thème : <name> */" and only sets tokens.
+type Theme struct {
+	ID   string
+	Name string
+}
+
+// DefaultTheme applies when the browser has chosen none.
+const DefaultTheme = "terre"
+
+var themeName = regexp.MustCompile(`^/\* Thème : ([^*\n]+?) \*/`)
+
+// Themes lists the themes of this image, the default one first.
+func Themes() []Theme {
+	entries, _ := fs.ReadDir(webFiles, "themes")
+	var out []Theme
+	for _, e := range entries {
+		id, ok := strings.CutSuffix(e.Name(), ".css")
+		if !ok {
+			continue
+		}
+		raw, _ := fs.ReadFile(webFiles, "themes/"+e.Name())
+		name := id
+		if m := themeName.FindSubmatch(raw); m != nil {
+			name = string(m[1])
+		}
+		t := Theme{ID: id, Name: name}
+		if id == DefaultTheme {
+			out = append([]Theme{t}, out...)
+		} else {
+			out = append(out, t)
+		}
+	}
+	return out
+}
 
 // secure adds the headers every response needs. no-store matters here: after
 // an update, reloading the page must show the new version, not a cached one.
@@ -159,31 +197,75 @@ var errorTemplate = template.Must(template.New("error").Parse(`<!doctype html>
 </html>
 `))
 
-// The page is deliberately raw HTML without styles: the visual direction will
-// come from the Figma mock-ups and the theme tokens, not from this screen.
-// The ids are read by the release checks; they must stay.
-var pageTemplate = template.Must(template.New("page").Funcs(template.FuncMap{"href": sectionHref, "join": func(s []string) string { return strings.Join(s, ", ") }}).Parse(`<!doctype html>
-<html lang="fr">
-<head>
-<meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Mosaune {{.Build.Version}}</title>
-<link rel="stylesheet" href="/noyau/theme.css">
-<script type="module" src="/noyau/mosaune.js"></script>
-</head>
-<body>
-<h1>Mosaune</h1>
-<p>Version : <strong id="version">{{.Build.Version}}</strong></p>
-{{- with .Sections}}
-<nav id="sections" aria-label="Rubriques">
-<ul>
+// The home page. Its look comes only from the theme (docs/themes.md). The ids
+// are read by the release checks and the tests; they must stay.
+var pageTemplate = extension.Page("page", template.FuncMap{"join": func(s []string) string { return strings.Join(s, ", ") }}, `
+{{- template "debut" .Shell}}
+<header class="mosaune-entete">
+<h1>Bienvenue</h1>
+<p class="mosaune-discret">Mosaune <strong id="version">{{.Build.Version}}</strong></p>
+</header>
+{{- with .Shell.Main}}
+<section class="mosaune-bloc" aria-labelledby="titre-rubriques">
+<h2 id="titre-rubriques">Rubriques</h2>
+<ul id="sections" class="mosaune-tuiles">
 {{- range .}}
-<li><a href="{{href .ID .Path}}">{{.Title}}</a></li>
+<li><a class="mosaune-tuile" href="{{.Href}}" data-icone="{{.Icon}}">{{.Title}}</a></li>
 {{- end}}
 </ul>
-</nav>
+</section>
+{{- else}}
+<section class="mosaune-bloc mosaune-panneau">
+<h2>Pour commencer</h2>
+<p>Installez une rubrique, par exemple Films, dans la liste des extensions ci-dessous. Elle apparaîtra dans la barre de gauche.</p>
+</section>
 {{- end}}
-<dl>
+<section id="apparence" class="mosaune-bloc" aria-labelledby="titre-apparence" data-defaut="{{.DefaultTheme}}" hidden>
+<h2 id="titre-apparence">Apparence</h2>
+<p class="mosaune-discret">Choix propre à ce navigateur.</p>
+<div class="mosaune-choix" role="group" aria-label="Thème">
+{{- range .Themes}}
+<button type="button" class="mosaune-bouton" data-mosaune-theme-choix="{{.ID}}" aria-pressed="false"><span class="mosaune-pastille" data-mosaune-theme-apercu="{{.ID}}" aria-hidden="true"></span>{{.Name}}</button>
+{{- end}}
+</div>
+<div class="mosaune-choix" role="group" aria-label="Clair ou sombre">
+<button type="button" class="mosaune-bouton" data-mosaune-mode-choix="" aria-pressed="false">Comme l’appareil</button>
+<button type="button" class="mosaune-bouton" data-mosaune-mode-choix="clair" aria-pressed="false">Clair</button>
+<button type="button" class="mosaune-bouton" data-mosaune-mode-choix="sombre" aria-pressed="false">Sombre</button>
+</div>
+</section>
+<div class="mosaune-colonnes">
+<section class="mosaune-bloc mosaune-panneau" aria-labelledby="titre-extensions">
+<h2 id="titre-extensions">Extensions</h2>
+{{- with .ExtensionsProblem}}
+<p class="mosaune-alerte"><strong>Problème :</strong> {{.}}</p>
+{{- end}}
+{{- if not .Installed}}
+<p>Aucune extension installée.</p>
+{{- end}}
+{{- if .Extensions}}
+<ul id="extensions" class="mosaune-liste">
+{{- range .Extensions}}
+<li id="extension-{{.ID}}"><div><strong>{{.Name}}</strong>
+{{- if .Installed}} : <span class="state">installée</span>{{else}} : <span class="state">non installée</span>{{end}}
+{{- with .Summary}}<br><span class="mosaune-discret">{{.}}</span>{{end}}
+{{- with .Problem}}<br><strong>Problème :</strong> {{.}}{{end}}
+{{- if .UsedBy}}
+<br><span class="used-by mosaune-discret">Utilisée par {{join .UsedBy}}{{if .Auto}} : installée avec, elle partira en même temps{{else}} : retirer d’abord {{join .UsedBy}}{{end}}.</span>
+{{- end}}</div>
+{{- if not .UsedBy}}
+<form method="post" action="/extensions/{{.ID}}/{{if .Installed}}remove{{else}}install{{end}}">
+<button type="submit" class="mosaune-bouton{{if not .Installed}} mosaune-bouton-principal{{end}}">{{if .Installed}}Retirer{{else}}Installer{{end}}</button>
+</form>
+{{- end}}
+</li>
+{{- end}}
+</ul>
+{{- end}}
+</section>
+<section class="mosaune-bloc mosaune-panneau" aria-labelledby="titre-instance">
+<h2 id="titre-instance">Instance</h2>
+<dl class="mosaune-infos">
 {{- if .Build.Commit}}
 <dt>Révision</dt><dd><code>{{.Build.Commit}}</code></dd>
 {{- end}}
@@ -191,79 +273,47 @@ var pageTemplate = template.Must(template.New("page").Funcs(template.FuncMap{"hr
 <dt>Construite le</dt><dd>{{.Build.Built}}</dd>
 {{- end}}
 <dt>Démarrée le</dt><dd>{{.Started}}</dd>
-</dl>
-<h2>Données</h2>
 {{- with .Volume.Instance}}
-<dl>
 <dt>Instance créée le</dt><dd>{{.Created.Format "2006-01-02 15:04:05 MST"}} avec la version <span id="created-with">{{.CreatedWith}}</span></dd>
 <dt>Démarrage précédent</dt><dd>{{if .PreviousVersion}}version <span id="previous-version">{{.PreviousVersion}}</span>{{else}}<span id="first-start">aucun : premier démarrage de cette instance</span>{{end}}</dd>
-</dl>
-{{- else}}
-<p><strong>Problème :</strong> {{.Volume.Problem}}</p>
 {{- end}}
-<h2>Médias</h2>
-<dl>
 <dt>Dossier médias</dt><dd id="media">{{if .Media.FS}}disponible{{else}}absent{{end}}</dd>
 <dt>Monté en lecture seule</dt><dd id="media-read-only">{{.Media.ReadOnly}}</dd>
 </dl>
+{{- if not .Volume.Instance}}
+<p class="mosaune-alerte"><strong>Problème :</strong> {{.Volume.Problem}}</p>
+{{- end}}
 {{- with .Media.Problem}}
-<p><strong>Attention :</strong> {{.}}</p>
+<p class="mosaune-alerte"><strong>Attention :</strong> {{.}}</p>
 {{- end}}
-<h2>Extensions</h2>
-{{- with .ExtensionsProblem}}
-<p><strong>Problème :</strong> {{.}}</p>
-{{- end}}
-{{- if not .Installed}}
-<p>Aucune extension installée.</p>
-{{- end}}
-{{- if .Extensions}}
-<ul id="extensions">
-{{- range .Extensions}}
-<li id="extension-{{.ID}}"><strong>{{.Name}}</strong>
-{{- if .Installed}} : <span class="state">installée</span>{{else}} : <span class="state">non installée</span>{{end}}
-{{- with .Summary}}<br>{{.}}{{end}}
-{{- with .Problem}}<br><strong>Problème :</strong> {{.}}{{end}}
-{{- if .UsedBy}}
-<br><span class="used-by">Utilisée par {{join .UsedBy}}{{if .Auto}} : installée avec, elle partira en même temps{{else}} : retirer d’abord {{join .UsedBy}}{{end}}.</span>
-{{- else}}
-<form method="post" action="/extensions/{{.ID}}/{{if .Installed}}remove{{else}}install{{end}}">
-<button type="submit">{{if .Installed}}Retirer{{else}}Installer{{end}}</button>
-</form>
-{{- end}}
-</li>
-{{- end}}
-</ul>
-{{- end}}
-<p><a href="/api/version">/api/version</a> · <a href="/api/extensions">/api/extensions</a></p>
-</body>
-</html>
-`))
+<p class="mosaune-discret"><a href="/api/version">/api/version</a> · <a href="/api/extensions">/api/extensions</a></p>
+</section>
+</div>
+{{- template "fin" .Shell}}`)
 
-type pageSection struct {
-	ID    string
-	Title string
-	Path  string
-}
-
-func (s *Server) page(w http.ResponseWriter, _ *http.Request) {
+func (s *Server) page(w http.ResponseWriter, r *http.Request) {
+	var services extension.Services
+	if s.Extensions != nil {
+		services = s.Extensions
+	}
 	data := struct {
+		Shell             extension.Shell
 		Build             BuildInfo
 		Volume            VolumeState
 		Media             MediaState
 		Started           string
-		Sections          []pageSection
+		Themes            []Theme
+		DefaultTheme      string
 		Extensions        []ExtensionState
 		ExtensionsProblem string
 		Installed         bool
-	}{Build: s.Build, Volume: s.Volume, Media: s.Media, Started: s.Started.UTC().Format("2006-01-02 15:04:05 MST")}
+	}{Shell: extension.NewShell(r, services, "Mosaune "+s.Build.Version), Build: s.Build, Volume: s.Volume, Media: s.Media, Themes: Themes(), DefaultTheme: DefaultTheme,
+		Started: s.Started.UTC().Format("2006-01-02 15:04:05 MST")}
 	if s.Extensions != nil {
 		data.Extensions = s.Extensions.States()
 		data.ExtensionsProblem = s.Extensions.FileProblem()
 		for _, st := range data.Extensions {
 			data.Installed = data.Installed || st.Installed
-			for _, sec := range st.Sections {
-				data.Sections = append(data.Sections, pageSection{ID: st.ID, Title: sec.Title, Path: sec.Path})
-			}
 		}
 	}
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")

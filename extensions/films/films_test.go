@@ -112,7 +112,7 @@ func TestPages(t *testing.T) {
 		t.Fatal(s)
 	}
 	code, body := get(t, run, "/")
-	if code != 200 || !strings.Contains(body, "6 film(s)") || !strings.Contains(body, "Film d&#39;essai</a> (2026)") {
+	if code != 200 || !strings.Contains(body, "6 film(s)") || !strings.Contains(body, `<span class="mosaune-carte-titre">Film d&#39;essai</span><span class="mosaune-carte-annee">2026</span>`) {
 		t.Fatal(code, body)
 	}
 	// Only the theme's tokens, never a style of its own.
@@ -162,7 +162,7 @@ func TestScanDoesNotWriteMedia(t *testing.T) {
 	}
 	before := snapshot(t, dir)
 	run, _ := start(t, extension.Env{Media: os.DirFS(dir)})
-	if _, body := get(t, run, "/"); !strings.Contains(body, "Essai</a> (2026)") {
+	if _, body := get(t, run, "/"); !strings.Contains(body, `<span class="mosaune-carte-titre">Essai</span><span class="mosaune-carte-annee">2026</span>`) {
 		t.Fatal(body)
 	}
 	if after := snapshot(t, dir); after != before {
@@ -180,6 +180,10 @@ func (p player) Provider(c string) (string, bool) {
 		return p.details, p.details != ""
 	}
 	return "", false
+}
+
+func (player) Navigation() []extension.NavEntry {
+	return []extension.NavEntry{{Title: "Films", Href: "/x/films/", Icon: "films"}}
 }
 
 // The online details appear only with a provider; the local page is the

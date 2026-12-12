@@ -265,9 +265,12 @@ var fragmentTemplate = template.Must(template.New("fragment").Funcs(template.Fun
 <p class="tmdb-message">{{.}}</p>
 {{- end}}
 {{- with .Poster}}
-<p><img src="{{$.Prefix}}{{.}}" alt="Affiche de {{$.Title}}" width="185"></p>
+<img class="tmdb-affiche" src="{{$.Prefix}}{{.}}" alt="Affiche de {{$.Title}}" width="185" data-mosaune-affiche>
 {{- end}}
-<dl class="tmdb-fiche">
+{{- with .Overview}}
+<p id="tmdb-resume">{{.}}</p>
+{{- end}}
+<dl class="tmdb-fiche mosaune-infos">
 <dt>Titre</dt><dd id="tmdb-titre">{{.Title}}</dd>
 {{- with .OriginalTitle}}<dt>Titre original</dt><dd>{{.}}</dd>{{end}}
 {{- with .Released}}<dt>Sortie</dt><dd>{{.}}</dd>{{end}}
@@ -277,9 +280,6 @@ var fragmentTemplate = template.Must(template.New("fragment").Funcs(template.Fun
 {{- with .Cast}}<dt>Avec</dt><dd>{{range $i, $p := .}}{{if $i}}, {{end}}{{$p}}{{end}}</dd>{{end}}
 {{- with .Rating}}<dt>Note TMDB</dt><dd>{{.}}</dd>{{end}}
 </dl>
-{{- with .Overview}}
-<p id="tmdb-resume">{{.}}</p>
-{{- end}}
 <p><a href="https://www.themoviedb.org/movie/{{.ID}}" rel="noreferrer">Voir sur TMDB</a></p>
 {{- end}}
 {{attribution}}

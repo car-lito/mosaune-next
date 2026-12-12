@@ -1,0 +1,44 @@
+/* Thème : Olive et terre cuite */
+/*
+ * Thème par défaut (sélecteur :root seul). Tons de terre et d'olive, titres
+ * en serif de livre, boutons en pilule. Chaque couleur est donnée pour le
+ * mode clair puis le mode sombre : light-dark(clair, sombre).
+ */
+:root, :root[data-mosaune-theme="terre"] {
+  --mosaune-police-titres: "Iowan Old Style", "Palatino Linotype", Palatino, "URW Palladio L", P052, "Book Antiqua", Georgia, serif;
+  --mosaune-titres-graisse: 600;
+
+  --mosaune-fond: light-dark(#f1ece0, #1a1b15);
+  --mosaune-surface: light-dark(#faf7ef, #23251d);
+  --mosaune-surface-2: light-dark(#e7e0cf, #2d3025);
+  --mosaune-texte: light-dark(#24251c, #ebe5d3);
+  --mosaune-texte-doux: light-dark(#5f5e4d, #a9a48f);
+  --mosaune-bordure: light-dark(#d6cdb8, #3a3d30);
+  --mosaune-accent: light-dark(#a84d2a, #d77d50);
+  --mosaune-sur-accent: light-dark(#fff8ef, #1a1b15);
+  --mosaune-second: light-dark(#6b7441, #a3ad72);
+  --mosaune-lien: light-dark(#8a3e20, #e0946b);
+  --mosaune-focus: light-dark(#6b7441, #c9d18f);
+
+  --mosaune-barre-fond: light-dark(#2f3324, #121310);
+  --mosaune-barre-texte: #ebe5d0;
+  --mosaune-barre-actif: light-dark(#a84d2a, #d77d50);
+  --mosaune-barre-actif-texte: light-dark(#fff8ef, #1a1b15);
+  --mosaune-barre-survol: rgb(235 229 208 / 0.1);
+  --mosaune-barre-rayon: 0;
+
+  --mosaune-rayon: 0.5rem;
+  --mosaune-rayon-bouton: 999px;
+  --mosaune-rayon-carte: 1rem;
+  --mosaune-rayon-affiche: 0.6rem;
+  --mosaune-ombre: 0 1px 2px rgb(40 30 10 / 0.18), 0 8px 20px rgb(40 30 10 / 0.16);
+
+  --mosaune-jaquette-0: #8a4a2f;
+  --mosaune-jaquette-1: #5d6b3a;
+  --mosaune-jaquette-2: #3f5a57;
+  --mosaune-jaquette-3: #7a6534;
+  --mosaune-jaquette-4: #6b3d3d;
+  --mosaune-jaquette-5: #4a4f3a;
+  --mosaune-jaquette-texte: #f6efdf;
+}
+[data-mosaune-theme-apercu="terre"] { background: linear-gradient(135deg, #2f3324 50%, #a84d2a 50%); }

@@ -1,0 +1,44 @@
+/* Thème : Papier et brique */
+/*
+ * Esprit papier imprimé : barre claire en mode clair, rouge brique et bleu
+ * ardoise, titres en serif à empattements carrés, angles droits.
+ * Couleurs : light-dark(clair, sombre).
+ */
+:root[data-mosaune-theme="brique"] {
+  --mosaune-police-titres: Rockwell, "Rockwell Nova", "Roboto Slab", "Zilla Slab", "DejaVu Serif", Georgia, serif;
+  --mosaune-titres-graisse: 700;
+
+  --mosaune-fond: light-dark(#f5f0e6, #1c1715);
+  --mosaune-surface: light-dark(#fffcf6, #26201d);
+  --mosaune-surface-2: light-dark(#ebe3d4, #312925);
+  --mosaune-texte: light-dark(#2a211d, #efe5da);
+  --mosaune-texte-doux: light-dark(#6a5d55, #b3a497);
+  --mosaune-bordure: light-dark(#d8ccba, #43372f);
+  --mosaune-accent: light-dark(#9e3b26, #e07457);
+  --mosaune-sur-accent: light-dark(#fff8f2, #1c1715);
+  --mosaune-second: light-dark(#3e5868, #8fb0c4);
+  --mosaune-lien: light-dark(#3e5868, #9fc0d4);
+  --mosaune-focus: light-dark(#3e5868, #9fc0d4);
+
+  --mosaune-barre-fond: light-dark(#ebe3d4, #15110f);
+  --mosaune-barre-texte: light-dark(#2a211d, #efe5da);
+  --mosaune-barre-actif: light-dark(#2a211d, #efe5da);
+  --mosaune-barre-actif-texte: light-dark(#f5f0e6, #1c1715);
+  --mosaune-barre-survol: light-dark(rgb(42 33 29 / 0.08), rgb(239 229 218 / 0.08));
+  --mosaune-barre-rayon: 0;
+
+  --mosaune-rayon: 2px;
+  --mosaune-rayon-bouton: 2px;
+  --mosaune-rayon-carte: 2px;
+  --mosaune-rayon-affiche: 1px;
+  --mosaune-ombre: 0 1px 0 rgb(42 33 29 / 0.25), 0 4px 10px rgb(42 33 29 / 0.12);
+
+  --mosaune-jaquette-0: #9e3b26;
+  --mosaune-jaquette-1: #3e5868;
+  --mosaune-jaquette-2: #6d5a3f;
+  --mosaune-jaquette-3: #2f4740;
+  --mosaune-jaquette-4: #7d4b5a;
+  --mosaune-jaquette-5: #4f4a44;
+  --mosaune-jaquette-texte: #fbf4ea;
+}
+[data-mosaune-theme-apercu="brique"] { background: linear-gradient(135deg, #ebe3d4 50%, #9e3b26 50%); }

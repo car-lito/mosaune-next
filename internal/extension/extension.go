@@ -62,7 +62,9 @@ const VideoPlayer = "lecteur-video"
 //	data-annee  its year, when known (0 or absent otherwise)
 //
 // The element shows a message when the source has no key, finds nothing or
-// cannot be reached: the local detail page stays usable as it is.
+// cannot be reached: the local detail page stays usable as it is. When the
+// page has an element data-mosaune-fiche-affiche (the jacket of the film),
+// the poster found replaces its content.
 const FilmDetails = "fiche-film"
 
 // StaticFiles serves the page files of the kernel or of an extension. The
@@ -77,6 +79,8 @@ func StaticFiles(files fs.FS) http.Handler {
 			w.Header().Set("Content-Type", "text/javascript; charset=utf-8")
 		case ".css":
 			w.Header().Set("Content-Type", "text/css; charset=utf-8")
+		case ".svg":
+			w.Header().Set("Content-Type", "image/svg+xml")
 		}
 		server.ServeHTTP(w, r)
 	})
@@ -117,12 +121,36 @@ type Services interface {
 	// Provider returns the URL prefix ("/x/<id>/") of the running extension
 	// that provides the capability, or false when there is none.
 	Provider(capability string) (prefix string, ok bool)
+	// Navigation returns the sections of the running extensions, in the
+	// order of the side bar. Pages pass it to the shell (see Shell).
+	Navigation() []NavEntry
 }
 
-// Section is an entry the extension adds to the home page.
+// Section is an entry the extension adds to the side bar and the home page.
 type Section struct {
 	Title string
 	Path  string // relative to /x/<id>/, "" for its root
+	// Icon names an icon of the theme: films, series, musique, reglages.
+	// An unknown or empty name shows the theme's generic icon; a theme can
+	// replace every icon (see docs/themes.md).
+	Icon string `json:",omitempty"`
+	// Kind is SectionMain (default) for a section of the library, or
+	// SectionSettings for a settings page, listed apart.
+	Kind string `json:",omitempty"`
+}
+
+// Kinds of sections.
+const (
+	SectionMain     = ""
+	SectionSettings = "reglages"
+)
+
+// NavEntry is a section as listed in the side bar, with its full address.
+type NavEntry struct {
+	Title string
+	Href  string // "/x/<id>/<path>"
+	Icon  string
+	Kind  string
 }
 
 // Running is a started extension. The kernel serves its pages under
