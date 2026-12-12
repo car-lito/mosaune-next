@@ -247,7 +247,7 @@ func (r *running) file(w http.ResponseWriter, req *http.Request) {
 	w.Header().Set("Content-Type", mimeType(film.Path))
 	// Keeps the file's own name if the user saves it.
 	w.Header().Set("Content-Disposition", mime.FormatMediaType("inline", map[string]string{"filename": path.Base(film.Path)}))
-	http.ServeContent(w, req, "", info.ModTime(), content)
+	extension.ServeMedia(w, req, info.ModTime(), content)
 }
 
 // mimeType is the declared type of a video file. The browser still decides
