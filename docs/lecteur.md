@@ -28,6 +28,9 @@ Le lecteur est une extension à part, `lecteur` (`extensions/lecteur`). Elle fou
 
 Le navigateur ne connaît pas tout Mosaune : la navigation sans rechargement vient du noyau (`/noyau/mosaune.js`). Tant qu’un élément marqué `data-mosaune-persistant` est présent, ce script charge les pages et envoie les formulaires sur place. Sans lecteur ouvert, liens et formulaires restent ordinaires.
 
+- **Formulaires pendant la lecture** : une demande d’action (Réindexer, Installer…) n’est jamais renvoyée automatiquement. Si sa réponse se perd, le serveur l’a peut-être déjà traitée : un avis le dit et propose « Vérifier la page » (simple rechargement) ou « Renvoyer la demande » (un envoi par clic). Une demande dépassée par un clic plus récent est abandonnée sans suite. Une réponse d’erreur en texte brut est affichée dans le même avis.
+- **Transfert du fichier** : le noyau limite chaque réponse à 30 secondes, ce qui protège les pages ordinaires. Un film peut prendre plus longtemps sur une connexion lente : le fichier est donc servi par `extension.ServeMedia`, où la limite ne court qu’entre deux envois. Le transfert continue tant qu’il avance, s’arrête après 30 secondes sans progrès, et s’arrête aussi dès que le navigateur abandonne ou que l’extension est retirée.
+
 ## Thèmes
 
 Le thème sobre est `/noyau/theme.css`. Il ne déclare que des jetons. Un thème peut changer :
@@ -104,7 +107,7 @@ Chaque option ne s’affiche que si elle a un effet réel sur le média et l’a
 
 ## Essais
 
-- `go test ./...` : routes du lecteur, du fichier servi par plages (`Range`) et des capacités entre extensions.
+- `go test ./...` : routes du lecteur, du fichier servi par plages (`Range`) et des capacités entre extensions. `internal/extension/media_test.go` vérifie, avec une limite réduite à 300 ms, qu’un transfert lent mais actif n’est pas coupé (fichier entier et plage), que le même transfert sans `ServeMedia` l’est, qu’un client qui ne lit plus est abandonné et qu’une annulation, côté client ou côté serveur, arrête l’envoi.
 - `node tests/navigateur/lecteur.mjs <adresse> [navigateur]` : parcours complet dans un vrai navigateur sans fenêtre, piloté par son protocole de débogage, sans dépendance :
   - Films installe le lecteur ;
   - lecture, pause et reprise ;
@@ -113,7 +116,8 @@ Chaque option ne s’affiche que si elle a un effet réel sur le média et l’a
   - plein écran ;
   - bandeau pendant la navigation, retour par l’aperçu au même instant ;
   - clavier et retour arrière ;
-  - disposition changée par un jeton.
+  - disposition changée par un jeton ;
+  - formulaire envoyé avec le bandeau : réponse perdue après traitement (avis, aucun second envoi, Vérifier puis Renvoyer), échec tardif après une autre navigation (rien ne reprend).
 
   La vidéo d’essai est synthétique (`go run ./scripts/mp4-essai`). Le navigateur sans fenêtre refuse le plein écran qu’accorde une fenêtre ordinaire ; le test l’autorise par le protocole, puis clique vraiment le bouton.
 - `scripts/test-lecteur.sh` : le même parcours sur l’image Docker, avec `/media` en lecture seule. La CI le lance pour amd64 et arm64.

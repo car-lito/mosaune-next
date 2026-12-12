@@ -1,5 +1,11 @@
 # Historique
 
+## 0.3.1 — correctifs du jalon 3
+
+- **Transfert des films (#7).** Le délai de 30 secondes du serveur coupait un film encore en cours d’envoi. `extension.ServeMedia` ne fait plus courir ce délai qu’entre deux envois : un transfert lent mais actif continue, un client qui ne lit plus est abandonné après 30 secondes, et un envoi s’arrête dès que le navigateur abandonne ou que l’extension est retirée. Les pages ordinaires gardent leur limite.
+- **Formulaires avec le bandeau (#8).** Après une erreur réseau, le formulaire n’est plus renvoyé automatiquement : un avis indique que la demande a peut-être été traitée et propose « Vérifier la page » ou « Renvoyer la demande ». Une demande dépassée par un clic plus récent n’a plus de suite. Une réponse d’erreur en texte brut s’affiche dans l’avis au lieu d’ouvrir l’adresse du formulaire.
+- **Essais.** Tests Go du transfert lent, du client bloqué et des annulations ; parcours navigateur avec réponse perdue après traitement et échec tardif après navigation.
+
 ## 0.3.0 — jalon 3 : lecteur vidéo (#6)
 
 - **Lecteur vidéo** (`extensions/lecteur`), extension distincte qui fournit la capacité `lecteur-video`. Films l’utilise, Séries l’utilisera aussi.
