@@ -1,6 +1,6 @@
 # Historique
 
-## Non publié — interface et thèmes
+## 0.5.0 — interface et thèmes
 
 - **Coquille commune** : barre latérale avec Accueil, les rubriques installées et un groupe Réglages ; elle passe en haut sur petit écran. Le noyau et les extensions la partagent (`extension.Page`, `extension.NewShell`, `Services.Navigation`). Une rubrique déclare son icône et son groupe (`Section.Icon`, `Section.Kind`).
 - **Thèmes remplaçables** : un thème est un fichier de jetons (couleurs, polices, arrondis, ombres, icônes, logo) avec modes clair et sombre. Quatre thèmes d’essai : Olive et terre cuite (par défaut), Sapin et cuivre, Papier et brique, Bleu canard et orange. Le choix du thème et du mode se fait sur l’accueil et reste propre au navigateur.

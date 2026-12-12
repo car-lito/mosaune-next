@@ -27,6 +27,18 @@ C’est déjà fait sur l’instance du jalon 1 : son dossier de données sert t
 
 **À prévoir pour l’installation grand public :** Mosaune devra s’installer depuis CasaOS sans passer par le terminal. La façon de préparer les droits du dossier sans affaiblir le conteneur reste à choisir et à essayer sur CasaOS 0.4.15.
 
+## Version 0.5.0 : interface et thèmes
+
+Remplacer le numéro par `0.5.0` dans les **Paramètres**. Même volume, même dossier d’essai. Retour arrière possible vers `0.4.0` : les extensions installées et la clé TMDB restent. Seul le choix du thème, propre au navigateur, ne sert plus.
+
+1. **Accueil.** La barre de gauche montre Accueil, Films et, sous « Réglages », TMDB si elle est installée. Les rubriques apparaissent aussi en tuiles.
+2. **Apparence** (sur l’accueil). Essayer chaque thème, puis Clair, Sombre et « Comme l’appareil ». Le choix doit rester en changeant de page et après rechargement.
+3. **Films.** Grille de jaquettes : titre et année sous chaque jaquette. Avec TMDB et une clé, la fiche montre l’affiche à la place de la jaquette.
+4. **Fiche et lecture.** Lancer un film, passer en bandeau, naviguer avec la barre de gauche : la vidéo continue et le bandeau ne cache rien d’important.
+5. **Téléphone.** Ouvrir Mosaune sur un téléphone : la barre passe en haut et défile en largeur.
+
+À rapporter : le thème préféré (ou ce qui plaît dans chacun), ce qui est difficile à lire, et tout bouton qui ne fait rien.
+
 ## Version 0.4.0 : TMDB
 
 Remplacer le numéro par `0.4.0` dans les **Paramètres**. Même volume, même vidéo d’essai. Retour arrière possible vers `0.3.1` (TMDB y est alors signalée « absente de cette version », Films reste utilisable).
