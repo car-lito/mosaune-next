@@ -1,6 +1,6 @@
 # TMDB
 
-L’extension `tmdb` (`extensions/tmdb`) complète la fiche locale d’un film avec les données de TMDB : titre, titre original, date de sortie, durée, genres, réalisation, distribution, note, résumé et affiche. Elle fournit la capacité `fiche-film`. Films ne l’exige pas : sans elle, ou sans clé, la fiche locale et la lecture restent identiques.
+L’extension `tmdb` (`extensions/tmdb`) complète la fiche locale d’un film avec les données de TMDB : titre, titre original, date de sortie, durée, genres, réalisation, distribution avec photos, note, résumé, affiche et image de fond. Elle remplit les emplacements que la page de Films déclare (voir `extension.FilmDetails`). Elle fournit la capacité `fiche-film`. Films ne l’exige pas : sans elle, ou sans clé, la fiche locale et la lecture restent identiques.
 
 This product uses the TMDB API but is not endorsed or certified by TMDB. La mention figure sur la page de réglages et sous chaque fiche, avec un lien vers TMDB.
 
@@ -20,7 +20,7 @@ This product uses the TMDB API but is not endorsed or certified by TMDB. La ment
 - Les réponses sont gardées dans le volume : 30 jours pour une fiche trouvée, 1 jour pour « aucun film correspondant ». Une erreur (TMDB injoignable, clé refusée, pause demandée) est affichée et jamais gardée. Si une fiche plus ancienne existe, elle reste affichée avec la date et la raison de l’échec.
 - Une recherche commencée avant un changement ou un retrait de la clé n’enregistre pas son résultat.
 - Retirer la clé garde les fiches déjà enregistrées ; aucune nouvelle demande n’est faite sans clé.
-- Les affiches passent par Mosaune (`/x/tmdb/affiche/…`) : les pages n’acceptent aucune image d’un autre site. Elles sont gardées dans le volume ; seules des images JPEG ou PNG reconnues par leur contenu sont servies.
+- Les images (affiches, fonds, portraits) passent par Mosaune (`/x/tmdb/affiche/…`) : les pages n’acceptent aucune image d’un autre site. Elles sont gardées dans le volume ; seules des images JPEG ou PNG reconnues par leur contenu sont servies.
 - Seuls `api.themoviedb.org` et `image.tmdb.org` sont appelés, en HTTPS, sans suivre de redirection, avec des réponses de taille bornée et au plus une demande toutes les 50 ms.
 
 ## Dans la page d’un film

@@ -96,9 +96,9 @@ func (f *fakeTMDB) serve(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		_, _ = w.Write([]byte(`{"id":42,"title":"Film d'essai","original_title":"Test Film","release_date":"2026-03-04","runtime":112,
-"overview":"Un résumé <script>alert(1)</script>","poster_path":"/affiche.jpg","vote_average":7.44,"vote_count":120,
+"overview":"Un résumé <script>alert(1)</script>","poster_path":"/affiche.jpg","backdrop_path":"/fond.jpg","vote_average":7.44,"vote_count":120,
 "genres":[{"name":"Drame"},{"name":"Comédie"}],
-"credits":{"cast":[{"name":"Actrice Un","character":"Rôle"},{"name":"Acteur Deux","character":""}],
+"credits":{"cast":[{"name":"Actrice Un","character":"Rôle","profile_path":"/portrait.jpg"},{"name":"Acteur Deux","character":"","profile_path":"/../cle.json"}],
 "crew":[{"name":"Réalisatrice","job":"Director"},{"name":"Monteur","job":"Editor"}]}}`))
 	default:
 		http.NotFound(w, r)
@@ -313,24 +313,22 @@ func TestFilmDetails(t *testing.T) {
 	setKey(t, run, goodV3)
 	code, body := details(t, run, "Film d'essai", "2026")
 	for _, want := range []string{
-		`<dd id="tmdb-titre">Film d&#39;essai</dd>`,
-		`<dt>Titre original</dt><dd>Test Film</dd>`,
-		`<dt>Sortie</dt><dd>04/03/2026</dd>`,
-		`<dt>Durée</dt><dd>1 h 52</dd>`,
-		`<dt>Genres</dt><dd>Drame, Comédie</dd>`,
-		`<dt>Réalisation</dt><dd>Réalisatrice</dd>`,
-		`<dd>Actrice Un (Rôle), Acteur Deux</dd>`,
-		`<dt>Note TMDB</dt><dd>7,4 / 10 (120 votes)</dd>`,
-		`Un résumé &lt;script&gt;alert(1)&lt;/script&gt;`,
-		`<img class="tmdb-affiche" src="/x/tmdb/affiche/w342/affiche.jpg" alt="Affiche de Film d&#39;essai" width="185" data-mosaune-affiche>`,
-		`<a href="https://www.themoviedb.org/movie/42" rel="noreferrer">`,
+		`<div data-mosaune-place="titre">Film d&#39;essai</div>`,
+		`<div data-mosaune-place="sous-titre">Réalisé par Réalisatrice · <span lang="">Test Film</span></div>`,
+		`<ul data-mosaune-place="meta"><li>2026</li><li>1 h 52</li><li>Drame, Comédie</li><li><span class="mosaune-note" data-icone="note" title="Note TMDB : 7,4 sur 10 (120 votes)"><span class="mosaune-invisible">Note TMDB : </span>7,4</span></li>`,
+		`<p id="tmdb-resume" class="mosaune-resume">Un résumé &lt;script&gt;alert(1)&lt;/script&gt;</p>`,
+		`<div data-mosaune-place="affiche"><img src="/x/tmdb/affiche/w342/affiche.jpg" alt="Affiche de Film d&#39;essai" width="342" height="513"></div>`,
+		`<div data-mosaune-place="fond"><img src="/x/tmdb/affiche/w780/fond.jpg" alt=""></div>`,
+		`<span class="mosaune-portrait"><img src="/x/tmdb/affiche/w185/portrait.jpg" alt="" width="185" height="278" loading="lazy"></span><span class="mosaune-personne-nom">Actrice Un</span><span class="mosaune-personne-role">Rôle</span>`,
+		`<span class="mosaune-portrait"><span aria-hidden="true">AD</span></span><span class="mosaune-personne-nom">Acteur Deux</span></li>`,
+		`<a href="https://www.themoviedb.org/movie/42" rel="noreferrer" data-icone="lien">`,
 		`not endorsed or certified by TMDB`,
 	} {
 		if !strings.Contains(body, want) {
 			t.Fatalf("missing %s in\n%s", want, body)
 		}
 	}
-	if code != 200 || strings.Contains(body, "Monteur") || strings.Contains(body, "<script>") {
+	if code != 200 || strings.Contains(body, "Monteur") || strings.Contains(body, "<script>") || strings.Contains(body, "cle.json") {
 		t.Fatal(code, body)
 	}
 
@@ -449,5 +447,35 @@ func TestManifestAndScript(t *testing.T) {
 	code, body, h := do(t, run, "GET", "/fiche.js", nil)
 	if code != 200 || !strings.HasPrefix(h.Get("Content-Type"), "text/javascript") || !strings.Contains(body, "data-mosaune-fiche-film") || strings.Contains(body, "innerHTML") {
 		t.Fatal(code, h)
+	}
+}
+
+// An answer saved before cast photos existed is shown without a key, and
+// looked up again once a key allows it.
+func TestOldCacheFormat(t *testing.T) {
+	f := newFake(t)
+	data := t.TempDir()
+	run := start(t, f, data)
+	old := `{"format":1,"fetched":"2026-01-01T00:00:00Z","found":true,"details":{"id":42,"title":"Ancienne fiche","credits":{"cast":[{"name":"Actrice Un"}]}}}`
+	if err := os.MkdirAll(filepath.Join(data, detailsDir), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(data, detailsDir, cacheName("Film d'essai", 2026)), []byte(old), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if _, body := details(t, run, "Film d'essai", "2026"); !strings.Contains(body, "Ancienne fiche") || f.searches.Load() != 0 {
+		t.Fatal(f.searches.Load(), body)
+	}
+	setKey(t, run, goodV3)
+	if _, body := details(t, run, "Film d'essai", "2026"); !strings.Contains(body, "portrait.jpg") || f.searches.Load() != 1 {
+		t.Fatal(f.searches.Load(), body)
+	}
+}
+
+func TestInitials(t *testing.T) {
+	for name, want := range map[string]string{"Paul Walker": "PW", "Philip G. Atwell": "PA", "Cher": "C", "élodie bouchez": "ÉB", "  ": ""} {
+		if got := initials(name); got != want {
+			t.Errorf("%q: %q, want %q", name, got, want)
+		}
 	}
 }

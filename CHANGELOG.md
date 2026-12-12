@@ -1,5 +1,13 @@
 # Historique
 
+## Non publié — fiche film
+
+- **Fiche condensée** : réalisation et titre original sous le titre, puis année, durée, genres et note TMDB sur une ligne. Les doublons (titre, date complète, taille) ont disparu ou sont repliés dans « Fichier ».
+- **Lecture** : bouton rond avec la seule icône de lecture. L’affiche lance aussi le film, avec un rond de lecture au survol (toujours visible sur écran tactile).
+- **Distribution** : rangée défilante de portraits ronds (photo TMDB, sinon initiales) avec le rôle. Image de fond TMDB estompée derrière l’en-tête.
+- **Contrat `fiche-film`** : la source remplit des emplacements déclarés par la page (affiche, fond, titre, sous-titre, faits courts). Fiches TMDB gardées au format 2 ; une fiche plus ancienne reste affichée et est recherchée de nouveau quand une clé le permet.
+- **Apparence** : icônes MingCute (Apache 2.0), arrondis plus marqués dans les quatre thèmes.
+
 ## 0.5.0 — interface et thèmes
 
 - **Coquille commune** : barre latérale avec Accueil, les rubriques installées et un groupe Réglages ; elle passe en haut sur petit écran. Le noyau et les extensions la partagent (`extension.Page`, `extension.NewShell`, `Services.Navigation`). Une rubrique déclare son icône et son groupe (`Section.Icon`, `Section.Kind`).

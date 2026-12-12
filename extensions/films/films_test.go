@@ -121,7 +121,7 @@ func TestPages(t *testing.T) {
 	}
 	list, _ := Scan(context.Background(), sampleMedia(), defaultLimits)
 	code, body = get(t, run, "/fiche/"+list[0].ID)
-	if code != 200 || !strings.Contains(body, `<h1 id="title">Autre Titre</h1>`) || !strings.Contains(body, "Autre Titre (2001)/video.mp4") {
+	if code != 200 || !strings.Contains(body, `<h1 id="title" data-mosaune-fiche-titre>Autre Titre</h1>`) || !strings.Contains(body, "Autre Titre (2001)/video.mp4") {
 		t.Fatal(code, body)
 	}
 	if code, _ = get(t, run, "/fiche/inconnu"); code != 404 {
@@ -201,7 +201,7 @@ func TestOnlineDetails(t *testing.T) {
 	_, body := get(t, run, "/fiche/"+id)
 	for _, want := range []string{
 		`<script type="module" src="/x/tmdb/fiche.js"></script>`,
-		`<section id="fiche-en-ligne" data-mosaune-fiche-film data-titre="Tom &amp; Jerry" data-annee="2024" aria-live="polite"></section>`,
+		`<div id="fiche-en-ligne" data-mosaune-fiche-film data-titre="Tom &amp; Jerry" data-annee="2024" aria-live="polite"></div>`,
 		`<dd id="year">2024</dd>`,
 	} {
 		if !strings.Contains(body, want) {
@@ -227,7 +227,8 @@ func TestPlayback(t *testing.T) {
 	for _, want := range []string{
 		`<script type="module" src="/x/lecteur/lecteur.js"></script>`,
 		`<script type="module" src="/noyau/mosaune.js"></script>`,
-		`data-mosaune-lire data-src="../fichier/` + id + `" data-titre="Essai (2026)" data-type="video/mp4">Lire</button>`,
+		`id="lire" class="mosaune-rond-lecture" data-icone="lecture" data-mosaune-lire data-src="../fichier/` + id + `" data-titre="Essai (2026)" data-type="video/mp4" aria-label="Lire" title="Lire"></button>`,
+		`<button type="button" class="mosaune-fiche-affiche" data-mosaune-lire data-src="../fichier/` + id + `" data-titre="Essai (2026)" data-type="video/mp4" aria-label="Lire Essai">`,
 	} {
 		if !strings.Contains(body, want) {
 			t.Fatalf("missing %s in\n%s", want, body)

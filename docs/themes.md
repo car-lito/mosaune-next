@@ -8,7 +8,7 @@ L’interface est une coquille commune (barre latérale, contenu) dont toute l�
 |---|---|
 | `internal/core/web/theme.css` | Mise en page commune et valeurs de repli des jetons. Aucune couleur fixée. |
 | `internal/core/web/themes/<id>.css` | Un thème. Première ligne : `/* Thème : <nom affiché> */`. |
-| `internal/core/web/icones/*.svg` | Icônes par défaut, dessinées pour Mosaune. |
+| `internal/core/web/icones/*.svg` | Icônes par défaut, reprises de [MingCute](https://github.com/Richard9394/MingCute) (licence Apache 2.0, texte dans `icones/LICENCE-MingCute.txt`). |
 | `internal/core/web/apparence.js` | Choix du thème et du mode clair ou sombre, propre au navigateur. |
 | `internal/extension/shell.go` | Coquille HTML partagée par le noyau et les extensions. |
 
@@ -32,9 +32,9 @@ Chaque couleur peut être donnée pour les deux modes avec `light-dark(clair, so
 | Polices | `--mosaune-police`, `--mosaune-police-titres`, `--mosaune-titres-graisse`, `--mosaune-titres-casse` |
 | Couleurs | `--mosaune-fond`, `--mosaune-surface`, `--mosaune-surface-2`, `--mosaune-texte`, `--mosaune-texte-doux`, `--mosaune-bordure`, `--mosaune-accent`, `--mosaune-sur-accent`, `--mosaune-second`, `--mosaune-lien`, `--mosaune-focus`, `--mosaune-alerte` |
 | Barre latérale | `--mosaune-barre-fond`, `--mosaune-barre-texte`, `--mosaune-barre-survol`, `--mosaune-barre-actif`, `--mosaune-barre-actif-texte`, `--mosaune-barre-largeur`, `--mosaune-barre-rayon` |
-| Formes | `--mosaune-rayon`, `--mosaune-rayon-bouton`, `--mosaune-rayon-carte`, `--mosaune-rayon-affiche`, `--mosaune-espace`, `--mosaune-marge`, `--mosaune-ombre`, `--mosaune-affiche-largeur` |
+| Formes | `--mosaune-rayon`, `--mosaune-rayon-bouton`, `--mosaune-rayon-carte`, `--mosaune-rayon-affiche`, `--mosaune-espace`, `--mosaune-marge`, `--mosaune-ombre`, `--mosaune-affiche-largeur`, `--mosaune-portrait-taille` ; facultatifs : `--mosaune-rayon-lecture`, `--mosaune-rayon-portrait` (rond par défaut), `--mosaune-fond-opacite` (image de fond d’une fiche) |
 | Jaquettes sans affiche | `--mosaune-jaquette-0` à `--mosaune-jaquette-5`, `--mosaune-jaquette-texte` |
-| Icônes | `--mosaune-icone-rubrique` (générique), `-accueil`, `-films`, `-series`, `-musique`, `-reglages`, `-lecture` |
+| Icônes | `--mosaune-icone-rubrique` (générique), `-accueil`, `-films`, `-series`, `-musique`, `-reglages`, `-lecture`, `-note`, `-lien`, `-retour` |
 | Logo | `--mosaune-logo` : fond CSS (par exemple `url(…) center / cover`) qui remplace la marque dessinée |
 | Lecteur vidéo | `--mosaune-video-*`, `--lecteur-*` : voir [lecteur.md](lecteur.md) |
 
@@ -48,7 +48,9 @@ Les extensions composent leurs pages avec la coquille (`extension.Page`, `extens
 - Blocs : `mosaune-bloc`, `mosaune-panneau`, `mosaune-colonnes`, `mosaune-alerte`, `mosaune-discret`.
 - Commandes : `mosaune-bouton`, `mosaune-bouton-principal`, `mosaune-choix`.
 - Listes : `mosaune-liste`, `mosaune-infos` (liste de définitions), `mosaune-tuiles` / `mosaune-tuile`.
-- Bibliothèque : `mosaune-grille`, `mosaune-carte`, `mosaune-carte-titre`, `mosaune-carte-annee`, `mosaune-jaquette` (`data-teinte="0"` à `"5"`), `mosaune-fiche`, `mosaune-fiche-meta`, `mosaune-actions`, `mosaune-details`.
+- Bibliothèque : `mosaune-grille`, `mosaune-carte`, `mosaune-carte-titre`, `mosaune-carte-annee`, `mosaune-jaquette` (`data-teinte="0"` à `"5"`), `mosaune-fiche` (avec `mosaune-fiche-fond`, `mosaune-fiche-affiche`, `mosaune-fiche-corps`, `mosaune-fiche-sous-titre`, `mosaune-fiche-meta`), `mosaune-rond-lecture` (bouton rond nommé par `aria-label`), `mosaune-affiche-lecture`, `mosaune-note`, `mosaune-resume`, `mosaune-actions`, `mosaune-details`, `mosaune-source`.
+- Rangées : `mosaune-section`, `mosaune-rangee` (liste défilante), `mosaune-personne`, `mosaune-portrait`, `mosaune-personne-nom`, `mosaune-personne-role`.
+- Accessibilité : `mosaune-invisible` (texte lu mais non affiché).
 - Icônes : attribut `data-icone="<nom>"` sur un lien ou un bouton.
 
 Une rubrique déclare son icône et son groupe dans `extension.Section` : `Icon` (nom d’icône du thème) et `Kind` (`SectionSettings` pour un réglage, listé à part).

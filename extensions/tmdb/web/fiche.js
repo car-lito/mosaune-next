@@ -10,7 +10,10 @@ const base = new URL(".", import.meta.url);
 async function remplir(el) {
   el.dataset.mosauneFicheChargee = "";
   el.setAttribute("aria-busy", "true");
-  el.textContent = "Recherche de la fiche TMDB…";
+  const attente = document.createElement("p");
+  attente.className = "mosaune-discret";
+  attente.textContent = "Recherche de la fiche TMDB…";
+  el.replaceChildren(attente);
   const adresse = new URL("films/fiche", base);
   adresse.searchParams.set("titre", el.dataset.titre || "");
   if (el.dataset.annee && el.dataset.annee !== "0") adresse.searchParams.set("annee", el.dataset.annee);
@@ -32,11 +35,17 @@ async function remplir(el) {
   // Le fragment vient de Mosaune, déjà échappé ; DOMParser n’exécute rien.
   const doc = new DOMParser().parseFromString(texte, "text/html");
   el.replaceChildren(...[...doc.body.childNodes].map((n) => document.adoptNode(n)));
-  // L’affiche prend la place de la jaquette de la page, quand elle en a une.
-  const affiche = el.querySelector("img[data-mosaune-affiche]");
-  const place = document.querySelector("[data-mosaune-fiche-affiche]");
-  if (affiche && place) place.replaceChildren(affiche);
+  // Les éléments data-mosaune-place donnent leur contenu aux emplacements de
+  // la page (affiche, titre…). Sans emplacement, ils sont simplement retirés.
+  for (const morceau of el.querySelectorAll("[data-mosaune-place]")) {
+    const nom = morceau.dataset.mosaunePlace;
+    const place = PLACES.has(nom) ? document.querySelector(`[data-mosaune-fiche-${nom}]`) : null;
+    if (place) place.replaceChildren(...morceau.childNodes);
+    morceau.remove();
+  }
 }
+
+const PLACES = new Set(["fond", "affiche", "titre", "sous-titre", "meta"]);
 
 function tout() {
   for (const el of document.querySelectorAll("[data-mosaune-fiche-film]:not([data-mosaune-fiche-chargee])")) remplir(el);

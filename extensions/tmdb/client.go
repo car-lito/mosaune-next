@@ -24,6 +24,7 @@ const (
 const (
 	maxJSON  = 2 << 20 // a details answer is a few tens of KiB
 	maxImage = 4 << 20
+	maxCast  = 12                    // people shown in the cast row
 	minGap   = 50 * time.Millisecond // TMDB allows about 50 requests per second
 )
 
@@ -184,6 +185,7 @@ type Details struct {
 	Runtime       int     `json:"runtime"`
 	Overview      string  `json:"overview"`
 	PosterPath    string  `json:"poster_path"`
+	BackdropPath  string  `json:"backdrop_path"`
 	VoteAverage   float64 `json:"vote_average"`
 	VoteCount     int     `json:"vote_count"`
 	Genres        []struct {
@@ -191,8 +193,9 @@ type Details struct {
 	} `json:"genres"`
 	Credits struct {
 		Cast []struct {
-			Name      string `json:"name"`
-			Character string `json:"character"`
+			Name        string `json:"name"`
+			Character   string `json:"character"`
+			ProfilePath string `json:"profile_path"`
 		} `json:"cast"`
 		Crew []struct {
 			Name string `json:"name"`
@@ -242,8 +245,8 @@ func choose(results []searchResult, year int) (int, bool) {
 
 // trim keeps what the page shows, so that the cache stays small.
 func trim(d *Details) {
-	if len(d.Credits.Cast) > 8 {
-		d.Credits.Cast = d.Credits.Cast[:8]
+	if len(d.Credits.Cast) > maxCast {
+		d.Credits.Cast = d.Credits.Cast[:maxCast]
 	}
 	crew := d.Credits.Crew[:0]
 	for _, p := range d.Credits.Crew {
@@ -252,14 +255,26 @@ func trim(d *Details) {
 		}
 	}
 	d.Credits.Crew = crew
-	if !posterFile.MatchString(strings.TrimPrefix(d.PosterPath, "/")) {
-		d.PosterPath = ""
+	d.PosterPath = imagePath(d.PosterPath)
+	d.BackdropPath = imagePath(d.BackdropPath)
+	for i := range d.Credits.Cast {
+		d.Credits.Cast[i].ProfilePath = imagePath(d.Credits.Cast[i].ProfilePath)
 	}
 }
 
+// imagePath keeps an image name only if it has the expected form.
+func imagePath(p string) string {
+	if !posterFile.MatchString(strings.TrimPrefix(p, "/")) {
+		return ""
+	}
+	return p
+}
+
+// Images served through Mosaune: posters, backdrops and portraits share the
+// same names and sizes on TMDB's image server.
 var (
 	posterFile  = regexp.MustCompile(`^[A-Za-z0-9_-]{1,64}\.(jpg|png)$`)
-	posterSizes = map[string]bool{"w185": true, "w342": true, "w500": true}
+	posterSizes = map[string]bool{"w185": true, "w342": true, "w500": true, "w780": true}
 )
 
 // poster downloads a poster image. Images need no key.

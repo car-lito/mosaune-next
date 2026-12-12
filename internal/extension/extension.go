@@ -62,9 +62,14 @@ const VideoPlayer = "lecteur-video"
 //	data-annee  its year, when known (0 or absent otherwise)
 //
 // The element shows a message when the source has no key, finds nothing or
-// cannot be reached: the local detail page stays usable as it is. When the
-// page has an element data-mosaune-fiche-affiche (the jacket of the film),
-// the poster found replaces its content.
+// cannot be reached: the local detail page stays usable as it is. The page
+// may also offer slots whose content the details replace:
+//
+//	data-mosaune-fiche-affiche     the jacket: the poster
+//	data-mosaune-fiche-fond        empty block behind the page: a backdrop image
+//	data-mosaune-fiche-titre       the title read from the folder
+//	data-mosaune-fiche-sous-titre  empty line under the title: direction, original title
+//	data-mosaune-fiche-meta        list of short facts: year, length, genres, rating
 const FilmDetails = "fiche-film"
 
 // StaticFiles serves the page files of the kernel or of an extension. The

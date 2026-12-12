@@ -349,26 +349,38 @@ var listTemplate = extension.Page("list", funcs, `
 {{- end}}
 {{- template "fin" .Shell}}`)
 
+// The poster and the round button both start the film.
 var detailTemplate = extension.Page("detail", funcs, `
+{{- define "source"}}data-src="../fichier/{{.Film.ID}}" data-titre="{{.Film.Title}}{{with .Film.Year}} ({{.}}){{end}}" data-type="{{.Type}}"{{end}}
 {{- template "debut" .Shell}}
-<p class="mosaune-fil"><a href="../">Films</a></p>
 <article class="mosaune-fiche">
-<div class="mosaune-jaquette" data-teinte="{{teinte .Film.ID}}" data-mosaune-fiche-affiche><span aria-hidden="true">{{.Film.Title}}</span></div>
-<div>
-<h1 id="title">{{.Film.Title}}</h1>
-<ul class="mosaune-fiche-meta">
+<div class="mosaune-fiche-fond" data-mosaune-fiche-fond aria-hidden="true"></div>
+<p class="mosaune-fil"><a href="../" data-icone="retour">Films</a></p>
+{{- if .Player}}
+<button type="button" class="mosaune-fiche-affiche" data-mosaune-lire {{template "source" .}} aria-label="Lire {{.Film.Title}}">
+<span class="mosaune-jaquette" data-teinte="{{teinte .Film.ID}}" data-mosaune-fiche-affiche><span aria-hidden="true">{{.Film.Title}}</span></span>
+<span class="mosaune-affiche-lecture" aria-hidden="true"><span class="mosaune-rond-lecture" data-icone="lecture"></span></span>
+</button>
+{{- else}}
+<div class="mosaune-fiche-affiche">
+<span class="mosaune-jaquette" data-teinte="{{teinte .Film.ID}}" data-mosaune-fiche-affiche><span aria-hidden="true">{{.Film.Title}}</span></span>
+</div>
+{{- end}}
+<div class="mosaune-fiche-corps">
+<h1 id="title" data-mosaune-fiche-titre>{{.Film.Title}}</h1>
+<p class="mosaune-fiche-sous-titre" data-mosaune-fiche-sous-titre></p>
+<ul class="mosaune-fiche-meta" data-mosaune-fiche-meta>
 {{- if .Film.Year}}<li>{{.Film.Year}}</li>{{end}}
-<li>{{.Size}}</li>
 </ul>
 <div class="mosaune-actions">
 {{- if .Player}}
-<button type="button" id="lire" class="mosaune-bouton mosaune-bouton-principal" data-icone="lecture" data-mosaune-lire data-src="../fichier/{{.Film.ID}}" data-titre="{{.Film.Title}}{{with .Film.Year}} ({{.}}){{end}}" data-type="{{.Type}}">Lire</button>
+<button type="button" id="lire" class="mosaune-rond-lecture" data-icone="lecture" data-mosaune-lire {{template "source" .}} aria-label="Lire" title="Lire"></button>
 {{- else}}
-<p>Aucun lecteur vidéo n’est installé.</p>
+<p class="mosaune-discret">Aucun lecteur vidéo n’est installé.</p>
 {{- end}}
 </div>
 {{- if .Details}}
-<section id="fiche-en-ligne" data-mosaune-fiche-film data-titre="{{.Film.Title}}" data-annee="{{.Film.Year}}" aria-live="polite"></section>
+<div id="fiche-en-ligne" data-mosaune-fiche-film data-titre="{{.Film.Title}}" data-annee="{{.Film.Year}}" aria-live="polite"></div>
 {{- end}}
 <details class="mosaune-details">
 <summary>Fichier</summary>

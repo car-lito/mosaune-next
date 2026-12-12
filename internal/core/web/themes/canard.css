@@ -27,10 +27,10 @@
   --mosaune-barre-survol: rgb(255 248 240 / 0.08);
   --mosaune-barre-rayon: 20px;
 
-  --mosaune-rayon: 8px;
-  --mosaune-rayon-bouton: 10px;
-  --mosaune-rayon-carte: 20px;
-  --mosaune-rayon-affiche: 10px;
+  --mosaune-rayon: 12px;
+  --mosaune-rayon-bouton: 16px;
+  --mosaune-rayon-carte: 26px;
+  --mosaune-rayon-affiche: 16px;
   --mosaune-ombre: 0 4px 10px rgb(32 58 69 / 0.22);
 
   --mosaune-jaquette-0: #315767;

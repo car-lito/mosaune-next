@@ -1,7 +1,7 @@
 /* Thème : Sapin et cuivre */
 /*
  * Vert sapin très sombre, cuivre en accent, titres en capitales étroites,
- * angles presque droits. Couleurs : light-dark(clair, sombre).
+ * arrondis nets. Couleurs : light-dark(clair, sombre).
  */
 :root[data-mosaune-theme="sapin"] {
   --mosaune-police-titres: Bahnschrift, "DIN Alternate", "Roboto Condensed", "Arial Narrow", sans-serif-condensed, sans-serif;
@@ -27,10 +27,10 @@
   --mosaune-barre-survol: rgb(223 232 225 / 0.07);
   --mosaune-barre-rayon: 0;
 
-  --mosaune-rayon: 3px;
-  --mosaune-rayon-bouton: 4px;
-  --mosaune-rayon-carte: 6px;
-  --mosaune-rayon-affiche: 3px;
+  --mosaune-rayon: 8px;
+  --mosaune-rayon-bouton: 12px;
+  --mosaune-rayon-carte: 18px;
+  --mosaune-rayon-affiche: 12px;
   --mosaune-ombre: 0 2px 6px rgb(0 10 5 / 0.25);
 
   --mosaune-jaquette-0: #1f4a3d;

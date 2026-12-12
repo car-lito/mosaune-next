@@ -1,7 +1,7 @@
 /* Thème : Papier et brique */
 /*
  * Esprit papier imprimé : barre claire en mode clair, rouge brique et bleu
- * ardoise, titres en serif à empattements carrés, angles droits.
+ * ardoise, titres en serif à empattements carrés, angles peu arrondis.
  * Couleurs : light-dark(clair, sombre).
  */
 :root[data-mosaune-theme="brique"] {
@@ -27,10 +27,10 @@
   --mosaune-barre-survol: light-dark(rgb(42 33 29 / 0.08), rgb(239 229 218 / 0.08));
   --mosaune-barre-rayon: 0;
 
-  --mosaune-rayon: 2px;
-  --mosaune-rayon-bouton: 2px;
-  --mosaune-rayon-carte: 2px;
-  --mosaune-rayon-affiche: 1px;
+  --mosaune-rayon: 6px;
+  --mosaune-rayon-bouton: 8px;
+  --mosaune-rayon-carte: 14px;
+  --mosaune-rayon-affiche: 8px;
   --mosaune-ombre: 0 1px 0 rgb(42 33 29 / 0.25), 0 4px 10px rgb(42 33 29 / 0.12);
 
   --mosaune-jaquette-0: #9e3b26;

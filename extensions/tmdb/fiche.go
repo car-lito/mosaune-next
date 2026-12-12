@@ -36,7 +36,14 @@ type cached struct {
 	Details *Details  `json:"details,omitempty"`
 }
 
+// cacheFormat 2 adds the backdrop and the cast photos. A format 1 answer is
+// still shown, but looked up again when a key allows it.
+const cacheFormat = 2
+
 func (c cached) fresh(now time.Time) bool {
+	if c.Format < cacheFormat {
+		return false
+	}
 	ttl := missingTTL
 	if c.Found {
 		ttl = foundTTL
@@ -55,7 +62,7 @@ func (r *running) readCache(name string) (cached, bool) {
 		return cached{}, false
 	}
 	var c cached
-	if json.Unmarshal(raw, &c) != nil || c.Format != 1 || (c.Found && c.Details == nil) {
+	if json.Unmarshal(raw, &c) != nil || c.Format < 1 || c.Format > cacheFormat || (c.Found && c.Details == nil) {
 		return cached{}, false
 	}
 	return c, true
@@ -124,9 +131,9 @@ func (r *running) filmDetails(w http.ResponseWriter, req *http.Request) {
 	}
 	switch {
 	case err == nil:
-		saved = cached{Format: 1, Fetched: now.UTC(), Found: true, Details: &d}
+		saved = cached{Format: cacheFormat, Fetched: now.UTC(), Found: true, Details: &d}
 	case errors.Is(err, errNotFound):
-		saved = cached{Format: 1, Fetched: now.UTC()}
+		saved = cached{Format: cacheFormat, Fetched: now.UTC()}
 	default:
 		v := view{Message: "Fiche TMDB indisponible : " + err.Error(), Settings: errors.Is(err, errRefused)}
 		if ok {
@@ -143,7 +150,8 @@ func (r *running) filmDetails(w http.ResponseWriter, req *http.Request) {
 	r.fragment(w, http.StatusOK, r.view(saved))
 }
 
-// view is what the fragment shows.
+// view is what the fragment shows. Image addresses are relative to the
+// extension's prefix.
 type view struct {
 	Message  string
 	Settings bool // link to the settings page
@@ -153,15 +161,24 @@ type view struct {
 	ID            int
 	Title         string
 	OriginalTitle string
-	Released      string
+	Year          string
 	Runtime       string
 	Genres        string
 	Directors     string
-	Cast          []string
-	Rating        string
+	Cast          []person
+	Rating        string // "6,1"
+	RatingLabel   string // "6,1 sur 10 (274 votes)"
 	Overview      string
 	Poster        string
+	Backdrop      string
 }
+
+// person is one entry of the cast row.
+type person struct {
+	Name, Role, Photo, Initials string
+}
+
+const maxGenres = 3
 
 func (r *running) view(c cached) view {
 	if !c.Found {
@@ -173,14 +190,19 @@ func (r *running) view(c cached) view {
 		v.OriginalTitle = d.OriginalTitle
 	}
 	if t, err := time.Parse("2006-01-02", d.ReleaseDate); err == nil {
-		v.Released = t.Format("02/01/2006")
+		v.Year = strconv.Itoa(t.Year())
 	}
-	if d.Runtime > 0 {
+	switch {
+	case d.Runtime >= 60:
 		v.Runtime = fmt.Sprintf("%d h %02d", d.Runtime/60, d.Runtime%60)
+	case d.Runtime > 0:
+		v.Runtime = fmt.Sprintf("%d min", d.Runtime)
 	}
 	var genres, directors []string
 	for _, g := range d.Genres {
-		genres = append(genres, g.Name)
+		if len(genres) < maxGenres {
+			genres = append(genres, g.Name)
+		}
 	}
 	for _, p := range d.Credits.Crew {
 		directors = append(directors, p.Name)
@@ -188,19 +210,40 @@ func (r *running) view(c cached) view {
 	v.Genres = strings.Join(genres, ", ")
 	v.Directors = strings.Join(directors, ", ")
 	for _, p := range d.Credits.Cast {
-		if p.Character != "" {
-			v.Cast = append(v.Cast, p.Name+" ("+p.Character+")")
-		} else {
-			v.Cast = append(v.Cast, p.Name)
+		pp := person{Name: p.Name, Role: p.Character, Initials: initials(p.Name)}
+		if file := strings.TrimPrefix(p.ProfilePath, "/"); file != "" {
+			pp.Photo = "affiche/w185/" + file
 		}
+		v.Cast = append(v.Cast, pp)
 	}
 	if d.VoteCount > 0 {
-		v.Rating = strings.Replace(fmt.Sprintf("%.1f / 10 (%d votes)", d.VoteAverage, d.VoteCount), ".", ",", 1)
+		v.Rating = strings.Replace(fmt.Sprintf("%.1f", d.VoteAverage), ".", ",", 1)
+		v.RatingLabel = fmt.Sprintf("%s sur 10 (%d votes)", v.Rating, d.VoteCount)
 	}
 	if file := strings.TrimPrefix(d.PosterPath, "/"); file != "" {
 		v.Poster = "affiche/w342/" + file
 	}
+	if file := strings.TrimPrefix(d.BackdropPath, "/"); file != "" {
+		v.Backdrop = "affiche/w780/" + file
+	}
 	return v
+}
+
+// initials stands in for a missing photo: first letters of the first and
+// last words of a name.
+func initials(name string) string {
+	words := strings.Fields(name)
+	if len(words) == 0 {
+		return ""
+	}
+	first := func(s string) string {
+		r, _ := utf8.DecodeRuneInString(s)
+		return strings.ToUpper(string(r))
+	}
+	if len(words) == 1 {
+		return first(words[0])
+	}
+	return first(words[0]) + first(words[len(words)-1])
 }
 
 func (r *running) fragment(w http.ResponseWriter, code int, v view) {
@@ -255,32 +298,48 @@ func (r *running) poster(w http.ResponseWriter, req *http.Request) {
 	_, _ = w.Write(raw)
 }
 
+// The fragment fills the film page's slots (extension.FilmDetails): each
+// element marked data-mosaune-place gives its children to the matching
+// [data-mosaune-fiche-…] slot of the page; the rest stays where it is put.
 var fragmentTemplate = template.Must(template.New("fragment").Funcs(template.FuncMap{
 	"attribution": func() template.HTML { return attribution },
-}).Parse(`<h2>Fiche TMDB</h2>
+}).Parse(`
 {{- if .Message}}
-<p class="tmdb-message">{{.Message}}{{if .Settings}} <a href="{{.Prefix}}">Réglages TMDB</a>{{end}}</p>
+<p class="mosaune-discret tmdb-message">{{.Message}}{{if .Settings}} <a href="{{.Prefix}}">Réglages TMDB</a>{{end}}</p>
 {{- else}}
 {{- with .Note}}
-<p class="tmdb-message">{{.}}</p>
+<p class="mosaune-discret tmdb-message">{{.}}</p>
+{{- end}}
+{{- with .Backdrop}}
+<div data-mosaune-place="fond"><img src="{{$.Prefix}}{{.}}" alt=""></div>
 {{- end}}
 {{- with .Poster}}
-<img class="tmdb-affiche" src="{{$.Prefix}}{{.}}" alt="Affiche de {{$.Title}}" width="185" data-mosaune-affiche>
+<div data-mosaune-place="affiche"><img src="{{$.Prefix}}{{.}}" alt="Affiche de {{$.Title}}" width="342" height="513"></div>
 {{- end}}
+<div data-mosaune-place="titre">{{.Title}}</div>
+{{- if or .Directors .OriginalTitle}}
+<div data-mosaune-place="sous-titre">{{with .Directors}}Réalisé par {{.}}{{end}}{{if and .Directors .OriginalTitle}} · {{end}}{{with .OriginalTitle}}<span lang="">{{.}}</span>{{end}}</div>
+{{- end}}
+<ul data-mosaune-place="meta">
+{{- with .Year}}<li>{{.}}</li>{{end}}
+{{- with .Runtime}}<li>{{.}}</li>{{end}}
+{{- with .Genres}}<li>{{.}}</li>{{end}}
+{{- with .Rating}}<li><span class="mosaune-note" data-icone="note" title="Note TMDB : {{$.RatingLabel}}"><span class="mosaune-invisible">Note TMDB : </span>{{.}}</span></li>{{end}}
+</ul>
 {{- with .Overview}}
-<p id="tmdb-resume">{{.}}</p>
+<p id="tmdb-resume" class="mosaune-resume">{{.}}</p>
 {{- end}}
-<dl class="tmdb-fiche mosaune-infos">
-<dt>Titre</dt><dd id="tmdb-titre">{{.Title}}</dd>
-{{- with .OriginalTitle}}<dt>Titre original</dt><dd>{{.}}</dd>{{end}}
-{{- with .Released}}<dt>Sortie</dt><dd>{{.}}</dd>{{end}}
-{{- with .Runtime}}<dt>Durée</dt><dd>{{.}}</dd>{{end}}
-{{- with .Genres}}<dt>Genres</dt><dd>{{.}}</dd>{{end}}
-{{- with .Directors}}<dt>Réalisation</dt><dd>{{.}}</dd>{{end}}
-{{- with .Cast}}<dt>Avec</dt><dd>{{range $i, $p := .}}{{if $i}}, {{end}}{{$p}}{{end}}</dd>{{end}}
-{{- with .Rating}}<dt>Note TMDB</dt><dd>{{.}}</dd>{{end}}
-</dl>
-<p><a href="https://www.themoviedb.org/movie/{{.ID}}" rel="noreferrer">Voir sur TMDB</a></p>
+{{- with .Cast}}
+<section class="mosaune-section" aria-labelledby="tmdb-distribution">
+<h2 id="tmdb-distribution">Distribution</h2>
+<ul class="mosaune-rangee">
+{{- range .}}
+<li class="mosaune-personne"><span class="mosaune-portrait">{{if .Photo}}<img src="{{$.Prefix}}{{.Photo}}" alt="" width="185" height="278" loading="lazy">{{else}}<span aria-hidden="true">{{.Initials}}</span>{{end}}</span><span class="mosaune-personne-nom">{{.Name}}</span>{{with .Role}}<span class="mosaune-personne-role">{{.}}</span>{{end}}</li>
+{{- end}}
+</ul>
+</section>
+{{- end}}
+<p class="mosaune-source"><a href="https://www.themoviedb.org/movie/{{.ID}}" rel="noreferrer" data-icone="lien">Voir sur TMDB</a></p>
 {{- end}}
 {{attribution}}
 `))
