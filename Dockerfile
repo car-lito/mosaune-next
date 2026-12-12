@@ -27,6 +27,8 @@ LABEL org.opencontainers.image.title="Mosaune" \
       org.opencontainers.image.version="${VERSION}" \
       org.opencontainers.image.revision="${COMMIT}"
 COPY --from=build /out/mosaune /mosaune
+# Root certificates of the pinned builder image, for HTTPS calls (TMDB).
+COPY --from=build /etc/ssl/certs/ca-certificates.crt /etc/ssl/certs/ca-certificates.crt
 COPY --from=build --chown=65532:65532 /empty-data /data
 USER 65532:65532
 ENV MOSAUNE_ADDR=0.0.0.0:47841 MOSAUNE_DATA_DIR=/data MOSAUNE_MEDIA_DIR=/media

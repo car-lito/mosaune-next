@@ -1,5 +1,13 @@
 # Historique
 
+## 0.4.0 — TMDB (fin du jalon 3)
+
+- **Extension TMDB** (`extensions/tmdb`), capacité `fiche-film`, installée séparément. Elle complète la fiche d’un film : titre original, sortie, durée, genres, réalisation, distribution, note, résumé et affiche. Films reste identique sans elle ou sans clé.
+- **Clé personnelle** vérifiée par TMDB avant d’être enregistrée, jamais réaffichée, retirée par un bouton à part ; formulaires à champs fixes et numéro de révision.
+- **Fiches et affiches gardées dans le volume** (30 jours, 1 jour pour « introuvable »), erreurs jamais gardées ; affiches servies par Mosaune.
+- **Image Docker** : certificats racine ajoutés pour les appels HTTPS.
+- Détails : [docs/tmdb.md](docs/tmdb.md).
+
 ## 0.3.1 — correctifs du jalon 3
 
 - **Transfert des films (#7).** Le délai de 30 secondes du serveur coupait un film encore en cours d’envoi. `extension.ServeMedia` ne fait plus courir ce délai qu’entre deux envois : un transfert lent mais actif continue, un client qui ne lit plus est abandonné après 30 secondes, et un envoi s’arrête dès que le navigateur abandonne ou que l’extension est retirée. Les pages ordinaires gardent leur limite.

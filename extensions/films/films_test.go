@@ -170,10 +170,40 @@ func TestScanDoesNotWriteMedia(t *testing.T) {
 	}
 }
 
-type player struct{ prefix string }
+type player struct{ prefix, details string }
 
 func (p player) Provider(c string) (string, bool) {
-	return p.prefix, c == extension.VideoPlayer && p.prefix != ""
+	switch c {
+	case extension.VideoPlayer:
+		return p.prefix, p.prefix != ""
+	case extension.FilmDetails:
+		return p.details, p.details != ""
+	}
+	return "", false
+}
+
+// The online details appear only with a provider; the local page is the
+// same with or without it.
+func TestOnlineDetails(t *testing.T) {
+	media := fstest.MapFS{"Tom & Jerry (2024)/f.mp4": {Data: []byte("x")}}
+	list, _ := Scan(context.Background(), media, defaultLimits)
+	id := list[0].ID
+
+	run, _ := start(t, extension.Env{Media: media, Services: player{prefix: "/x/lecteur/"}})
+	if _, body := get(t, run, "/fiche/"+id); strings.Contains(body, "data-mosaune-fiche-film") || strings.Contains(body, "fiche.js") {
+		t.Fatal("online details without a provider", body)
+	}
+	run, _ = start(t, extension.Env{Media: media, Services: player{"/x/lecteur/", "/x/tmdb/"}})
+	_, body := get(t, run, "/fiche/"+id)
+	for _, want := range []string{
+		`<script type="module" src="/x/tmdb/fiche.js"></script>`,
+		`<section id="fiche-en-ligne" data-mosaune-fiche-film data-titre="Tom &amp; Jerry" data-annee="2024" aria-live="polite"></section>`,
+		`<dd id="year">2024</dd>`,
+	} {
+		if !strings.Contains(body, want) {
+			t.Fatalf("missing %s in\n%s", want, body)
+		}
+	}
 }
 
 // The detail page offers Lire only with a player; the file is served with
@@ -188,7 +218,7 @@ func TestPlayback(t *testing.T) {
 		t.Fatal("Lire without a player", body)
 	}
 
-	run, _ = start(t, extension.Env{Media: media, Services: player{"/x/lecteur/"}})
+	run, _ = start(t, extension.Env{Media: media, Services: player{prefix: "/x/lecteur/"}})
 	_, body := get(t, run, "/fiche/"+id)
 	for _, want := range []string{
 		`<script type="module" src="/x/lecteur/lecteur.js"></script>`,

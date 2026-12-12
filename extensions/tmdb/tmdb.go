@@ -1,0 +1,330 @@
+// Package tmdb is the TMDB extension: it enriches the detail page of a film
+// with the details found on TMDB, with the owner's own key. Films works
+// without it; removing it deletes the key and everything it saved.
+//
+// This product uses the TMDB API but is not endorsed or certified by TMDB.
+package tmdb
+
+import (
+	"embed"
+	"encoding/json"
+	"errors"
+	"html/template"
+	"io/fs"
+	"net/http"
+	"os"
+	"path/filepath"
+	"strconv"
+	"sync"
+
+	"mosaune/internal/extension"
+)
+
+const keyFile = "cle.json"
+
+//go:embed web/fiche.js
+var embedded embed.FS
+
+var webFiles, _ = fs.Sub(embedded, "web")
+
+type tmdb struct{ newClient func() *client }
+
+// New returns the TMDB extension.
+func New() extension.Extension { return tmdb{newClient: newClient} }
+
+func (tmdb) Manifest() extension.Manifest {
+	return extension.Manifest{
+		ID:       "tmdb",
+		Name:     "TMDB",
+		Summary:  "Fiches de films complétées par TMDB (résumé, affiche, distribution), avec votre propre clé. Les films restent consultables sans elle.",
+		Provides: []string{extension.FilmDetails},
+	}
+}
+
+// savedKey is the content of cle.json. Revision changes with every change of
+// the key, so that a form or a lookup started before it is not applied after.
+type savedKey struct {
+	Format   int  `json:"format"`
+	Revision int  `json:"revision"`
+	Key      *Key `json:"key,omitempty"`
+}
+
+type running struct {
+	env    extension.Env
+	client *client
+	mux    *http.ServeMux
+
+	// mu protects the key and the files written for it: a lookup saves its
+	// result only if the key it used is still the current one.
+	mu    sync.RWMutex
+	saved savedKey
+}
+
+func (t tmdb) Start(env extension.Env) (extension.Running, error) {
+	r := &running{env: env, client: t.newClient(), mux: http.NewServeMux()}
+	saved, err := r.loadKey()
+	if err != nil {
+		return nil, err
+	}
+	r.saved = saved
+	r.mux.HandleFunc("GET /{$}", r.settings)
+	r.mux.HandleFunc("POST /cle", r.setKey)
+	r.mux.HandleFunc("POST /cle/retirer", r.removeKey)
+	r.mux.HandleFunc("GET /films/fiche", r.filmDetails)
+	r.mux.HandleFunc("GET /affiche/{size}/{file}", r.poster)
+	r.mux.Handle("GET /fiche.js", extension.StaticFiles(webFiles))
+	return r, nil
+}
+
+func (r *running) ServeHTTP(w http.ResponseWriter, req *http.Request) { r.mux.ServeHTTP(w, req) }
+
+func (r *running) Sections() []extension.Section {
+	return []extension.Section{{Title: "TMDB (réglages)", Path: ""}}
+}
+
+// Close has nothing to stop: every call to TMDB belongs to a request, which
+// the kernel cancels and waits for before calling Close.
+func (r *running) Close() error { return nil }
+
+func (r *running) loadKey() (savedKey, error) {
+	raw, err := os.ReadFile(filepath.Join(r.env.Data, keyFile))
+	if errors.Is(err, os.ErrNotExist) {
+		return savedKey{Format: 1}, nil
+	}
+	if err != nil {
+		return savedKey{}, err
+	}
+	var s savedKey
+	if json.Unmarshal(raw, &s) != nil || s.Format != 1 {
+		return savedKey{}, errors.New("cle.json illisible")
+	}
+	return s, nil
+}
+
+// current returns the key and its revision.
+func (r *running) current() (*Key, int) {
+	r.mu.RLock()
+	defer r.mu.RUnlock()
+	return r.saved.Key, r.saved.Revision
+}
+
+// writeKey replaces the key if the revision is still the one the form was
+// shown with. The caller holds no lock.
+func (r *running) writeKey(revision int, key *Key) error {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if r.saved.Revision != revision {
+		return errChanged
+	}
+	next := savedKey{Format: 1, Revision: revision + 1, Key: key}
+	raw, err := json.Marshal(next)
+	if err != nil {
+		return err
+	}
+	if err := writeFile(r.env.Data, keyFile, raw); err != nil {
+		return err
+	}
+	// The details saved with another key stay valid: they do not depend on
+	// it. Only lookups still running are kept from saving (revision).
+	r.saved = next
+	return nil
+}
+
+var errChanged = errors.New("La clé a changé depuis l’affichage de cette page. Rechargez-la et recommencez.")
+
+// writeFile replaces a file of the data folder in one step, readable by
+// this process only.
+func writeFile(dir, name string, raw []byte) error {
+	tmp, err := os.CreateTemp(dir, "."+name+"-*.tmp")
+	if err != nil {
+		return err
+	}
+	defer os.Remove(tmp.Name())
+	if err = tmp.Chmod(0o600); err == nil {
+		if _, err = tmp.Write(raw); err == nil {
+			err = tmp.Sync()
+		}
+	}
+	if closeErr := tmp.Close(); err == nil {
+		err = closeErr
+	}
+	if err != nil {
+		return err
+	}
+	return os.Rename(tmp.Name(), filepath.Join(dir, name))
+}
+
+// ——— Réglages ———
+
+type settingsPage struct {
+	HasKey   bool
+	Kind     string
+	Revision int
+	Message  string
+	Problem  string
+	Prefix   string // forms and links are absolute: an error page is shown at the address of the form
+}
+
+func (r *running) settings(w http.ResponseWriter, req *http.Request) {
+	r.render(w, http.StatusOK, messages[req.URL.Query().Get("etat")], "")
+}
+
+// Fixed messages after a change: nothing typed by the user is echoed.
+var messages = map[string]string{
+	"enregistree": "Clé vérifiée par TMDB et enregistrée.",
+	"retiree":     "Clé retirée. Les fiches déjà enregistrées restent affichées.",
+}
+
+func (r *running) render(w http.ResponseWriter, code int, message, problem string) {
+	key, revision := r.current()
+	page := settingsPage{HasKey: key != nil, Revision: revision, Message: message, Problem: problem}
+	page.Prefix, _ = r.env.Services.Provider(extension.FilmDetails)
+	if key != nil {
+		page.Kind = map[string]string{"v3": "clé API", "v4": "jeton d’accès en lecture"}[key.Kind]
+	}
+	w.Header().Set("Content-Type", "text/html; charset=utf-8")
+	w.WriteHeader(code)
+	_ = settingsTemplate.Execute(w, page)
+}
+
+// form reads a small form and refuses any field it does not expect.
+func form(w http.ResponseWriter, req *http.Request, fields ...string) (map[string]string, bool) {
+	req.Body = http.MaxBytesReader(w, req.Body, 16<<10)
+	if req.ParseForm() != nil {
+		return nil, false
+	}
+	allowed := map[string]bool{}
+	for _, f := range fields {
+		allowed[f] = true
+	}
+	out := map[string]string{}
+	for name, values := range req.PostForm {
+		if !allowed[name] || len(values) != 1 {
+			return nil, false
+		}
+		out[name] = values[0]
+	}
+	for _, f := range fields {
+		if _, ok := out[f]; !ok {
+			return nil, false
+		}
+	}
+	if len(req.URL.RawQuery) > 0 {
+		return nil, false
+	}
+	return out, true
+}
+
+func (r *running) setKey(w http.ResponseWriter, req *http.Request) {
+	values, ok := form(w, req, "revision", "cle")
+	if !ok {
+		r.render(w, http.StatusBadRequest, "", "Formulaire incomplet ou inattendu.")
+		return
+	}
+	revision, err := strconv.Atoi(values["revision"])
+	if err != nil {
+		r.render(w, http.StatusBadRequest, "", "Formulaire incomplet ou inattendu.")
+		return
+	}
+	key, err := ParseKey(values["cle"])
+	if err != nil {
+		r.render(w, http.StatusBadRequest, "", err.Error())
+		return
+	}
+	// Checked before the call, then again when writing.
+	if _, current := r.current(); current != revision {
+		r.render(w, http.StatusConflict, "", errChanged.Error())
+		return
+	}
+	if err := r.client.check(req.Context(), key); err != nil {
+		if req.Context().Err() != nil {
+			return
+		}
+		msg := err.Error()
+		if !errors.Is(err, errRefused) {
+			msg = "Vérification impossible, clé non enregistrée : " + msg
+		}
+		r.render(w, http.StatusBadGateway, "", msg)
+		return
+	}
+	if err := r.writeKey(revision, &key); err != nil {
+		r.fail(w, err)
+		return
+	}
+	w.Header().Set("Location", "./?etat=enregistree")
+	w.WriteHeader(http.StatusSeeOther)
+}
+
+func (r *running) removeKey(w http.ResponseWriter, req *http.Request) {
+	values, ok := form(w, req, "revision")
+	if !ok {
+		r.render(w, http.StatusBadRequest, "", "Formulaire incomplet ou inattendu.")
+		return
+	}
+	revision, err := strconv.Atoi(values["revision"])
+	if err != nil {
+		r.render(w, http.StatusBadRequest, "", "Formulaire incomplet ou inattendu.")
+		return
+	}
+	if key, _ := r.current(); key == nil {
+		r.render(w, http.StatusConflict, "", "Aucune clé n’est enregistrée.")
+		return
+	}
+	if err := r.writeKey(revision, nil); err != nil {
+		r.fail(w, err)
+		return
+	}
+	w.Header().Set("Location", "../?etat=retiree")
+	w.WriteHeader(http.StatusSeeOther)
+}
+
+func (r *running) fail(w http.ResponseWriter, err error) {
+	if errors.Is(err, errChanged) {
+		r.render(w, http.StatusConflict, "", err.Error())
+		return
+	}
+	r.env.Log.Printf("clé : %v", err)
+	r.render(w, http.StatusInternalServerError, "", "La clé n’a pas pu être enregistrée dans le volume.")
+}
+
+const attribution = `<p><small>Données et images : <a href="https://www.themoviedb.org/" rel="noreferrer">TMDB</a>. This product uses the TMDB API but is not endorsed or certified by TMDB. Ce produit utilise l’API de TMDB sans être approuvé ni certifié par TMDB.</small></p>`
+
+var settingsTemplate = template.Must(template.New("settings").Funcs(template.FuncMap{
+	"attribution": func() template.HTML { return attribution },
+}).Parse(`<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>TMDB</title>
+<link rel="stylesheet" href="/noyau/theme.css">
+<script type="module" src="/noyau/mosaune.js"></script>
+</head>
+<body>
+<p><a href="/">Accueil</a></p>
+<h1>TMDB</h1>
+{{- with .Message}}
+<p id="message" role="status">{{.}}</p>
+{{- end}}
+{{- with .Problem}}
+<p id="probleme" role="alert"><strong>Problème :</strong> {{.}}</p>
+{{- end}}
+<p>TMDB complète la fiche de chaque film : résumé, affiche, genres, réalisation, distribution. Il faut une clé personnelle, gratuite, créée dans les réglages d’un compte TMDB (« API »). Mosaune accepte la clé API ou le jeton d’accès en lecture.</p>
+<p id="etat-cle">Clé enregistrée : {{if .HasKey}}<strong>oui</strong> ({{.Kind}}){{else}}<strong>non</strong>{{end}}.</p>
+<form method="post" action="{{.Prefix}}cle">
+<input type="hidden" name="revision" value="{{.Revision}}">
+<p><label for="cle">{{if .HasKey}}Remplacer la clé{{else}}Clé TMDB{{end}}</label><br>
+<input type="password" id="cle" name="cle" autocomplete="off" spellcheck="false" required size="40"></p>
+<p><button type="submit">Vérifier et enregistrer</button></p>
+</form>
+{{- if .HasKey}}
+<form method="post" action="{{.Prefix}}cle/retirer">
+<input type="hidden" name="revision" value="{{.Revision}}">
+<p><button type="submit">Retirer la clé</button></p>
+</form>
+{{- end}}
+<p>La clé reste dans le volume de Mosaune, n’est jamais réaffichée et part avec l’extension si on la retire. Seuls api.themoviedb.org et image.tmdb.org sont appelés.</p>
+{{attribution}}
+</body>
+</html>
+`))

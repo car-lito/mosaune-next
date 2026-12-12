@@ -53,6 +53,18 @@ type Manifest struct {
 // the user moves through Mosaune, and follows the theme tokens.
 const VideoPlayer = "lecteur-video"
 
+// FilmDetails is the capability of an online source of film details (TMDB).
+// Films works without it. Its provider serves fiche.js under its prefix. A
+// page that loads that module script gets, in every element carrying the
+// attribute data-mosaune-fiche-film, the details found for:
+//
+//	data-titre  the title of the film, as read from the media folder
+//	data-annee  its year, when known (0 or absent otherwise)
+//
+// The element shows a message when the source has no key, finds nothing or
+// cannot be reached: the local detail page stays usable as it is.
+const FilmDetails = "fiche-film"
+
 // StaticFiles serves the page files of the kernel or of an extension. The
 // type of scripts and style sheets is fixed here rather than taken from the
 // system, whose table may differ (on Windows it comes from the registry):

@@ -3,6 +3,7 @@ package main
 import (
 	"mosaune/extensions/films"
 	"mosaune/extensions/lecteur"
+	"mosaune/extensions/tmdb"
 	"mosaune/internal/extension"
 )
 
@@ -11,5 +12,5 @@ import (
 // from the kernel page (the player comes with Films, which needs it). This
 // is the only place where the kernel program names an extension.
 func builtIn() []extension.Extension {
-	return []extension.Extension{films.New(), lecteur.New()}
+	return []extension.Extension{films.New(), lecteur.New(), tmdb.New()}
 }

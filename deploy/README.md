@@ -27,6 +27,19 @@ C’est déjà fait sur l’instance du jalon 1 : son dossier de données sert t
 
 **À prévoir pour l’installation grand public :** Mosaune devra s’installer depuis CasaOS sans passer par le terminal. La façon de préparer les droits du dossier sans affaiblir le conteneur reste à choisir et à essayer sur CasaOS 0.4.15.
 
+## Version 0.4.0 : TMDB
+
+Remplacer le numéro par `0.4.0` dans les **Paramètres**. Même volume, même vidéo d’essai. Retour arrière possible vers `0.3.1` (TMDB y est alors signalée « absente de cette version », Films reste utilisable).
+
+Il faut une clé TMDB personnelle : sur themoviedb.org, compte → Paramètres → API. Le « jeton d’accès en lecture » ou la « clé API » conviennent. Ne la colle que dans Mosaune, jamais dans une issue ou un message.
+
+1. Sur l’accueil, **Installer** TMDB. La rubrique « TMDB (réglages) » apparaît.
+2. Ouvrir la fiche du film d’essai : une partie « Fiche TMDB » dit qu’aucune clé n’est enregistrée, avec un lien vers les réglages.
+3. Dans les réglages, coller la clé puis **Vérifier et enregistrer**. Attendu : « Clé vérifiée par TMDB et enregistrée », et « Clé enregistrée : oui ». La clé n’est jamais réaffichée.
+4. Renommer le dossier d’essai avec le titre et l’année d’un vrai film (par exemple `Le Fabuleux Destin d'Amélie Poulain (2001)`, avec le fichier renommé pareil), **Réindexer**, ouvrir la fiche : affiche, résumé, réalisation, distribution.
+5. Lancer la lecture, passer en bandeau, revenir sur la fiche : la fiche TMDB se remplit et la vidéo continue.
+6. **Retirer la clé** : les fiches déjà vues restent affichées. Retirer TMDB depuis l’accueil : la fiche redevient locale.
+
 ## Version 0.3.1 : correctifs du lecteur (#7, #8)
 
 Remplacer le numéro par `0.3.1` dans les **Paramètres**. Rien d’autre ne change : même volume, même vidéo d’essai. Retour arrière possible vers `0.3.0`.

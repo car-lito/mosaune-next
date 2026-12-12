@@ -4,7 +4,7 @@ Mosaune est un serveur multimédia personnel pour NAS. On installe les fonctions
 
 Ce dépôt démarre le nouveau noyau. Les jalons ci-dessous décrivent les premières livraisons attendues.
 
-**État : jalons 1 et 2 validés sur le Pi (11 décembre 2026) ; jalon 3 (lecteur vidéo) essayé sur le Pi avec la 0.3.0, en attente de validation ; correctifs en 0.3.1.** Le serveur (`cmd/mosaune`) affiche une page brute avec sa version, l’état de son dossier de données et du dossier médias, et les extensions disponibles. Installer Films installe aussi le lecteur vidéo. Depuis la fiche d’un film, **Lire** ouvre le lecteur Mosaune, qui continue dans un bandeau pendant la navigation. Historique : [CHANGELOG](CHANGELOG.md).
+**État : jalons 1 et 2 validés sur le Pi (11 décembre 2026) ; jalon 3 : lecteur vidéo essayé sur le Pi avec la 0.3.0 (validation en attente), correctifs en 0.3.1, TMDB en 0.4.0 à essayer.** Le serveur (`cmd/mosaune`) affiche une page brute avec sa version, l’état de son dossier de données et du dossier médias, et les extensions disponibles. Installer Films installe aussi le lecteur vidéo. Depuis la fiche d’un film, **Lire** ouvre le lecteur Mosaune, qui continue dans un bandeau pendant la navigation. L’extension TMDB, installée à part avec la clé du propriétaire, complète la fiche. Historique : [CHANGELOG](CHANGELOG.md).
 
 ## Développer
 
@@ -46,7 +46,7 @@ node tests/navigateur/lecteur.mjs http://127.0.0.1:47841 <chemin de Chrome ou Br
 - **Lecteur vidéo** (`extensions/lecteur`), capacité `lecteur-video`, partagé par Films et bientôt Séries.
   - Le navigateur décode ; toutes les commandes visibles sont celles de Mosaune et se règlent par le thème.
   - Choix de la base, formats lus directement ou à convertir, options prévues : [docs/lecteur.md](docs/lecteur.md).
-- **Fournisseurs.** TMDB est une extension indépendante. Une collection locale reste consultable quand il est absent ou désactivé.
+- **Fournisseurs.** TMDB (extensions/tmdb, capacité iche-film) est une extension indépendante. Une collection locale reste consultable quand il est absent, sans clé ou injoignable. Clé, recherche, cache et limites : [docs/tmdb.md](docs/tmdb.md).
 - **Lecture audio.** Musique apportera le lecteur audio, remplaçable lui aussi.
 - **Interface.** Les premiers écrans servent à tester les parcours. La direction visuelle sera définie à partir de maquettes Figma. Les règles de classement et de lecture doivent rester utilisables quand la présentation change.
 
@@ -58,7 +58,7 @@ Les interfaces entre paquets se dessinent à partir de leur premier usage. Une f
 | --- | --- |
 | 1 · Noyau vide et mise à jour | Une installation de test neuve affiche sa version. Après les vérifications GitHub, une deuxième image est publiée sous un nouveau numéro ; l’instance l’adopte quand ce numéro est saisi dans CasaOS. La page affiche la nouvelle version. Un retour à la première image est essayé. |
 | 2 · Films | Depuis l’installation vide, installer Films fait apparaître sa rubrique. Un dossier d’essai monté en lecture seule fournit un film visible. Retirer Films puis redémarrer laisse un noyau utilisable. Le noyau n’a besoin d’aucune règle particulière aux films. |
-| 3 · Première lecture | Ouvrir la fiche du film local et lire un fichier dans un format pris en charge par le navigateur, via le lecteur vidéo séparé et ses commandes Mosaune : pause, position, volume, plein écran, bandeau pendant la navigation. La lecture locale fonctionne sans fournisseur. Avec une clé disponible, activer TMDB enrichira la fiche (étape suivante). |
+| 3 · Première lecture | Ouvrir la fiche du film local et lire un fichier dans un format pris en charge par le navigateur, via le lecteur vidéo séparé et ses commandes Mosaune : pause, position, volume, plein écran, bandeau pendant la navigation. La lecture locale fonctionne sans fournisseur. Avec une clé disponible, installer TMDB enrichit la fiche (0.4.0). |
 
 ## Développement et essai sur NAS
 

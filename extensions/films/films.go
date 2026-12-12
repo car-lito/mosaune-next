@@ -2,7 +2,8 @@
 // the indexing of film files and their detail pages. The kernel knows none
 // of these rules; it only installs, starts and removes this package.
 //
-// The video player and TMDB come in the next milestone, as separate packages.
+// The video player and the online details (TMDB) are separate extensions,
+// found through their capabilities.
 package films
 
 import (
@@ -205,10 +206,16 @@ func (r *running) detail(w http.ResponseWriter, req *http.Request) {
 		Size     string
 		Modified string
 		Player   string // prefix of the video player, "" without one
+		Details  string // prefix of the online details source, "" without one
 		Type     string
 	}{Film: film, Size: formatSize(film.Size), Modified: formatTime(film.Modified), Type: mimeType(film.Path)}
 	if r.env.Services != nil {
-		data.Player, _ = r.env.Services.Provider(extension.VideoPlayer)
+		if p, ok := r.env.Services.Provider(extension.VideoPlayer); ok {
+			data.Player = p
+		}
+		if p, ok := r.env.Services.Provider(extension.FilmDetails); ok {
+			data.Details = p
+		}
 	}
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
 	_ = detailTemplate.Execute(w, data)
@@ -335,6 +342,9 @@ var detailTemplate = template.Must(template.New("detail").Parse(`<!doctype html>
 {{- with .Player}}
 <script type="module" src="{{.}}lecteur.js"></script>
 {{- end}}
+{{- with .Details}}
+<script type="module" src="{{.}}fiche.js"></script>
+{{- end}}
 </head>
 <body>
 <p><a href="../../../">Accueil</a> · <a href="../">Films</a></p>
@@ -350,6 +360,9 @@ var detailTemplate = template.Must(template.New("detail").Parse(`<!doctype html>
 <dt>Taille</dt><dd>{{.Size}}</dd>
 <dt>Modifié le</dt><dd>{{.Modified}}</dd>
 </dl>
+{{- if .Details}}
+<section id="fiche-en-ligne" data-mosaune-fiche-film data-titre="{{.Film.Title}}" data-annee="{{.Film.Year}}" aria-live="polite"></section>
+{{- end}}
 </body>
 </html>
 `))

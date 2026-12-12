@@ -96,6 +96,24 @@ has "$detail" 'data-mosaune-lire data-src="../fichier/' "fiche : bouton Lire"
 [ "$(post /x/films/reindex)" = 303 ] || fail "réindexer"
 has "$(page /x/films/)" "1 film(s)" "film après réindexation"
 
+echo "== TMDB, sans clé"
+# HTTPS needs root certificates, absent from an empty image (FROM scratch).
+cid=$(docker create --platform "$platform" "$image")
+docker cp "$cid:/etc/ssl/certs/ca-certificates.crt" - | tar -xO | grep -q "BEGIN CERTIFICATE" || { docker rm "$cid" >/dev/null; fail "certificats racine absents de l'image"; }
+docker rm "$cid" >/dev/null
+[ "$(post /extensions/tmdb/install)" = 303 ] || fail "installation de TMDB"
+has "$(page /x/tmdb/)" "Clé enregistrée : <strong>non</strong>" "réglages TMDB"
+detail=$(page "/x/films/$fiche")
+has "$detail" '<script type="module" src="/x/tmdb/fiche.js"></script>' "fiche : script TMDB"
+has "$detail" 'data-mosaune-fiche-film data-titre="Film d&#39;essai" data-annee="2026"' "fiche : emplacement TMDB"
+has "$(page "/x/tmdb/films/fiche?titre=Film%20d%27essai&annee=2026")" "Aucune clé TMDB" "fiche TMDB sans clé"
+[ "$(code /x/tmdb/fiche.js)" = 200 ] || fail "script TMDB servi"
+[ "$(post /x/tmdb/cle)" = 400 ] || fail "formulaire de clé vide refusé"
+sudo test ! -e "$data/extensions/tmdb/cle.json" || fail "clé écrite sans saisie"
+[ "$(post /extensions/tmdb/remove)" = 303 ] || fail "retrait de TMDB"
+sudo test ! -e "$data/extensions/tmdb" || fail "données de TMDB restées dans le volume"
+hasnt "$(page "/x/films/$fiche")" "data-mosaune-fiche-film" "fiche locale seule après retrait de TMDB"
+
 echo "== Redémarrer : Films reste installée"
 docker stop -t 20 "$name" >/dev/null
 start
