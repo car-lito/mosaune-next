@@ -99,8 +99,10 @@ has "$(page /x/films/)" "1 film(s)" "film après réindexation"
 echo "== TMDB, sans clé"
 # HTTPS needs root certificates, absent from an empty image (FROM scratch).
 cid=$(docker create --platform "$platform" "$image")
-docker cp "$cid:/etc/ssl/certs/ca-certificates.crt" - | tar -xO | grep -q "BEGIN CERTIFICATE" || { docker rm "$cid" >/dev/null; fail "certificats racine absents de l'image"; }
+# Read whole before searching: grep -q would stop the pipe early (pipefail).
+certs=$(docker cp "$cid:/etc/ssl/certs/ca-certificates.crt" - | tar -xO) || certs=""
 docker rm "$cid" >/dev/null
+[ "$(grep -c "BEGIN CERTIFICATE" <<<"$certs")" -gt 50 ] || fail "certificats racine absents de l'image"
 [ "$(post /extensions/tmdb/install)" = 303 ] || fail "installation de TMDB"
 has "$(page /x/tmdb/)" "Clé enregistrée : <strong>non</strong>" "réglages TMDB"
 detail=$(page "/x/films/$fiche")
