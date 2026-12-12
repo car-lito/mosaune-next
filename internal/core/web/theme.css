@@ -36,6 +36,20 @@
   --lecteur-apercu-largeur: 8rem;
 }
 
+/* Avis d’une demande au résultat incertain (navigation avec le bandeau). */
+.mosaune-avis {
+  margin: var(--mosaune-espace);
+  padding: var(--mosaune-espace);
+  border: 1px solid var(--mosaune-bordure);
+  border-radius: var(--mosaune-rayon);
+  background: var(--mosaune-surface);
+  color: var(--mosaune-texte);
+  font-family: var(--mosaune-police);
+}
+.mosaune-avis p {
+  margin: 0 0 var(--mosaune-espace);
+}
+
 /* La page laisse la place du bandeau et ne défile pas sous le lecteur en grand. */
 html[data-mosaune-lecteur="bandeau"] body {
   padding-bottom: calc(var(--lecteur-bandeau-hauteur) + var(--mosaune-espace));

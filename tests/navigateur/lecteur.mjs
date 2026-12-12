@@ -55,8 +55,12 @@ class Page {
     this.ws = ws;
     this.suivant = 0;
     this.attente = new Map();
+    this.ecouteurs = new Map();
     ws.addEventListener("message", (ev) => {
       const msg = JSON.parse(ev.data);
+      if (msg.method && this.ecouteurs.has(msg.method)) {
+        Promise.resolve(this.ecouteurs.get(msg.method)(msg.params)).catch((e) => console.error(e));
+      }
       if (msg.id && this.attente.has(msg.id)) {
         const { resoudre, rejeter } = this.attente.get(msg.id);
         this.attente.delete(msg.id);
@@ -64,6 +68,10 @@ class Page {
         else resoudre(msg.result);
       }
     });
+  }
+
+  sur(method, fonction) {
+    this.ecouteurs.set(method, fonction);
   }
 
   envoyer(method, params = {}) {
@@ -285,9 +293,84 @@ async function parcours(page) {
   verifier(await page.eval(ordre), "un jeton du thème inverse la disposition");
   await page.eval(`${L}.style.removeProperty("--lecteur-zones-grand")`);
 
+  await formulaireIncertain(page);
+
   // Fermer : la navigation redevient ordinaire.
   await page.cliquer(ombre('[data-commande="fermer"]'));
   await page.jusqua(`!document.querySelector("mosaune-lecteur") && !document.documentElement.dataset.mosauneLecteur`, "fermeture du lecteur");
+}
+
+// Formulaire envoyé pendant que le bandeau est actif, quand la réponse se
+// perd. Chaque envoi du navigateur vers « Réindexer » est arrêté au passage :
+//   perdue   : le test transmet lui-même la demande au serveur, qui la
+//              traite, puis le navigateur reçoit une coupure réseau ;
+//   retenue  : la demande reste en suspens, puis échoue après une autre
+//              navigation ;
+//   normale  : la demande passe.
+async function formulaireIncertain(page) {
+  await page.touche("Escape");
+  await page.jusqua(`${L}.getAttribute("mode") === "bandeau"`, "bandeau pour les formulaires");
+  let mode = "normale";
+  let envois = 0;
+  let traitees = 0;
+  let retenue = null;
+  page.sur("Fetch.requestPaused", async ({ requestId, request }) => {
+    envois++;
+    if (mode === "perdue") {
+      const r = await fetch(request.url, {
+        method: "POST",
+        body: request.postData,
+        redirect: "manual",
+        headers: { Origin: request.headers.Origin || new URL(base).origin, "Content-Type": request.headers["Content-Type"] },
+      });
+      if (r.status === 303) traitees++;
+      await page.envoyer("Fetch.failRequest", { requestId, errorReason: "ConnectionReset" });
+    } else if (mode === "retenue") {
+      retenue = requestId;
+    } else {
+      await page.envoyer("Fetch.continueRequest", { requestId });
+    }
+  });
+  await page.envoyer("Fetch.enable", { patterns: [{ urlPattern: "*/x/films/reindex", requestStage: "Request" }] });
+  const reindexer = `document.querySelector('form[action="reindex"] button')`;
+  const intact = `!${V}.paused && window.__marque === "même document"`;
+
+  // Réponse perdue après traitement : un avis, aucun second envoi.
+  mode = "perdue";
+  await page.cliquer(reindexer);
+  await page.jusqua(`document.querySelector(".mosaune-avis")`, "avis après une réponse perdue");
+  await attendre(800);
+  verifier(envois === 1 && traitees === 1, "la demande a été traitée une seule fois", { envois, traitees });
+  verifier(await page.eval(`location.pathname === "/x/films/" && ${intact}`), "la page et la vidéo restent en place");
+  await page.capture("4-avis");
+  // Vérifier recharge la page sans rien renvoyer.
+  await page.cliquer(`document.querySelector('[data-mosaune-avis="verifier"]')`);
+  await page.jusqua(`!document.querySelector(".mosaune-avis") && document.querySelector("h1")?.textContent === "Films"`, "Vérifier recharge la page");
+  await attendre(500);
+  verifier(envois === 1 && (await page.eval(intact)), "Vérifier ne renvoie rien", envois);
+  // Renvoyer, sur un clic explicite, refait la demande une fois.
+  await page.cliquer(reindexer);
+  await page.jusqua(`document.querySelector(".mosaune-avis")`, "second avis");
+  mode = "normale";
+  await page.cliquer(`document.querySelector('[data-mosaune-avis="renvoyer"]')`);
+  await page.jusqua(`!document.querySelector(".mosaune-avis") && document.querySelector("h1")?.textContent === "Films"`, "Renvoyer refait la demande");
+  await attendre(500);
+  verifier(envois === 3 && traitees === 2, "un seul envoi par clic sur Renvoyer", { envois, traitees });
+  verifier(await page.eval(intact), "la vidéo continue après le renvoi");
+
+  // Échec tardif après une navigation plus récente : rien ne reprend.
+  mode = "retenue";
+  await page.cliquer(reindexer);
+  const fin = Date.now() + 5000;
+  while (!retenue && Date.now() < fin) await attendre(50);
+  verifier(retenue !== null, "demande en suspens");
+  await page.cliquer(`document.querySelector('a[href="../../"]')`);
+  await page.jusqua(`location.pathname === "/" && document.getElementById("version")`, "accueil pendant la demande en suspens");
+  await page.envoyer("Fetch.failRequest", { requestId: retenue, errorReason: "ConnectionReset" });
+  await attendre(800);
+  verifier(envois === 4, "aucun renvoi après l’échec tardif", envois);
+  verifier(await page.eval(`location.pathname === "/" && !document.querySelector(".mosaune-avis") && ${intact}`), "l’accueil reste affiché, sans avis, vidéo en cours");
+  await page.envoyer("Fetch.disable");
 }
 
 const { page, fermer } = await ouvrir();

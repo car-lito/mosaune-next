@@ -43,7 +43,7 @@ document.addEventListener("submit", (ev) => {
   const donnees = new URLSearchParams(new FormData(form, bouton || undefined));
   ev.preventDefault();
   if (methode === "post") {
-    visiter(url, { ajouter: true, methode: "POST", corps: donnees, repli: () => form.submit() });
+    visiter(url, { ajouter: true, methode: "POST", corps: donnees });
   } else {
     url.search = donnees.toString();
     visiter(url, { ajouter: true });
@@ -54,25 +54,35 @@ window.addEventListener("popstate", (ev) => {
   if (ev.state && ev.state.mosaune) visiter(new URL(location.href), { ajouter: false });
 });
 
-async function visiter(url, { ajouter, methode = "GET", corps, repli }) {
+// Une demande d’action (POST) n’est jamais renvoyée sans un clic : si sa
+// réponse se perd, le serveur l’a peut-être déjà traitée.
+async function visiter(url, { ajouter, methode = "GET", corps }) {
   const moi = ++numero;
-  let reponse;
+  const action = methode !== "GET";
+  let reponse, finale, texte;
   try {
     reponse = await fetch(url, { method: methode, body: corps, credentials: "same-origin", headers: { Accept: "text/html" } });
+    if (moi !== numero) return;
+    finale = new URL(reponse.url || url.href);
+    const type = reponse.headers.get("Content-Type") || "";
+    if (!interne(finale) || (!type.startsWith("text/html") && !action)) {
+      location.assign(finale);
+      return;
+    }
+    texte = await reponse.text();
+    if (moi !== numero) return;
+    if (!type.startsWith("text/html")) {
+      // Refus ou erreur en texte brut : le montrer sans rien relancer.
+      avis(`Réponse du serveur (${reponse.status}) : ${texte.trim().slice(0, 300)}`, url, corps);
+      return;
+    }
   } catch {
-    if (repli) repli();
+    // Un clic plus récent a pris la main : cette visite est abandonnée.
+    if (moi !== numero) return;
+    if (action) avis("La réponse n’est pas arrivée : la demande a peut-être été traitée. Vérifiez la page avant de la renvoyer.", url, corps);
     else location.assign(url);
     return;
   }
-  if (moi !== numero) return;
-  const type = reponse.headers.get("Content-Type") || "";
-  const finale = new URL(reponse.url || url.href);
-  if (!type.startsWith("text/html") || !interne(finale)) {
-    location.assign(finale);
-    return;
-  }
-  const texte = await reponse.text();
-  if (moi !== numero) return;
   // L’adresse change avant l’insertion : les adresses relatives de la
   // nouvelle page se résolvent alors par rapport à elle.
   if (ajouter) {
@@ -117,6 +127,37 @@ function remplacer(doc) {
     titre.focus({ preventScroll: true });
   }
   document.dispatchEvent(new CustomEvent("mosaune:page"));
+}
+
+// Avis en haut de la page après une demande d’action au résultat incertain.
+// « Vérifier » recharge la page actuelle ; « Renvoyer » refait la demande,
+// une fois par clic.
+function avis(message, url, corps) {
+  document.querySelector(".mosaune-avis")?.remove();
+  const boite = document.createElement("div");
+  boite.className = "mosaune-avis";
+  boite.setAttribute("role", "alert");
+  const texte = document.createElement("p");
+  texte.textContent = message;
+  const verifier = document.createElement("button");
+  verifier.type = "button";
+  verifier.textContent = "Vérifier la page";
+  verifier.dataset.mosauneAvis = "verifier";
+  verifier.addEventListener("click", () => {
+    boite.remove();
+    visiter(new URL(location.href), { ajouter: false });
+  });
+  const renvoyer = document.createElement("button");
+  renvoyer.type = "button";
+  renvoyer.textContent = "Renvoyer la demande";
+  renvoyer.dataset.mosauneAvis = "renvoyer";
+  renvoyer.addEventListener("click", () => {
+    boite.remove();
+    visiter(url, { ajouter: true, methode: "POST", corps });
+  });
+  boite.append(texte, verifier, " ", renvoyer);
+  document.body.prepend(boite);
+  verifier.focus();
 }
 
 // Un script inséré tel quel ne s’exécute pas : il faut en créer un nouveau.
