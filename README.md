@@ -4,7 +4,7 @@ Mosaune est un serveur multimédia personnel pour NAS. On installe les fonctions
 
 Ce dépôt démarre le nouveau noyau. Les jalons ci-dessous décrivent les premières livraisons attendues.
 
-**État : jalons 1 et 2 validés sur le Pi (11 décembre 2026) ; jalon 3 (lecteur vidéo) prêt pour l’essai sur NAS.** Le serveur (`cmd/mosaune`) affiche une page brute avec sa version, l’état de son dossier de données et du dossier médias, et les extensions disponibles. Installer Films installe aussi le lecteur vidéo. Depuis la fiche d’un film, **Lire** ouvre le lecteur Mosaune, qui continue dans un bandeau pendant la navigation. Historique : [CHANGELOG](CHANGELOG.md).
+**État : jalons 1 et 2 validés sur le Pi (11 décembre 2026) ; jalon 3 (lecteur vidéo) essayé sur le Pi avec la 0.3.0, en attente de validation ; correctifs en 0.3.1.** Le serveur (`cmd/mosaune`) affiche une page brute avec sa version, l’état de son dossier de données et du dossier médias, et les extensions disponibles. Installer Films installe aussi le lecteur vidéo. Depuis la fiche d’un film, **Lire** ouvre le lecteur Mosaune, qui continue dans un bandeau pendant la navigation. Historique : [CHANGELOG](CHANGELOG.md).
 
 ## Développer
 

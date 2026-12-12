@@ -27,6 +27,16 @@ C’est déjà fait sur l’instance du jalon 1 : son dossier de données sert t
 
 **À prévoir pour l’installation grand public :** Mosaune devra s’installer depuis CasaOS sans passer par le terminal. La façon de préparer les droits du dossier sans affaiblir le conteneur reste à choisir et à essayer sur CasaOS 0.4.15.
 
+## Version 0.3.1 : correctifs du lecteur (#7, #8)
+
+Remplacer le numéro par `0.3.1` dans les **Paramètres**. Rien d’autre ne change : même volume, même vidéo d’essai. Retour arrière possible vers `0.3.0`.
+
+Essais utiles, avec une **vidéo d’essai plus longue** (plusieurs minutes, H.264 et AAC, que tu as le droit d’utiliser) :
+
+1. **Lecture longue (#7)** : lire la vidéo au moins 5 minutes d’affilée, avec quelques sauts dans la barre. Elle ne doit ni s’arrêter ni revenir en arrière.
+2. **Pause longue (#7)** : mettre en pause 2 minutes, puis reprendre. La lecture repart au même endroit (un court chargement est normal).
+3. **Formulaire sans réseau (#8, facultatif, sur tablette ou téléphone)** : ouvrir le bandeau (Réduire), aller sur Films, couper le Wi-Fi, cliquer **Réindexer**. Un avis doit dire que la demande a peut-être été traitée, avec « Vérifier la page » et « Renvoyer la demande ». Rien ne doit partir tout seul. Rétablir le Wi-Fi, cliquer **Vérifier la page** : la liste revient et la vidéo continue.
+
 ## Jalon 3 : lecteur vidéo
 
 ### Préparer la vidéo d’essai
