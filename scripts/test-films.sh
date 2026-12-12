@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Milestone 2 path on a real image, as on the NAS:
+# Milestone 2 path on a real image, as in production:
 #   empty kernel → install Films (the video player comes with it) → its
 #   section and a film from a read-only test folder, served by ranges →
 #   restart (still installed) → remove Films (the player leaves with it) →

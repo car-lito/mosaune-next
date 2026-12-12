@@ -58,7 +58,7 @@ Ce choix tient les critères de #6 :
 
 - **Licence** : le code est celui du projet, sans licence tierce à suivre.
 - **Correctifs de sécurité** : il n’y a pas de dépendance à surveiller. Le décodage reste celui du navigateur, mis à jour avec lui.
-- **Poids** : le paquet est léger, ce qui compte sur le Pi.
+- **Poids** : le paquet est léger, ce qui compte sur un petit serveur ARM.
 - **Contrôle de l’interface** : toutes les commandes visibles sont celles de Mosaune.
 
 Pour les qualités multiples et les pistes audio, le moteur prévu est **hls.js** :
@@ -73,7 +73,7 @@ Il ne sera ajouté qu’avec un serveur qui produit réellement plusieurs flux. 
 
 « Direct » signifie que le navigateur lit le fichier tel quel, sans travail du serveur. C’est le cas du premier parcours (MP4 H.264/AAC).
 
-| Élément | Lecture directe (navigateurs Chromium : Chrome, Brave, Chromium du Pi) | Sinon |
+| Élément | Lecture directe (navigateurs Chromium : Chrome, Brave, Chromium de Raspberry Pi OS) | Sinon |
 |---|---|---|
 | Conteneur MP4, M4V, WebM | oui | — |
 | Conteneur MOV | souvent, si les codecs sont pris en charge | remuxage |
@@ -82,7 +82,7 @@ Il ne sera ajouté qu’avec un serveur qui produit réellement plusieurs flux. 
 | Vidéo H.264 8 bits | oui | — |
 | Vidéo VP8, VP9 | oui | — |
 | Vidéo AV1 | oui, en logiciel | peut être trop lourd pour un Pi (à mesurer) |
-| Vidéo HEVC (H.265) | seulement avec un décodeur matériel exposé au navigateur ; à mesurer sur le Pi | **transcodage** |
+| Vidéo HEVC (H.265) | seulement avec un décodeur matériel exposé au navigateur ; à mesurer sur Raspberry Pi | **transcodage** |
 | Vidéo H.264 10 bits, MPEG-2, MPEG-4 partie 2 (DivX, Xvid), VC-1 | non | **transcodage** (lourd) |
 | Audio AAC, MP3, Opus, Vorbis, FLAC | oui | — |
 | Audio AC-3, E-AC-3, DTS, TrueHD | non dans Chrome et Brave | **conversion audio seule**, modérée |
@@ -101,7 +101,7 @@ Chaque option ne s’affiche que si elle a un effet réel sur le média et l’a
 
 - **Image dans l’image** : l’API Document Picture-in-Picture (navigateurs Chromium de bureau) place nos propres commandes dans la fenêtre flottante. L’image dans l’image classique imposerait celles du navigateur. Bouton affiché seulement si l’API existe.
 - **Pistes audio** : en lecture directe, Chrome et Brave n’exposent pas le choix de piste (`audioTracks` reste expérimental). Le choix passera par le serveur : remuxage en HLS avec une variante audio par piste, lue par hls.js. Bouton affiché s’il y a au moins deux pistes réellement sélectionnables.
-- **Qualités** : seulement si le serveur produit plusieurs qualités (transcodage), donc pas sans mesure sur le Pi. Bouton affiché si au moins deux qualités existent.
+- **Qualités** : seulement si le serveur produit plusieurs qualités (transcodage), donc pas sans mesure sur Raspberry Pi. Bouton affiché si au moins deux qualités existent.
 - **Chapitres** : lus dans les métadonnées MP4 ou MKV par le serveur, servis en piste WebVTT de chapitres. Repères sur la barre et menu dès qu’un fichier en contient.
 - **Autres codecs** : les traitements du tableau ci-dessus, du moins coûteux au plus coûteux.
 

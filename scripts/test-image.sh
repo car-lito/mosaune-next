@@ -7,7 +7,7 @@
 # Example, update then rollback:
 #   scripts/test-image.sh linux/arm64 old:0.1.0=0.1.0 new:0.1.1=0.1.1 old:0.1.0=0.1.0
 #
-# The container runs as on the NAS: read-only root, no capability, own port,
+# The container runs as in production: read-only root, no capability, own port,
 # own volume, no media. The page is checked by the release tool (cmd/release,
 # path in $RELEASE, default build/release): version, creation version (the
 # first image of the list) and previous start, each from its own marker (#2).

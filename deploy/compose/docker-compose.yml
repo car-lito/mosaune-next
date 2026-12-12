@@ -1,0 +1,39 @@
+# Mosaune — instance d'essai avec Docker Compose.
+# Port propre (47841), volume de données propre, un dossier médias d'essai
+# monté en lecture seule. Mise à jour ou retour arrière : changer le numéro
+# après "mosaune-next:", puis relancer (docker compose up -d).
+# Guide : https://github.com/car-lito/mosaune-next/blob/main/deploy/README.md
+#
+# Dossiers de l'hôte, réglables par variables d'environnement :
+#   MOSAUNE_DATA   données de l'instance (propriétaire 65532, voir le guide)
+#   MOSAUNE_MEDIA  dossier médias d'essai, lu seulement
+name: mosaune-next
+services:
+  mosaune-next:
+    image: ghcr.io/car-lito/mosaune-next:0.6.0
+    container_name: mosaune-next
+    user: "65532:65532"
+    environment:
+      TZ: ${TZ:-UTC}
+    ports:
+      - target: 47841
+        published: "47841"
+        protocol: tcp
+    volumes:
+      - type: bind
+        source: ${MOSAUNE_DATA:-./mosaune/data}
+        target: /data
+        bind:
+          create_host_path: true
+      - type: bind
+        source: ${MOSAUNE_MEDIA:-./mosaune/media}
+        target: /media
+        read_only: true
+        bind:
+          create_host_path: true
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    pids_limit: 64
+    stop_grace_period: 20s
+    restart: unless-stopped

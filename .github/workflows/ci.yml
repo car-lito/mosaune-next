@@ -3,8 +3,8 @@ name: Vérifier et publier Mosaune
 # Every push and pull request: tests, then the amd64 and arm64 images are
 # built and started. A version tag (v0.1.0) also publishes the image
 # ghcr.io/car-lito/mosaune-next:0.1.0, only after all these checks. A
-# published number is never replaced. Nothing here deploys to a NAS: the NAS
-# changes version when its owner changes the tag in CasaOS.
+# published number is never replaced. Nothing here deploys anywhere: a server
+# changes version when its operator changes the image tag.
 
 on:
   push:

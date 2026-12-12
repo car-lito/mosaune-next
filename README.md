@@ -4,7 +4,7 @@ Mosaune est un serveur multimédia personnel pour NAS. On installe les fonctions
 
 Ce dépôt démarre le nouveau noyau. Les jalons ci-dessous décrivent les premières livraisons attendues.
 
-**État : jalons 1 et 2 validés sur le Pi (11 décembre 2026) ; jalon 3 : lecteur vidéo essayé sur le Pi avec la 0.3.0 (validation en attente), correctifs en 0.3.1, TMDB en 0.4.0 à essayer ; interface et thèmes d’essai en 0.5.0.** Le serveur (`cmd/mosaune`) affiche une page brute avec sa version, l’état de son dossier de données et du dossier médias, et les extensions disponibles. Installer Films installe aussi le lecteur vidéo. Depuis la fiche d’un film, **Lire** ouvre le lecteur Mosaune, qui continue dans un bandeau pendant la navigation. L’extension TMDB, installée à part avec la clé du propriétaire, complète la fiche. Historique : [CHANGELOG](CHANGELOG.md).
+**État : jalons 1 et 2 validés sur un serveur ARM64 de test ; jalon 3 : lecteur vidéo essayé avec la 0.3.0 (validation en attente), correctifs en 0.3.1, TMDB en 0.4.0 à essayer ; interface et thèmes d’essai en 0.5.0, fiche film refaite en 0.6.0.** Le serveur (`cmd/mosaune`) affiche une page brute avec sa version, l’état de son dossier de données et du dossier médias, et les extensions disponibles. Installer Films installe aussi le lecteur vidéo. Depuis la fiche d’un film, **Lire** ouvre le lecteur Mosaune, qui continue dans un bandeau pendant la navigation. L’extension TMDB, installée à part avec une clé personnelle, complète la fiche. Historique : [CHANGELOG](CHANGELOG.md).
 
 ## Développer
 
@@ -17,7 +17,7 @@ go run ./cmd/mosaune -media <dossier-d-essai>   # http://127.0.0.1:47841/, donn�
 
 Une construction locale affiche la version `dev`. Seule la CI donne un numéro, à partir de l’étiquette Git `vX.Y.Z`. La CI lance trois scripts :
 
-- `scripts/test-image.sh` démarre les images comme sur le NAS : racine en lecture seule, aucun privilège, volume propre ;
+- `scripts/test-image.sh` démarre les images comme en production : racine en lecture seule, aucun privilège, volume propre ;
 - `scripts/test-films.sh` y joue le parcours Films avec un dossier d’essai synthétique monté en lecture seule ;
 - `scripts/test-lecteur.sh` lit une vidéo synthétique dans un vrai navigateur sans fenêtre (`tests/navigateur/lecteur.mjs`, Node 22 ou plus, sans dépendance).
 
@@ -56,14 +56,14 @@ Les interfaces entre paquets se dessinent à partir de leur premier usage. Une f
 
 | Jalon | Preuve attendue |
 | --- | --- |
-| 1 · Noyau vide et mise à jour | Une installation de test neuve affiche sa version. Après les vérifications GitHub, une deuxième image est publiée sous un nouveau numéro ; l’instance l’adopte quand ce numéro est saisi dans CasaOS. La page affiche la nouvelle version. Un retour à la première image est essayé. |
+| 1 · Noyau vide et mise à jour | Une installation de test neuve affiche sa version. Après les vérifications GitHub, une deuxième image est publiée sous un nouveau numéro ; l’instance l’adopte quand ce numéro est saisi dans la configuration du conteneur. La page affiche la nouvelle version. Un retour à la première image est essayé. |
 | 2 · Films | Depuis l’installation vide, installer Films fait apparaître sa rubrique. Un dossier d’essai monté en lecture seule fournit un film visible. Retirer Films puis redémarrer laisse un noyau utilisable. Le noyau n’a besoin d’aucune règle particulière aux films. |
 | 3 · Première lecture | Ouvrir la fiche du film local et lire un fichier dans un format pris en charge par le navigateur, via le lecteur vidéo séparé et ses commandes Mosaune : pause, position, volume, plein écran, bandeau pendant la navigation. La lecture locale fonctionne sans fournisseur. Avec une clé disponible, installer TMDB enrichit la fiche (0.4.0). |
 
-## Développement et essai sur NAS
+## Développement et instance d’essai
 
-Le développement se fait sur PC et la vérification automatisée sur GitHub. La CI construit l’image Linux ARM64 (et amd64) et la publie après réussite des contrôles. Chaque version porte un numéro fixe, jamais remplacé : `ghcr.io/car-lito/mosaune-next:X.Y.Z`. Le NAS se met à jour à la demande : on change ce numéro dans les paramètres de l’application CasaOS. Le retour arrière se fait de la même façon. Aucun service de mise à jour n’est intégré à Mosaune. Voir le [guide de l’instance d’essai](deploy/README.md).
+Le développement se fait sur PC et la vérification automatisée sur GitHub. La CI construit l’image Linux ARM64 (et amd64) et la publie après réussite des contrôles. Chaque version porte un numéro fixe, jamais remplacé : `ghcr.io/car-lito/mosaune-next:X.Y.Z`. Un serveur se met à jour à la demande : on change ce numéro dans la configuration du conteneur (fichier Docker Compose ou interface du NAS). Le retour arrière se fait de la même façon. Aucun service de mise à jour n’est intégré à Mosaune. Voir le [guide de l’instance d’essai](deploy/README.md).
 
-L’instance d’essai sur NAS dispose de son propre port et de son propre volume de données. Le premier jalon se teste sans média. Les suivants utilisent un petit dossier d’essai monté en lecture seule. La compilation et les suites de tests tournent hors du NAS. Il n’y a pas encore de comptes : sur l’instance d’essai, toute personne qui atteint le port peut installer ou retirer une extension.
+L’instance d’essai dispose de son propre port et de son propre volume de données. Le premier jalon se teste sans média. Les suivants utilisent un petit dossier d’essai monté en lecture seule. La compilation et les suites de tests tournent hors du serveur. Il n’y a pas encore de comptes : sur l’instance d’essai, toute personne qui atteint le port peut installer ou retirer une extension.
 
 La première décision d’architecture s’est prise sur le jalon Films : une extension approuvée, compilée dans l’image et activée depuis la page. Installer ou retirer Films n’a demandé aucune règle de cinéma dans le noyau. Un format de paquet chargé à part (téléversé, isolé) reste possible plus tard, quand un besoin concret le justifiera.
