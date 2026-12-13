@@ -62,8 +62,25 @@ function adresse(form) {
   return url;
 }
 
+// Une nouvelle saisie rend aussitôt la recherche précédente caduque, avant
+// même le départ de la suivante : sa réponse, réussie ou non, est ignorée,
+// et ses résultats encore affichés ne peuvent plus être choisis au clavier
+// (data-perimee) jusqu'à l'arrivée des nouveaux.
+function invalider(p) {
+  numero++;
+  enCours?.abort();
+  enCours = null;
+  const liste = p.querySelector(".mosaune-recherche-resultats");
+  if (liste.childElementCount) {
+    liste.dataset.perimee = "";
+    liste.setAttribute("aria-busy", "true");
+  }
+  activer(p, null);
+}
+
 function planifier(p, tout_de_suite) {
   clearTimeout(minuterie);
+  invalider(p);
   minuterie = setTimeout(() => chercher(p), tout_de_suite ? 0 : ATTENTE);
 }
 
@@ -71,33 +88,40 @@ async function chercher(p) {
   const form = p.querySelector("form");
   const liste = p.querySelector(".mosaune-recherche-resultats");
   const c = champ(p);
-  const moi = ++numero;
-  enCours?.abort();
+  clearTimeout(minuterie);
+  invalider(p);
+  const moi = numero;
   if (!c.value.trim()) {
     vider(p, liste);
     return;
   }
-  enCours = new AbortController();
+  const controle = new AbortController();
+  enCours = controle;
   liste.setAttribute("aria-busy", "true");
   let donnees;
   try {
-    const r = await fetch(adresse(form), { signal: enCours.signal, credentials: "same-origin", headers: { Accept: "application/json" } });
+    const r = await fetch(adresse(form), { signal: controle.signal, credentials: "same-origin", headers: { Accept: "application/json" } });
     if (!r.ok) throw new Error(String(r.status));
     donnees = await r.json();
   } catch (e) {
-    if (moi !== numero || e.name === "AbortError") return;
+    if (moi !== numero || controle.signal.aborted || !p.isConnected) return;
+    enCours = null;
     liste.removeAttribute("aria-busy");
+    delete liste.dataset.perimee;
     liste.replaceChildren(ligne("mosaune-recherche-vide", "La recherche n’a pas abouti."));
     return;
   }
   if (moi !== numero || !p.isConnected) return;
+  enCours = null;
   liste.removeAttribute("aria-busy");
+  delete liste.dataset.perimee;
   afficher(p, liste, donnees);
 }
 
 function vider(p, liste) {
   liste.replaceChildren();
   liste.removeAttribute("aria-busy");
+  delete liste.dataset.perimee;
   champ(p).setAttribute("aria-expanded", "false");
   champ(p).removeAttribute("aria-activedescendant");
 }
@@ -200,13 +224,15 @@ function afficher(p, liste, d) {
   c.removeAttribute("aria-activedescendant");
 }
 
+// Les choix du clavier : aucun tant que les résultats affichés sont périmés.
 function options(p) {
+  if (p.querySelector(".mosaune-recherche-resultats[data-perimee]")) return [];
   return [...p.querySelectorAll(".mosaune-resultat")];
 }
 
 function activer(p, el) {
   const c = champ(p);
-  for (const o of options(p)) o.removeAttribute("aria-selected");
+  for (const o of p.querySelectorAll(".mosaune-resultat")) o.removeAttribute("aria-selected");
   if (el) {
     el.setAttribute("aria-selected", "true");
     c.setAttribute("aria-activedescendant", el.id);
@@ -225,7 +251,7 @@ document.addEventListener("keydown", (ev) => {
   const p = ev.target instanceof Element ? ev.target.closest("#mosaune-recherche") : null;
   if (!p || ev.target !== champ(p)) return;
   const liste = options(p);
-  const actif = p.querySelector('.mosaune-resultat[aria-selected="true"]');
+  const actif = liste.find((o) => o.getAttribute("aria-selected") === "true") || null;
   const i = liste.indexOf(actif);
   if (ev.key === "ArrowDown" || ev.key === "ArrowUp") {
     if (liste.length === 0) return;

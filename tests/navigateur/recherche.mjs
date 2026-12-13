@@ -1,0 +1,149 @@
+// Recherches successives dans un vrai navigateur, face à un faux service
+// dont les réponses arrivent dans le désordre (#15) : le panneau de
+// recherche du noyau (/noyau/recherche.js) et l’onglet Correspondance de
+// TMDB (fiche.js). Seule la dernière demande s’affiche ; une réponse tardive,
+// réussie ou en erreur, est ignorée ; Entrée n’ouvre jamais un ancien choix.
+//
+//   node tests/navigateur/recherche.mjs [navigateur]
+//
+// Aucun serveur Mosaune n’est nécessaire : ce script sert lui-même les deux
+// scripts du dépôt, des pages minimales qui reprennent leur balisage, et les
+// réponses du faux service.
+
+import { createServer } from "node:http";
+import { readFile } from "node:fs/promises";
+import { fileURLToPath } from "node:url";
+import { ouvrir, attendre } from "./cdp.mjs";
+
+const racine = fileURLToPath(new URL("../../", import.meta.url));
+const LENT = 900; // ms
+
+// Les mots « lent… » répondent après LENT ; « erreur… » répondent 500.
+function delai(mot) {
+  return mot.startsWith("lent") || mot.startsWith("erreur-lente") ? LENT : 0;
+}
+
+const pageRecherche = `<!doctype html><html lang="fr"><meta charset="utf-8"><title>Essai</title>
+<div id="mosaune-recherche" class="mosaune-recherche" popover aria-label="Recherche">
+<form class="mosaune-recherche-forme" role="search" method="get" action="/recherche">
+<input type="hidden" name="filtres" value="1">
+<input type="search" name="q" autocomplete="off" role="combobox" aria-expanded="false" aria-controls="mosaune-recherche-resultats">
+</form>
+<div id="mosaune-recherche-resultats" class="mosaune-recherche-resultats" role="listbox"></div>
+</div>
+<script type="module" src="/noyau/recherche.js"></script>`;
+
+const pageFiche = `<!doctype html><html lang="fr"><meta charset="utf-8"><title>Correspondance</title>
+<section>
+<form method="get" action="/x/tmdb/films/correspondances" data-tmdb-recherche>
+<input type="hidden" name="element" value="films/a">
+<input name="titre" id="titre"><button type="submit">Chercher</button>
+</form>
+<div data-tmdb-resultats aria-live="polite"></div>
+</section>
+<script type="module" src="/x/tmdb/fiche.js"></script>`;
+
+const fichiers = {
+  "/noyau/recherche.js": "internal/core/web/recherche.js",
+  "/x/tmdb/fiche.js": "extensions/tmdb/web/fiche.js",
+};
+
+const serveur = createServer(async (req, res) => {
+  const url = new URL(req.url, "http://essai");
+  const envoyer = (code, type, corps) => {
+    res.writeHead(code, { "Content-Type": type, "Cache-Control": "no-store" });
+    res.end(corps);
+  };
+  if (fichiers[url.pathname]) return envoyer(200, "text/javascript; charset=utf-8", await readFile(racine + fichiers[url.pathname]));
+  if (url.pathname === "/page-recherche") return envoyer(200, "text/html; charset=utf-8", pageRecherche);
+  if (url.pathname === "/page-fiche") return envoyer(200, "text/html; charset=utf-8", pageFiche);
+  if (url.pathname === "/recherche" || url.pathname.startsWith("/resultat/")) return envoyer(200, "text/html; charset=utf-8", "<!doctype html><title>arrivée</title><p>arrivée</p>");
+  if (url.pathname === "/api/recherche") {
+    const q = url.searchParams.get("q") || "";
+    await attendre(delai(q));
+    if (q.startsWith("erreur")) return envoyer(500, "application/json", "{}");
+    return envoyer(200, "application/json", JSON.stringify({ library: { total: 1, items: [{ title: `Résultat ${q}`, href: `/resultat/${encodeURIComponent(q)}` }] }, sources: [], all: `/recherche?q=${encodeURIComponent(q)}` }));
+  }
+  if (url.pathname === "/x/tmdb/films/correspondances") {
+    const t = url.searchParams.get("titre") || "";
+    await attendre(delai(t));
+    if (t.startsWith("erreur")) return envoyer(500, "text/plain", "erreur");
+    return envoyer(200, "text/html; charset=utf-8", `<p data-resultat="${t.replace(/[^a-z-]/g, "")}">Résultat ${t.replace(/[^a-z-]/g, "")}</p><form method="post" action="/x/tmdb/films/correspondance"><button name="id" value="1">Choisir</button></form>`);
+  }
+  envoyer(404, "text/plain", "absent");
+});
+await new Promise((r) => serveur.listen(0, "127.0.0.1", r));
+const base = `http://127.0.0.1:${serveur.address().port}`;
+
+const { page, fermer } = await ouvrir("Recherches successives", process.argv[2]);
+try {
+  const RES = `document.querySelector(".mosaune-recherche-resultats")`;
+  const titres = `[...${RES}.querySelectorAll(".mosaune-resultat-titre")].map((e) => e.textContent).join("|")`;
+
+  async function panneau() {
+    await page.aller(`${base}/page-recherche`);
+    await page.touche("/");
+    await page.jusqua(`document.activeElement?.name === "q"`, "le panneau s’ouvre au clavier");
+  }
+  async function remplacer(texte) {
+    await page.eval(`document.querySelector('input[name="q"]').select(), true`);
+    await page.saisir(texte);
+  }
+
+  // 1. Une recherche lente, puis une rapide : la lente n’écrase jamais.
+  await panneau();
+  await page.saisir("lent");
+  await attendre(350); // la demande lente est partie
+  await remplacer("vite");
+  await page.jusqua(`${titres} === "Résultat vite"`, "panneau : la dernière saisie s’affiche");
+  await attendre(LENT + 300);
+  page.verifier((await page.eval(titres)) === "Résultat vite", "panneau : la réponse lente arrivée après est ignorée", await page.eval(titres));
+
+  // 2. Une erreur tardive n’efface pas les résultats de la dernière saisie.
+  await remplacer("erreur-lente");
+  await attendre(350);
+  await remplacer("vite");
+  await page.jusqua(`${titres} === "Résultat vite" && !${RES}.hasAttribute("aria-busy")`, "panneau : la dernière saisie s’affiche après une erreur en cours");
+  await attendre(LENT + 300);
+  page.verifier((await page.eval(`${titres} === "Résultat vite" && !${RES}.textContent.includes("n’a pas abouti")`)), "panneau : l’erreur arrivée après est ignorée", await page.eval(`${RES}.textContent`));
+
+  // 3. Un choix fait au clavier n’est plus ouvert par Entrée dès que la
+  // saisie change : Entrée mène à la recherche complète du nouveau texte.
+  await remplacer("ancien");
+  await page.jusqua(`${titres} === "Résultat ancien"`, "panneau : résultats de « ancien »");
+  await page.touche("ArrowDown");
+  page.verifier(await page.eval(`${RES}.querySelector('[aria-selected="true"]')?.textContent.includes("ancien")`), "panneau : choix au clavier");
+  await page.saisir("x");
+  await page.touche("Enter");
+  await page.jusqua(`document.readyState === "complete" && location.pathname !== "/page-recherche"`, "Entrée quitte le panneau");
+  page.verifier((await page.eval(`location.pathname + location.search`)) === "/recherche?filtres=1&q=ancienx", "panneau : Entrée ouvre la recherche du texte actuel, pas l’ancien choix", await page.eval(`location.href`));
+
+  // 4. Onglet Correspondance : une recherche lente puis une rapide.
+  await page.aller(`${base}/page-fiche`);
+  const ZONE = `document.querySelector("[data-tmdb-resultats]")`;
+  async function chercherTitre(t) {
+    await page.eval(`(() => { const c = document.getElementById("titre"); c.focus(); c.select(); return true; })()`);
+    await page.saisir(t);
+    await page.touche("Enter");
+  }
+  await chercherTitre("lent");
+  await attendre(150);
+  page.verifier(await page.eval(`${ZONE}.textContent.includes("Recherche sur TMDB")`), "Correspondance : recherche en cours");
+  await chercherTitre("vite");
+  await page.jusqua(`${ZONE}.querySelector("[data-resultat]")?.dataset.resultat === "vite"`, "Correspondance : la dernière recherche s’affiche");
+  await attendre(LENT + 300);
+  page.verifier((await page.eval(`[...${ZONE}.querySelectorAll("[data-resultat]")].map((e) => e.dataset.resultat).join("|")`)) === "vite", "Correspondance : la réponse lente arrivée après est ignorée");
+
+  // 5. Une erreur tardive n’efface pas la dernière recherche.
+  await chercherTitre("erreur-lente");
+  await attendre(150);
+  page.verifier(await page.eval(`!${ZONE}.querySelector("[data-resultat]")`), "Correspondance : les anciens choix disparaissent dès la nouvelle recherche");
+  await chercherTitre("vite");
+  await page.jusqua(`${ZONE}.querySelector("[data-resultat]")?.dataset.resultat === "vite"`, "Correspondance : la dernière recherche s’affiche après une erreur en cours");
+  await attendre(LENT + 300);
+  page.verifier((await page.eval(`${ZONE}.querySelector("[data-resultat]")?.dataset.resultat === "vite" && !${ZONE}.textContent.includes("n’a pas abouti")`)), "Correspondance : l’erreur arrivée après est ignorée");
+  console.log("Recherches successives : réussi.");
+} finally {
+  await fermer();
+  serveur.close();
+}

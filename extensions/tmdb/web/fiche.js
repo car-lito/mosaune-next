@@ -9,8 +9,8 @@
 
 const base = new URL(".", import.meta.url);
 
-async function texteHTML(adresse) {
-  const reponse = await fetch(adresse, { credentials: "same-origin", headers: { Accept: "text/html" } });
+async function texteHTML(adresse, signal) {
+  const reponse = await fetch(adresse, { signal, credentials: "same-origin", headers: { Accept: "text/html" } });
   if (!(reponse.headers.get("Content-Type") || "").startsWith("text/html")) throw new Error("type");
   return reponse.text();
 }
@@ -63,7 +63,12 @@ async function remplir(el) {
 }
 
 // Onglet Correspondance : la recherche affiche ses résultats sur place,
-// chacun avec son formulaire de choix.
+// chacun avec son formulaire de choix. Seule la dernière recherche lancée
+// dans une zone l’affiche : une nouvelle recherche retire aussitôt les
+// choix précédents et annule la précédente, dont la réponse, réussie ou
+// non, est ignorée même si elle arrive après.
+const recherches = new WeakMap(); // zone de résultats → sa dernière demande
+
 document.addEventListener("submit", async (ev) => {
   const form = ev.target;
   if (!(form instanceof HTMLFormElement) || !form.hasAttribute("data-tmdb-recherche")) return;
@@ -73,15 +78,19 @@ document.addEventListener("submit", async (ev) => {
   const adresse = new URL(form.action, location.href);
   if (adresse.origin !== location.origin) return;
   adresse.search = new URLSearchParams(new FormData(form)).toString();
+  recherches.get(cible)?.abort();
+  const demande = new AbortController();
+  recherches.set(cible, demande);
   cible.setAttribute("aria-busy", "true");
   cible.textContent = "Recherche sur TMDB…";
   let texte;
   try {
-    texte = await texteHTML(adresse);
+    texte = await texteHTML(adresse, demande.signal);
   } catch {
     texte = null;
   }
-  if (!cible.isConnected) return;
+  if (recherches.get(cible) !== demande || demande.signal.aborted || !cible.isConnected) return;
+  recherches.delete(cible);
   cible.removeAttribute("aria-busy");
   if (texte === null) cible.textContent = "La recherche n’a pas abouti.";
   else cible.replaceChildren(...noeuds(texte));

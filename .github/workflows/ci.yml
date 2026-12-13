@@ -55,6 +55,17 @@ jobs:
         env:
           CGO_ENABLED: '1'
         run: go test -race -count=1 ./...
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        if: runner.os == 'Linux'
+        with:
+          node-version: '24'
+      # The page scripts against a fake service, in a real browser.
+      - name: Scripts des pages dans un vrai navigateur
+        if: runner.os == 'Linux'
+        run: |
+          for essai in tests/navigateur/recherche.mjs; do
+            node "$essai" "$(command -v google-chrome)"
+          done
 
   image:
     name: Images amd64 et arm64
