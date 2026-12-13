@@ -100,6 +100,15 @@ const VideoPlayer = "lecteur-video"
 //	data-mosaune-fiche-suite       empty block under the page, full width:
 //	                               rows of cast and suggested films
 //
+// What the user chose in the page goes before the details: a slot carrying
+// data-mosaune-personnalise keeps its content (the title chosen; a logo
+// chosen in the source is still shown, with the title chosen as its text,
+// and the source's title, when different, is recalled under it as coming
+// from the source). In data-mosaune-fiche-meta, each fact is named by
+// data-mosaune-fait ("annee"); a fact of the page carrying
+// data-mosaune-personnalise replaces the source's fact of the same name
+// (hidden: the user chose to leave it unknown).
+//
 // The forms of those tabs send the browser back to the film's page with
 // ?etat=enregistre, or ?probleme=conflit (shown before another change) or
 // ?probleme=echec; the page shows a fixed message for each.

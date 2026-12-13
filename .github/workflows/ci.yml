@@ -59,11 +59,14 @@ jobs:
         if: runner.os == 'Linux'
         with:
           node-version: '24'
-      # The page scripts against a fake service, in a real browser.
+      # The page scripts against a fake service, in a real browser; the film
+      # page on the real kernel with a fake details source.
       - name: Scripts des pages dans un vrai navigateur
         if: runner.os == 'Linux'
+        env:
+          CGO_ENABLED: '0'
         run: |
-          for essai in tests/navigateur/recherche.mjs; do
+          for essai in tests/navigateur/recherche.mjs tests/navigateur/fiche.mjs; do
             node "$essai" "$(command -v google-chrome)"
           done
 

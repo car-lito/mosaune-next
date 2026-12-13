@@ -51,14 +51,47 @@ async function remplir(el) {
   el.replaceChildren(...noeuds(texte));
   // Les éléments data-mosaune-place donnent leur contenu aux emplacements de
   // la page (affiche, titre, onglets…). Sans emplacement, ils sont retirés.
+  // Ce que l’utilisateur a choisi dans la page (data-mosaune-personnalise)
+  // passe avant TMDB : le titre, et chaque fait (data-mosaune-fait) choisi.
+  // Un logo choisi dans TMDB reste montré à la place du titre, avec le
+  // titre choisi pour texte. Le titre de TMDB, s’il diffère, est rappelé
+  // sous le titre comme venant de TMDB.
+  let titreTMDB = "";
   for (const morceau of el.querySelectorAll("[data-mosaune-place]")) {
     const nom = morceau.dataset.mosaunePlace;
     const place = PLACES.has(nom) ? document.querySelector(`[data-mosaune-fiche-${nom}]`) : null;
-    if (place) place.replaceChildren(...morceau.childNodes);
+    if (place && nom === "titre" && place.hasAttribute("data-mosaune-personnalise")) {
+      const logo = morceau.querySelector("img");
+      if (logo) {
+        logo.alt = place.textContent.trim();
+        titreTMDB = "";
+        place.replaceChildren(logo);
+      } else {
+        titreTMDB = morceau.textContent.trim();
+      }
+    } else if (place && nom === "meta") {
+      for (const choisi of place.querySelectorAll("[data-mosaune-fait][data-mosaune-personnalise]")) {
+        const fait = choisi.dataset.mosauneFait;
+        const venu = [...morceau.children].find((li) => li.dataset.mosauneFait === fait);
+        if (venu) venu.replaceWith(choisi);
+        else morceau.prepend(choisi);
+      }
+      place.replaceChildren(...morceau.childNodes);
+    } else if (place) {
+      place.replaceChildren(...morceau.childNodes);
+    }
     morceau.remove();
   }
-  // Page d’un film hors bibliothèque : son titre vient de la fiche.
   const titre = document.querySelector("[data-mosaune-fiche-titre]");
+  const sousTitre = document.querySelector("[data-mosaune-fiche-sous-titre]");
+  if (titreTMDB && titre && sousTitre && titreTMDB !== titre.textContent.trim()) {
+    const rappel = document.createElement("span");
+    rappel.className = "mosaune-fiche-provenance";
+    rappel.textContent = `Sur TMDB : ${titreTMDB}`;
+    if (sousTitre.textContent.trim()) sousTitre.append(" · ");
+    sousTitre.append(rappel);
+  }
+  // Page d’un film hors bibliothèque : son titre vient de la fiche.
   if (el.dataset.reference && titre && titre.textContent.trim()) document.title = titre.textContent.trim();
 }
 

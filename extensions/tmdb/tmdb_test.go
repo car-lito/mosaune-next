@@ -454,7 +454,7 @@ func TestFilmDetails(t *testing.T) {
 	has(t, body,
 		`<div data-mosaune-place="titre">Film d&#39;essai</div>`,
 		`<div data-mosaune-place="sous-titre">Réalisé par Réalisatrice · <span lang="">Test Film</span></div>`,
-		`<ul data-mosaune-place="meta"><li>2026</li><li>1 h 52</li><li>Drame, Comédie, Policier</li><li><span class="mosaune-note" data-icone="note" title="Note des membres de TMDB : 7,4 sur 10 (120 votes)">7,4<span class="mosaune-note-source"><span class="mosaune-invisible">sur 10, note </span>TMDB</span></span></li>`,
+		`<ul data-mosaune-place="meta"><li data-mosaune-fait="annee">2026</li><li>1 h 52</li><li>Drame, Comédie, Policier</li><li><span class="mosaune-note" data-icone="note" title="Note des membres de TMDB : 7,4 sur 10 (120 votes)">7,4<span class="mosaune-note-source"><span class="mosaune-invisible">sur 10, note </span>TMDB</span></span></li>`,
 		// In the library by its TMDB identifier, whatever its title: first,
 		// with its page.
 		`<li class="mosaune-suggestion" data-present><a class="mosaune-carte" href="/x/films/fiche/b"><span class="mosaune-jaquette" data-teinte="1"><img src="/x/tmdb/affiche/w342/suite.jpg" alt="" width="342" height="513" loading="lazy"></span><span class="mosaune-carte-titre">Suite d&#39;essai</span><span class="mosaune-carte-annee">2028</span><span class="mosaune-suggestion-etat" data-icone="present">Dans la bibliothèque</span></a></li>`,

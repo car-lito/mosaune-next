@@ -709,7 +709,7 @@ var fragmentTemplate = template.Must(template.New("fragment").Funcs(template.Fun
 <div data-mosaune-place="sous-titre">{{with .Directors}}Réalisé par {{.}}{{end}}{{if and .Directors .OriginalTitle}} · {{end}}{{with .OriginalTitle}}<span lang="">{{.}}</span>{{end}}</div>
 {{- end}}
 <ul data-mosaune-place="meta">
-{{- with .Year}}<li>{{.}}</li>{{end}}
+{{- with .Year}}<li data-mosaune-fait="annee">{{.}}</li>{{end}}
 {{- with .Runtime}}<li>{{.}}</li>{{end}}
 {{- with .Genres}}<li>{{.}}</li>{{end}}
 {{- with .Rating}}<li><span class="mosaune-note" data-icone="note" title="Note des membres de TMDB : {{$.RatingLabel}}">{{.}}<span class="mosaune-note-source"><span class="mosaune-invisible">sur 10, note </span>TMDB</span></span></li>{{end}}

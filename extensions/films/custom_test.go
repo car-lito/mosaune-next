@@ -49,7 +49,9 @@ func TestCustomize(t *testing.T) {
 	}
 	_, body := get(t, run, "/fiche/"+id+"?etat=modifie")
 	for _, want := range []string{
-		`<h1 id="title" data-mosaune-fiche-titre>Zorro</h1>`,
+		// Marked as chosen: the details of a source do not replace them (#17).
+		`<h1 id="title" data-mosaune-fiche-titre data-mosaune-personnalise>Zorro</h1>`,
+		`<li data-mosaune-fait="annee" data-mosaune-personnalise>1998</li>`,
 		`Modifications enregistrées.`,
 		`<dt>Dossier</dt><dd>film</dd>`,
 		`name="revision" value="1"`,
@@ -83,7 +85,8 @@ func TestCustomize(t *testing.T) {
 	// Kept across a restart and a reindex.
 	run2, _ := start(t, extension.Env{Media: media, Data: data})
 	post(t, run2, "/reindex", nil)
-	if _, body := get(t, run2, "/fiche/"+id); !strings.Contains(body, `data-mosaune-fiche-titre>Zorro</h1>`) || !strings.Contains(body, `<dd id="year">inconnue</dd>`) {
+	// The year left empty stays unknown, also over the source's.
+	if _, body := get(t, run2, "/fiche/"+id); !strings.Contains(body, `data-mosaune-personnalise>Zorro</h1>`) || !strings.Contains(body, `<dd id="year">inconnue</dd>`) || !strings.Contains(body, `<li data-mosaune-fait="annee" data-mosaune-personnalise hidden></li>`) {
 		t.Fatal(body)
 	}
 
@@ -95,7 +98,7 @@ func TestCustomize(t *testing.T) {
 		t.Fatal(w.Code, w.Body.String())
 	}
 	_, body = get(t, run2, "/fiche/"+id)
-	if !strings.Contains(body, `data-mosaune-fiche-titre>film</h1>`) || strings.Contains(body, "retablir") || !strings.Contains(body, `name="revision" value="3"`) {
+	if !strings.Contains(body, `data-mosaune-fiche-titre>film</h1>`) || strings.Contains(body, "data-mosaune-personnalise") || strings.Contains(body, "retablir") || !strings.Contains(body, `name="revision" value="3"`) {
 		t.Fatal(body)
 	}
 	// A form of before the removal stays refused.
