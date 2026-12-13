@@ -35,6 +35,8 @@ type filmState struct {
 	Poster   string `json:"poster,omitempty"`
 	Backdrop string `json:"backdrop,omitempty"`
 	Logo     string `json:"logo,omitempty"`
+	// Art is TMDB's own poster of ID, shown in the lists and the search.
+	Art string `json:"art,omitempty"`
 	// Revision counts the changes, so that a form shown before another
 	// change is refused instead of overwriting it.
 	Revision int `json:"revision"`
@@ -103,28 +105,29 @@ func (r *running) link(ctx context.Context, e extension.Entry) (filmState, error
 	if key == nil {
 		return st, errNoKey
 	}
-	id, err := r.client.match(ctx, *key, e.Title, e.Year)
+	found, err := r.client.match(ctx, *key, e.Title, e.Year)
 	if errors.Is(err, errNotFound) {
-		id, err = 0, nil
+		found, err = searchResult{}, nil
 	}
 	if err != nil {
 		return st, err
 	}
-	next, _ := r.setAuto(e, st.Revision, id, true)
+	next, _ := r.setAuto(e, st.Revision, found, true)
 	return next, nil
 }
 
 // setAuto records an automatic match found from the revision seen, unless
 // the state changed meanwhile (the user chose one): the current state is
 // then returned. write false leaves the file to the caller (resolver).
-func (r *running) setAuto(e extension.Entry, seen, id int, write bool) (filmState, bool) {
+func (r *running) setAuto(e extension.Entry, seen int, found searchResult, write bool) (filmState, bool) {
 	r.fmu.Lock()
 	defer r.fmu.Unlock()
 	cur := r.films[e.Ref]
 	if cur.Revision != seen || cur.Manual {
 		return cur, false
 	}
-	next := filmState{ID: id, Title: e.Title, Year: e.Year, Checked: time.Now().UTC(), Revision: cur.Revision + 1}
+	id := found.ID
+	next := filmState{ID: id, Title: e.Title, Year: e.Year, Checked: time.Now().UTC(), Revision: cur.Revision + 1, Art: imagePath(found.PosterPath)}
 	if id == cur.ID {
 		// Same film: the chosen images still apply.
 		next.Poster, next.Backdrop, next.Logo = cur.Poster, cur.Backdrop, cur.Logo
@@ -197,17 +200,17 @@ func (r *running) resolvePass(ctx context.Context) time.Duration {
 		if st.valid(e, time.Now()) {
 			continue
 		}
-		id, err := r.client.match(ctx, *key, e.Title, e.Year)
+		found, err := r.client.match(ctx, *key, e.Title, e.Year)
 		switch {
 		case errors.Is(err, errNotFound):
-			id = 0
+			found = searchResult{}
 		case errors.Is(err, errBusy):
 			return time.Minute
 		case err != nil:
 			// Refused key, network: tried again at the next pass.
 			return 0
 		}
-		r.setAuto(e, st.Revision, id, false)
+		r.setAuto(e, st.Revision, found, false)
 		// Slowly: the pages being viewed keep most of TMDB's allowance.
 		select {
 		case <-ctx.Done():
@@ -384,9 +387,14 @@ func (r *running) rematch(w http.ResponseWriter, req *http.Request) {
 		http.Error(w, "Formulaire incomplet ou inattendu.", http.StatusBadRequest)
 		return
 	}
+	art := ""
 	if id > 0 {
 		// The film must exist: its details are fetched now, and kept.
-		if _, _, err := r.load(req.Context(), id); err != nil {
+		d, _, err := r.load(req.Context(), id)
+		if err == nil {
+			art = d.PosterPath
+		}
+		if err != nil {
 			if req.Context().Err() != nil {
 				return
 			}
@@ -405,7 +413,7 @@ func (r *running) rematch(w http.ResponseWriter, req *http.Request) {
 			return nil
 		}
 		changed := st.ID != id
-		st.ID, st.Manual, st.Title, st.Year, st.Checked = id, true, "", 0, time.Now().UTC()
+		st.ID, st.Manual, st.Title, st.Year, st.Checked, st.Art = id, true, "", 0, time.Now().UTC(), art
 		if changed {
 			st.Poster, st.Backdrop, st.Logo = "", "", ""
 		}

@@ -118,6 +118,7 @@ has "$(page "/x/tmdb/films/fiche?element=films%2F$film_id")" "Aucune clé TMDB" 
 has "$(page /x/films/externe/603)" 'data-mosaune-fiche-film data-reference="603"' "page d'un film hors bibliothèque"
 # Recherche du noyau : l'index publié par Films.
 has "$(page "/recherche?q=essai&type=film")" "href=\"/x/films/$fiche\"" "recherche : film trouvé"
+has "$(page "/api/recherche?q=essai")" "\"href\":\"/x/films/$fiche\"" "recherche en direct : film trouvé"
 [ "$(code /x/tmdb/fiche.js)" = 200 ] || fail "script TMDB servi"
 [ "$(post /x/tmdb/cle)" = 400 ] || fail "formulaire de clé vide refusé"
 sudo test ! -e "$data/extensions/tmdb/cle.json" || fail "clé écrite sans saisie"

@@ -1,148 +1,73 @@
 package core
 
 import (
+	"context"
+	"encoding/json"
 	"hash/fnv"
 	"html/template"
 	"net/http"
 	"net/url"
 	"strconv"
 	"strings"
+	"time"
 	"unicode/utf8"
 
 	"mosaune/internal/extension"
 )
 
-// The search page (GET /recherche) looks through the kernel's index. Its
-// parameters are those of a GET form, all optional:
+// The search reads the kernel's index and asks the online sources
+// (extension.Searcher). Its parameters are those of the search panel of the
+// shell, all optional:
 //
-//	q     words of the title (at most 200 characters)
-//	type  kind of item (film…); set by the side bar from the section shown
-//	de, a years, from and to, included
-//	tri   pertinence (default with words), titre (default without), recent, ancien
+//	q        words of the title (at most 200 characters)
+//	type     kinds of the library searched, repeated (film…)
+//	source   online sources searched, repeated (identifier of the extension)
+//	de, a    years, from and to, included
+//	tri      pertinence (default with words), titre, recent, ancien
+//	filtres  set by the panel: the boxes left unchecked are not searched.
+//	         Without it, a missing type or source means every one.
 //
-// A value that cannot be used is ignored and said so, never guessed.
+// GET /recherche shows the page; GET /api/recherche answers the panel while
+// the user types. A value that cannot be used is ignored and said so.
 
 const (
-	maxQuery   = 200
-	maxResults = 500
-	minYear    = 1870
-	maxYear    = 2200
+	maxQuery       = 200
+	maxResults     = 500
+	maxLive        = 8
+	maxFromSource  = 40
+	sourceWait     = 5 * time.Second
+	minYear        = 1870
+	maxYear        = 2200
+	libraryGroupID = ""
 )
 
-// chip is an active filter, with the address of the search without it.
-type chip struct {
-	Label  string
-	Remove string
+// searchRequest is a search as read from the address.
+type searchRequest struct {
+	query
+	Sources map[string]bool
+	Notes   []string
 }
 
-// kindChoice is an entry of the kind filter.
-type kindChoice struct {
-	Kind, Title string
-	Selected    bool
+// hit is one result, of the library or of a source.
+type hit struct {
+	Title     string `json:"title"`
+	Year      int    `json:"year,omitempty"`
+	Kind      string `json:"kind"`
+	KindTitle string `json:"kindTitle,omitempty"`
+	Href      string `json:"href"`
+	Image     string `json:"image,omitempty"`
+	External  bool   `json:"external,omitempty"`
+	InLibrary bool   `json:"inLibrary,omitempty"`
+	Tint      int    `json:"tint"`
 }
 
-type searchResult struct {
-	extension.Entry
-	Tint  int
-	Label string // kind, shown when the search covers several
-}
-
-func (s *Server) searchPage(w http.ResponseWriter, r *http.Request) {
-	var services extension.Services
-	if s.Extensions != nil {
-		services = s.Extensions
-	}
-	params := r.URL.Query()
-	q, notes := readQuery(params)
-
-	var nav []extension.NavEntry
-	if services != nil {
-		nav = services.Navigation()
-	}
-	titles := map[string]string{}
-	var kinds []kindChoice
-	for _, e := range nav {
-		if e.Lists != "" && e.Kind == extension.SectionMain && titles[e.Lists] == "" {
-			titles[e.Lists] = e.Title
-			kinds = append(kinds, kindChoice{Kind: e.Lists, Title: e.Title, Selected: e.Lists == q.Kind})
-		}
-	}
-	if q.Kind != "" && titles[q.Kind] == "" {
-		notes = append(notes, "Aucune rubrique installée ne liste ce type d’élément : filtre de type ignoré.")
-		q.Kind = ""
-	}
-
-	asked := q.Text != "" || q.Kind != "" || q.From != 0 || q.To != 0
-	var results []searchResult
-	total := 0
-	if asked && s.Extensions != nil {
-		found := s.Extensions.search(q)
-		total = len(found)
-		if len(found) > maxResults {
-			found = found[:maxResults]
-		}
-		for _, e := range found {
-			res := searchResult{Entry: e, Tint: tint(e.ID)}
-			if q.Kind == "" {
-				res.Label = titles[e.Kind]
-			}
-			results = append(results, res)
-		}
-	}
-
-	shell := extension.NewShell(r, services, "Recherche")
-	shell.Query, shell.Kind = q.Text, q.Kind
-	shell.Keep = keep(q, "q", "type")
-
-	data := struct {
-		Shell     extension.Shell
-		Query     query
-		Asked     bool
-		Total     int
-		Shown     int
-		Results   []searchResult
-		Chips     []chip
-		Notes     []string
-		Kinds     []kindChoice
-		From, To  string
-		Order     string
-		ClearHref string
-	}{Shell: shell, Query: q, Asked: asked, Total: total, Shown: len(results), Results: results, Notes: notes, Kinds: kinds, Order: q.Order}
-	if q.From != 0 {
-		data.From = strconv.Itoa(q.From)
-	}
-	if q.To != 0 {
-		data.To = strconv.Itoa(q.To)
-	}
-	data.ClearHref = searchHref(query{Text: q.Text, Order: orderRelevance})
-	if q.Kind != "" {
-		without := q
-		without.Kind = ""
-		data.Chips = append(data.Chips, chip{Label: titles[q.Kind], Remove: searchHref(without)})
-	}
-	if q.From != 0 || q.To != 0 {
-		without := q
-		without.From, without.To = 0, 0
-		label := ""
-		switch {
-		case q.From != 0 && q.To != 0 && q.From == q.To:
-			label = "Année " + data.From
-		case q.From != 0 && q.To != 0:
-			label = data.From + " – " + data.To
-		case q.From != 0:
-			label = "Depuis " + data.From
-		default:
-			label = "Jusqu’à " + data.To
-		}
-		data.Chips = append(data.Chips, chip{Label: label, Remove: searchHref(without)})
-	}
-	if q.Order != orderRelevance {
-		without := q
-		without.Order = orderRelevance
-		data.Chips = append(data.Chips, chip{Label: "Tri : " + orderNames[q.Order], Remove: searchHref(without)})
-	}
-	w.Header().Set("Content-Type", "text/html; charset=utf-8")
-	_ = searchTemplate.Execute(w, data)
+// group is the library, or one source, with its results.
+type group struct {
+	ID      string `json:"id"`
+	Name    string `json:"name"`
+	Total   int    `json:"total"`
+	Items   []hit  `json:"items"`
+	Problem string `json:"problem,omitempty"`
 }
 
 var orderNames = map[string]string{
@@ -152,24 +77,64 @@ var orderNames = map[string]string{
 	orderOldest:    "plus anciens d’abord",
 }
 
-// readQuery reads the parameters of the search, with a note for each value
-// ignored.
-func readQuery(p url.Values) (query, []string) {
-	q := query{Order: orderRelevance}
-	var notes []string
-	if t := strings.TrimSpace(p.Get("q")); t != "" {
-		if !utf8.ValidString(t) || utf8.RuneCountInString(t) > maxQuery {
-			notes = append(notes, "Texte de recherche trop long : ignoré.")
-		} else {
-			q.Text = t
+// kindTitles names the kinds of the library after the sections listing
+// them.
+func kindTitles(nav []extension.NavEntry) map[string]string {
+	out := map[string]string{}
+	for _, e := range nav {
+		if e.Lists != "" && e.Kind == extension.SectionMain && out[e.Lists] == "" {
+			out[e.Lists] = e.Title
 		}
 	}
-	if k := p.Get("type"); k != "" {
-		if extension.ValidCapability(k) {
-			q.Kind = k
-		} else {
-			notes = append(notes, "Type d’élément invalide : ignoré.")
+	return out
+}
+
+// readSearch reads the parameters, with a note for each value ignored.
+func readSearch(p url.Values, kinds map[string]string, sources []extension.Source) searchRequest {
+	r := searchRequest{query: query{Order: orderRelevance}}
+	note := func(s string) {
+		for _, n := range r.Notes {
+			if n == s {
+				return
+			}
 		}
+		r.Notes = append(r.Notes, s)
+	}
+	if t := strings.TrimSpace(p.Get("q")); t != "" {
+		if !utf8.ValidString(t) || utf8.RuneCountInString(t) > maxQuery {
+			note("Texte de recherche trop long : ignoré.")
+		} else {
+			r.Text = t
+		}
+	}
+	explicit := p.Has("filtres")
+	r.Kinds = map[string]bool{}
+	for _, k := range p["type"] {
+		if kinds[k] == "" {
+			note("Aucune rubrique installée ne liste ce type d’élément : filtre ignoré.")
+			continue
+		}
+		r.Kinds[k] = true
+	}
+	if len(r.Kinds) == 0 && !explicit {
+		for k := range kinds {
+			r.Kinds[k] = true
+		}
+	}
+	known := map[string]bool{}
+	for _, s := range sources {
+		known[s.ID] = true
+	}
+	r.Sources = map[string]bool{}
+	for _, s := range p["source"] {
+		if !known[s] {
+			note("Source de recherche inconnue : ignorée.")
+			continue
+		}
+		r.Sources[s] = true
+	}
+	if len(p["source"]) == 0 && !explicit {
+		r.Sources = known
 	}
 	year := func(name, label string) int {
 		v := strings.TrimSpace(p.Get(name))
@@ -178,62 +143,191 @@ func readQuery(p url.Values) (query, []string) {
 		}
 		y, err := strconv.Atoi(v)
 		if err != nil || len(v) != 4 || y < minYear || y > maxYear {
-			notes = append(notes, label+" invalide (quatre chiffres, de 1870 à 2200) : ignorée.")
+			note(label + " invalide (quatre chiffres, de 1870 à 2200) : ignorée.")
 			return 0
 		}
 		return y
 	}
-	q.From = year("de", "Année de début")
-	q.To = year("a", "Année de fin")
-	if q.From != 0 && q.To != 0 && q.From > q.To {
-		q.From, q.To = q.To, q.From
+	r.From = year("de", "Année de début")
+	r.To = year("a", "Année de fin")
+	if r.From != 0 && r.To != 0 && r.From > r.To {
+		r.From, r.To = r.To, r.From
 	}
 	if o := p.Get("tri"); o != "" {
 		if orderNames[o] != "" {
-			q.Order = o
+			r.Order = o
 		} else {
-			notes = append(notes, "Tri inconnu : ignoré.")
+			note("Tri inconnu : ignoré.")
 		}
 	}
-	return q, notes
+	return r
 }
 
-// searchHref is the address of a search.
-func searchHref(q query) string {
-	v := url.Values{}
-	for _, f := range keep(q) {
-		v.Set(f.Name, f.Value)
+// href is the address of the search page for r.
+func (r searchRequest) href() string {
+	v := url.Values{"filtres": {"1"}}
+	if r.Text != "" {
+		v.Set("q", r.Text)
 	}
-	if len(v) == 0 {
-		return extension.SearchPath
+	for k := range r.Kinds {
+		v.Add("type", k)
+	}
+	for s := range r.Sources {
+		v.Add("source", s)
+	}
+	if r.From != 0 {
+		v.Set("de", strconv.Itoa(r.From))
+	}
+	if r.To != 0 {
+		v.Set("a", strconv.Itoa(r.To))
+	}
+	if r.Order != orderRelevance {
+		v.Set("tri", r.Order)
 	}
 	return extension.SearchPath + "?" + v.Encode()
 }
 
-// keep lists the parameters of q as fields, except those named.
-func keep(q query, except ...string) []extension.Field {
-	skip := map[string]bool{}
-	for _, e := range except {
-		skip[e] = true
+func (r searchRequest) yearOK(y int) bool {
+	if r.From == 0 && r.To == 0 {
+		return true
 	}
-	var out []extension.Field
-	add := func(name, value string) {
-		if value != "" && !skip[name] {
-			out = append(out, extension.Field{Name: name, Value: value})
+	return y != 0 && (r.From == 0 || y >= r.From) && (r.To == 0 || y <= r.To)
+}
+
+// run searches the library and the sources. The sources need words.
+func (s *Server) run(ctx context.Context, r searchRequest, kinds map[string]string, libraryMax, sourceMax int) (*group, []group) {
+	var lib *group
+	if len(r.Kinds) > 0 && s.Extensions != nil {
+		found := s.Extensions.search(r.query)
+		lib = &group{ID: libraryGroupID, Name: "Bibliothèque", Total: len(found), Items: []hit{}}
+		if len(found) > libraryMax {
+			found = found[:libraryMax]
+		}
+		for _, e := range found {
+			h := hit{Title: e.Title, Year: e.Year, Kind: e.Kind, Href: e.Href, InLibrary: true, Tint: tint(e.ID), Image: s.Extensions.Image(e.Ref)}
+			if len(r.Kinds) > 1 {
+				h.KindTitle = kinds[e.Kind]
+			}
+			lib.Items = append(lib.Items, h)
 		}
 	}
-	add("q", q.Text)
-	add("type", q.Kind)
-	if q.From != 0 {
-		add("de", strconv.Itoa(q.From))
+	var out []group
+	if r.Text == "" || len(r.Sources) == 0 || s.Extensions == nil {
+		return lib, out
 	}
-	if q.To != 0 {
-		add("a", strconv.Itoa(q.To))
+	for _, res := range s.Extensions.searchSources(ctx, r.Sources, r.Text, sourceMax, sourceWait) {
+		g := group{ID: res.Source.ID, Name: res.Source.Name, Items: []hit{}, Problem: res.Problem}
+		for _, x := range res.Results {
+			if !r.yearOK(x.Year) {
+				continue
+			}
+			g.Items = append(g.Items, hit{Title: x.Title, Year: x.Year, Kind: x.Kind, KindTitle: kinds[x.Kind], Href: x.Href, Image: x.Image, External: x.External, InLibrary: x.InLibrary, Tint: tint(x.Title)})
+		}
+		g.Total = len(g.Items)
+		out = append(out, g)
 	}
-	if q.Order != orderRelevance {
-		add("tri", q.Order)
+	return lib, out
+}
+
+func (s *Server) services() extension.Services {
+	if s.Extensions == nil {
+		return nil
 	}
-	return out
+	return s.Extensions
+}
+
+func (s *Server) context(r *http.Request) (map[string]string, []extension.Source) {
+	if s.Extensions == nil {
+		return nil, nil
+	}
+	return kindTitles(s.Extensions.Navigation()), s.Extensions.Sources()
+}
+
+// searchJSON answers the panel while the user types.
+func (s *Server) searchJSON(w http.ResponseWriter, req *http.Request) {
+	kinds, sources := s.context(req)
+	r := readSearch(req.URL.Query(), kinds, sources)
+	out := struct {
+		Library *group   `json:"library"`
+		Sources []group  `json:"sources"`
+		All     string   `json:"all"`
+		Notes   []string `json:"notes,omitempty"`
+	}{Sources: []group{}, All: r.href(), Notes: r.Notes}
+	if r.Text != "" {
+		out.Library, out.Sources = s.run(req.Context(), r, kinds, maxLive, maxLive)
+		if out.Sources == nil {
+			out.Sources = []group{}
+		}
+	}
+	if req.Context().Err() != nil {
+		return
+	}
+	w.Header().Set("Content-Type", "application/json; charset=utf-8")
+	_ = json.NewEncoder(w).Encode(out)
+}
+
+func (s *Server) searchPage(w http.ResponseWriter, req *http.Request) {
+	kinds, sources := s.context(req)
+	r := readSearch(req.URL.Query(), kinds, sources)
+	asked := r.Text != "" || r.From != 0 || r.To != 0 || req.URL.Query().Has("type")
+	var lib *group
+	var groups []group
+	if asked {
+		lib, groups = s.run(req.Context(), r, kinds, maxResults, maxFromSource)
+	}
+	if req.Context().Err() != nil {
+		return
+	}
+	shell := extension.NewShell(req, s.services(), "Recherche")
+	state := &extension.SearchState{Query: r.Text, Kinds: r.Kinds, Sources: r.Sources}
+	if r.From != 0 {
+		state.From = strconv.Itoa(r.From)
+	}
+	if r.To != 0 {
+		state.To = strconv.Itoa(r.To)
+	}
+	shell.Search = state
+
+	// Where the search looked, in the order of the panel.
+	var where []string
+	for _, c := range shell.SearchKinds() {
+		if c.Checked {
+			where = append(where, c.Title)
+		}
+	}
+	for _, c := range shell.SearchSources() {
+		if c.Checked {
+			where = append(where, c.Title)
+		}
+	}
+	switch {
+	case state.From != "" && state.To != "" && state.From == state.To:
+		where = append(where, "année "+state.From)
+	case state.From != "" && state.To != "":
+		where = append(where, state.From+" – "+state.To)
+	case state.From != "":
+		where = append(where, "depuis "+state.From)
+	case state.To != "":
+		where = append(where, "jusqu’à "+state.To)
+	}
+	if r.Order != orderRelevance {
+		where = append(where, "tri : "+orderNames[r.Order])
+	}
+	data := struct {
+		Shell   extension.Shell
+		Text    string
+		Asked   bool
+		Where   string
+		Library *group
+		Shown   int
+		Groups  []group
+		Notes   []string
+	}{Shell: shell, Text: r.Text, Asked: asked, Where: strings.Join(where, " · "), Library: lib, Groups: groups, Notes: r.Notes}
+	if lib != nil {
+		data.Shown = len(lib.Items)
+	}
+	w.Header().Set("Content-Type", "text/html; charset=utf-8")
+	_ = searchTemplate.Execute(w, data)
 }
 
 // tint picks one of the theme's six jacket tints, the same as the section's
@@ -245,63 +339,53 @@ func tint(id string) int {
 }
 
 var searchTemplate = extension.Page("search", template.FuncMap{}, `
+{{- define "carte"}}<a class="mosaune-carte" href="{{.Href}}"{{if .External}} target="_blank" rel="noopener noreferrer"{{end}}><span class="mosaune-jaquette" data-teinte="{{.Tint}}">{{if .Image}}<img src="{{.Image}}" alt="" loading="lazy">{{else}}<span aria-hidden="true">{{.Title}}</span>{{end}}</span><span class="mosaune-carte-titre">{{.Title}}</span>{{if .Year}}<span class="mosaune-carte-annee">{{.Year}}</span>{{end}}{{with .KindTitle}}<span class="mosaune-carte-annee">{{.}}</span>{{end}}{{end}}
 {{- template "debut" .Shell}}
 <header class="mosaune-entete">
 <div>
-<h1>Recherche</h1>
+<h1>Recherche{{with .Text}} : « {{.}} »{{end}}</h1>
 <p id="nombre" class="mosaune-discret">
-{{- if not .Asked}}Tapez un titre dans le champ de recherche, ou choisissez un filtre.
-{{- else if .Total}}{{.Total}} résultat(s){{with .Query.Text}} pour « {{.}} »{{end}}{{if lt .Shown .Total}}, {{.Shown}} premiers affichés{{end}}.
-{{- else}}Aucun résultat{{with .Query.Text}} pour « {{.}} »{{end}}.{{end}}</p>
+{{- if .Asked}}Dans : {{.Where}}{{else}}Tapez un titre dans la recherche (bouton « Rechercher » de la barre, ou touche /).{{end}}</p>
 </div>
+<button type="button" class="mosaune-bouton" data-icone="recherche" popovertarget="mosaune-recherche">{{if .Asked}}Modifier la recherche{{else}}Rechercher{{end}}</button>
 </header>
-<div class="mosaune-filtres" role="group" aria-label="Filtres">
-{{- range .Chips}}
-<a class="mosaune-filtre" href="{{.Remove}}" title="Retirer ce filtre">{{.Label}}<span class="mosaune-filtre-retirer" data-icone="fermer"><span class="mosaune-invisible">(retirer ce filtre)</span></span></a>
+{{- range .Notes}}
+<p class="mosaune-alerte mosaune-bloc" role="status" data-mosaune-notification="info">{{.}}</p>
 {{- end}}
-<button type="button" class="mosaune-filtre mosaune-filtre-ajout" data-icone="ajouter" popovertarget="filtres">Filtre</button>
-</div>
-{{- with .Notes}}
-<div class="mosaune-alerte mosaune-bloc" role="status">{{range .}}<p>{{.}}</p>{{end}}</div>
+{{- if .Asked}}
+{{- with .Library}}
+<section class="mosaune-section" aria-labelledby="resultats-bibliotheque">
+<h2 id="resultats-bibliotheque">Bibliothèque <span class="mosaune-discret">{{.Total}}</span></h2>
+{{- if .Items}}
+{{- if lt $.Shown .Total}}
+<p class="mosaune-discret">{{$.Shown}} premiers affichés.</p>
 {{- end}}
-{{- if .Results}}
 <ul id="resultats" class="mosaune-grille">
-{{- range .Results}}
-<li><a class="mosaune-carte" href="{{.Href}}"><span class="mosaune-jaquette" data-teinte="{{.Tint}}" aria-hidden="true">{{.Title}}</span><span class="mosaune-carte-titre">{{.Title}}</span>{{if .Year}}<span class="mosaune-carte-annee">{{.Year}}</span>{{end}}{{with .Label}}<span class="mosaune-carte-annee">{{.}}</span>{{end}}</a></li>
+{{- range .Items}}
+<li>{{template "carte" .}}</a></li>
 {{- end}}
 </ul>
+{{- else}}
+<p class="mosaune-discret">Aucun résultat dans la bibliothèque.</p>
 {{- end}}
-<div id="filtres" class="mosaune-fenetre" popover aria-labelledby="filtres-titre">
-<div class="mosaune-fenetre-tete">
-<h2 id="filtres-titre">Filtres</h2>
-<button type="button" class="mosaune-fermer" data-icone="fermer" popovertarget="filtres" popovertargetaction="hide" aria-label="Fermer"></button>
-</div>
-<form method="get" action="/recherche" class="mosaune-formulaire">
-{{- with .Query.Text}}
-<input type="hidden" name="q" value="{{.}}">
+</section>
 {{- end}}
-<p><label for="filtre-type">Type</label>
-<select id="filtre-type" name="type">
-<option value="">Tout</option>
-{{- range .Kinds}}
-<option value="{{.Kind}}"{{if .Selected}} selected{{end}}>{{.Title}}</option>
+{{- range .Groups}}
+<section class="mosaune-section" aria-labelledby="resultats-{{.ID}}">
+<h2 id="resultats-{{.ID}}">Sur {{.Name}} <span class="mosaune-discret">{{.Total}}</span></h2>
+{{- with .Problem}}
+<p class="mosaune-discret">Recherche impossible : {{.}}</p>
 {{- end}}
-</select></p>
-<fieldset class="mosaune-champs-ligne">
-<legend>Année</legend>
-<p><label for="filtre-de">De</label>
-<input type="text" id="filtre-de" name="de" value="{{.From}}" inputmode="numeric" pattern="[0-9]{4}" maxlength="4" size="6" autocomplete="off"></p>
-<p><label for="filtre-a">À</label>
-<input type="text" id="filtre-a" name="a" value="{{.To}}" inputmode="numeric" pattern="[0-9]{4}" maxlength="4" size="6" autocomplete="off"></p>
-</fieldset>
-<p><label for="filtre-tri">Tri</label>
-<select id="filtre-tri" name="tri">
-<option value="pertinence"{{if eq .Order "pertinence"}} selected{{end}}>Pertinence</option>
-<option value="titre"{{if eq .Order "titre"}} selected{{end}}>Titre</option>
-<option value="recent"{{if eq .Order "recent"}} selected{{end}}>Plus récents d’abord</option>
-<option value="ancien"{{if eq .Order "ancien"}} selected{{end}}>Plus anciens d’abord</option>
-</select></p>
-<p class="mosaune-fenetre-pied"><a class="mosaune-bouton" href="{{.ClearHref}}">Effacer les filtres</a> <button type="submit" class="mosaune-bouton mosaune-bouton-principal">Appliquer</button></p>
-</form>
-</div>
+{{- if .Items}}
+<ul class="mosaune-grille">
+{{- range .Items}}
+<li class="mosaune-suggestion"{{if .InLibrary}} data-present{{else}} data-absent{{end}}>{{template "carte" .}}<span class="mosaune-suggestion-etat"{{if .InLibrary}} data-icone="present"{{end}}>{{if .InLibrary}}Dans la bibliothèque{{else}}Pas dans la bibliothèque{{end}}</span></a></li>
+{{- end}}
+</ul>
+{{- else if not .Problem}}
+<p class="mosaune-discret">Aucun résultat.</p>
+{{- end}}
+</section>
+{{- end}}
+{{- end}}
 {{- template "fin" .Shell}}`)

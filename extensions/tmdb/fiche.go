@@ -185,6 +185,7 @@ func (r *running) elementView(ctx context.Context, ref string) view {
 		return v
 	}
 	v.Note = note
+	r.setArt(e.Ref, st.ID, d.PosterPath)
 	r.fill(&v, d, st)
 	return v
 }
@@ -688,6 +689,7 @@ var fragmentTemplate = template.Must(template.New("fragment").Funcs(template.Fun
 {{- with .Overview}}
 <p id="tmdb-resume" class="mosaune-resume">{{.}}</p>
 {{- end}}
+<div data-mosaune-place="suite">
 {{- with .Cast}}
 <section class="mosaune-section" aria-labelledby="tmdb-distribution">
 <h2 id="tmdb-distribution">Distribution</h2>
@@ -709,9 +711,11 @@ var fragmentTemplate = template.Must(template.New("fragment").Funcs(template.Fun
 </section>
 {{- end}}
 <p class="mosaune-source"><a href="https://www.themoviedb.org/movie/{{.ID}}" target="_blank" rel="noopener noreferrer" data-icone="lien">Voir sur TMDB</a></p>
+{{attribution}}
+</div>
 {{- if .Element}}{{template "onglets" .}}{{end}}
 {{- end}}
-{{attribution}}
+{{- if .Message}}{{attribution}}{{end}}
 `))
 
 // One line per film found, each with its own form: the choice is posted

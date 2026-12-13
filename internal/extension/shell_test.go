@@ -13,6 +13,8 @@ func (nav) Provider(string) (string, bool) { return "", false }
 func (n nav) Navigation() []NavEntry       { return n }
 func (nav) Library(string) []Entry         { return nil }
 func (nav) Entry(string) (Entry, bool)     { return Entry{}, false }
+func (nav) Image(string) string            { return "" }
+func (nav) Sources() []Source              { return []Source{{ID: "tmdb", Name: "TMDB"}} }
 
 var entries = nav{
 	{Title: "Films", Href: "/x/films/", Icon: "films", Lists: KindFilm},
@@ -81,44 +83,51 @@ func TestShellWithoutServices(t *testing.T) {
 	}
 }
 
-// The search field of the side bar looks for the kind listed by the section
-// of the page; elsewhere, for everything. On the search page, it keeps the
-// text and the filters shown.
-func TestShellSearchScope(t *testing.T) {
+// The search panel of the shell: opened by a button of the side bar (also
+// when it is reduced), it starts from the kind listed by the section of the
+// page, and offers the online sources.
+func TestShellSearchPanel(t *testing.T) {
 	body := render(t, "/x/films/fiche/abc")
 	for _, want := range []string{
-		`<form class="mosaune-recherche" role="search" method="get" action="/recherche">`,
-		`<input type="hidden" name="type" value="film">`,
+		`<button type="button" class="mosaune-recherche-bouton" data-icone="recherche" popovertarget="mosaune-recherche"`,
+		`<div id="mosaune-recherche" class="mosaune-recherche" popover aria-label="Recherche">`,
+		`<form class="mosaune-recherche-forme" role="search" method="get" action="/recherche">`,
+		`<input type="hidden" name="filtres" value="1">`,
 		`placeholder="Rechercher dans Films"`,
-		`<a class="mosaune-recherche-lien" href="/recherche" data-icone="recherche"`,
+		`popovertarget="mosaune-recherche-menu"`,
+		`<label class="mosaune-menu-choix"><input type="checkbox" name="type" value="film" checked>Films</label>`,
+		`<label class="mosaune-menu-choix"><input type="checkbox" name="source" value="tmdb" checked>TMDB</label>`,
+		`<script type="module" src="/noyau/recherche.js"></script>`,
+		`<script type="module" src="/noyau/notifications.js"></script>`,
 	} {
 		if !strings.Contains(body, want) {
 			t.Fatalf("missing %s in\n%s", want, body)
 		}
 	}
-	// A section listing nothing (Films récents) or the home page: no scope.
+	// Elsewhere, no scope: every kind checked.
 	for _, p := range []string{"/x/films/recents", "/", "/x/tmdb/"} {
-		if body := render(t, p); strings.Contains(body, `name="type"`) || !strings.Contains(body, `placeholder="Rechercher"`) {
+		if body := render(t, p); !strings.Contains(body, `placeholder="Rechercher"`) || !strings.Contains(body, `value="film" checked>`) {
 			t.Fatal(p, body)
 		}
 	}
+	// On the search page: the search shown.
 	s := NewShell(httptest.NewRequest("GET", "/recherche?q=x", nil), entries, "Recherche")
-	s.Query, s.Kind, s.Keep = `Le "Mépris"`, KindFilm, []Field{{"de", "1960"}}
+	s.Search = &SearchState{Query: `Le "Mépris"`, From: "1960", Kinds: map[string]bool{}, Sources: map[string]bool{"tmdb": true}}
 	var buf bytes.Buffer
 	if err := page.Execute(&buf, s); err != nil {
 		t.Fatal(err)
 	}
 	for _, want := range []string{
-		`<input type="hidden" name="type" value="film">`,
-		`<input type="hidden" name="de" value="1960">`,
 		`value="Le &#34;Mépris&#34;"`,
+		`<input type="checkbox" name="type" value="film">Films`,
+		`<input type="checkbox" name="source" value="tmdb" checked>TMDB`,
+		`name="de" value="1960"`,
 	} {
 		if !strings.Contains(buf.String(), want) {
 			t.Fatalf("missing %s in\n%s", want, buf.String())
 		}
 	}
 }
-
 func TestFold(t *testing.T) {
 	for in, want := range map[string]string{"Le Mépris": "le mepris", "  Tom & Jerry!": "tom jerry", "L’Été": "l ete", "2049": "2049", "!!": "", "Fast & Furious X": "fast furious x"} {
 		if got := Fold(in); got != want {

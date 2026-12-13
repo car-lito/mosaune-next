@@ -33,7 +33,12 @@ Films ajoute `<div data-mosaune-fiche-film data-element="films/…" data-externe
 - **Note** : la note des membres de TMDB, sur 10, suivie de l’étiquette « TMDB » qui en donne la source.
 - **Liens vers le site de TMDB** (« Voir sur TMDB ») : ils s’ouvrent dans un nouvel onglet (`target="_blank" rel="noopener noreferrer"`), Mosaune reste ouvert.
 - **Films suggérés** : les recommandations de TMDB pour ce film, ou ses films similaires quand il n’en a pas (12 au plus). Un film suggéré est dans la bibliothèque quand un film de l’index a **le même identifiant TMDB** ; pour les films dont la correspondance n’est pas encore connue, le titre ou le titre original est comparé (sans casse, accents ni ponctuation), avec l’année quand les deux la connaissent. Les films présents passent en tête, marqués « Dans la bibliothèque », et mènent à leur fiche. Les autres sont atténués, marqués « Pas dans la bibliothèque », et mènent à une **page de Mosaune** pour ce film (`/x/films/externe/<id TMDB>`) : même mise en page, sans lecture, avec ses propres suggestions. Cette page dit aussi quand le film est finalement dans la bibliothèque.
-- Les rangées (distribution, suggestions) n’ont plus de barre de défilement : flèches au survol, glissement au doigt.
+- Les rangées (distribution, suggestions) se placent sous la fiche, sur toute la largeur (emplacement `data-mosaune-fiche-suite`). Pas de barre de défilement : flèches au survol, glissement au doigt.
+
+## Dans la recherche et les listes
+
+- **Source en ligne** de la recherche du noyau (`extension.Searcher`, « Sur TMDB ») : les films trouvés par TMDB, ceux de la bibliothèque menant à leur fiche, les autres à leur page Mosaune (capacité `pages-film` de Films). Les réponses sont gardées 10 minutes en mémoire : effacer et retaper ne rappelle pas TMDB. Sans clé, la source le signale.
+- **Affiches** (`extension.Illustrator`) : l’affiche choisie dans « Modifier », sinon celle de TMDB, pour les films associés. La liste des films et les résultats de recherche les montrent.
 
 ## Fenêtre « Modifier »
 
@@ -43,7 +48,7 @@ Films y place ses onglets « Général » (titre, tri, année) et « Info » (fi
 - **Affiche**, **Fond d’écran**, **Logo** : les images que TMDB propose pour ce film (30 au plus de chaque, JPEG ou PNG). Un choix s’enregistre avec la révision du film : un formulaire affiché avant un autre changement est refusé. « Celle de TMDB » revient au choix de TMDB ; pour le logo, « Aucun » garde le titre en texte. Une image que TMDB ne propose pas pour ce film est refusée.
 - **Correspondance** : film TMDB actuel, recherche par titre et année, et bouton « Choisir » pour chaque résultat.
 
-Après un choix, le navigateur revient sur la fiche avec un message fixe (`?etat=enregistre`, ou `?probleme=conflit` / `echec`).
+Après un choix, le navigateur revient sur la fiche avec un message fixe (`?etat=enregistre`, ou `?probleme=conflit` / `echec`), montré dans une notification du noyau ; le paramètre est ensuite retiré de l’adresse.
 
 ## Essais
 
@@ -54,5 +59,4 @@ Après un choix, le navigateur revient sur la fiche avec un message fixe (`?etat
 
 - Modifier les étiquettes ; « Art carré » (TMDB n’en fournit pas) ; réglages avancés par film.
 - Envoyer sa propre image (fichier ou adresse).
-- Affiches dans la liste des films et dans les résultats de recherche.
 - Séries (capacité séparée, à venir avec l’extension Séries).

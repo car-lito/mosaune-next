@@ -188,6 +188,17 @@ func (player) Navigation() []extension.NavEntry {
 
 func (player) Library(string) []extension.Entry     { return nil }
 func (player) Entry(string) (extension.Entry, bool) { return extension.Entry{}, false }
+func (player) Sources() []extension.Source          { return nil }
+
+// Image gives a poster to one film only.
+func (player) Image(ref string) string {
+	if strings.HasSuffix(ref, "/"+posterFilm) {
+		return "/x/tmdb/affiche/w342/a.jpg"
+	}
+	return ""
+}
+
+var posterFilm string
 
 // The online details appear only with a provider; the local page is the
 // same with or without it.

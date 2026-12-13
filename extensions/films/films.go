@@ -44,6 +44,8 @@ func (films) Manifest() extension.Manifest {
 		Summary: "Rubrique Films : classement, indexation des fichiers vidéo du dossier médias, fiches et lecture.",
 		// The player is a separate extension, shared with Séries.
 		Needs: []string{extension.VideoPlayer},
+		// Pages of films not in the library, filled by the details source.
+		Provides: []string{extension.FilmPages},
 	}
 }
 
@@ -239,8 +241,17 @@ func (r *running) list(w http.ResponseWriter, req *http.Request) {
 		Films   []shown
 		Scanned string
 		Problem string
-	}{extension.NewShell(req, r.env.Services, "Films"), r.shown, formatTime(r.scanned), r.problem}
+		Images  map[string]string // posters given by the details source
+	}{extension.NewShell(req, r.env.Services, "Films"), r.shown, formatTime(r.scanned), r.problem, map[string]string{}}
 	r.mu.RUnlock()
+	// Asked without the lock: the source answers from its own state.
+	if r.env.Services != nil {
+		for _, f := range data.Films {
+			if img := r.env.Services.Image(extID + "/" + f.ID); img != "" {
+				data.Images[f.ID] = img
+			}
+		}
+	}
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
 	_ = listTemplate.Execute(w, data)
 }
@@ -458,7 +469,7 @@ var listTemplate = extension.Page("list", funcs, `
 {{- if .Films}}
 <ul id="films" class="mosaune-grille">
 {{- range .Films}}
-<li><a class="mosaune-carte" href="fiche/{{.ID}}"><span class="mosaune-jaquette" data-teinte="{{teinte .ID}}" aria-hidden="true">{{.Title}}</span><span class="mosaune-carte-titre">{{.Title}}</span>{{if .Year}}<span class="mosaune-carte-annee">{{.Year}}</span>{{end}}</a></li>
+<li><a class="mosaune-carte" href="fiche/{{.ID}}"><span class="mosaune-jaquette" data-teinte="{{teinte .ID}}" aria-hidden="true">{{$img := index $.Images .ID}}{{if $img}}<img src="{{$img}}" alt="" loading="lazy">{{else}}{{.Title}}{{end}}</span><span class="mosaune-carte-titre">{{.Title}}</span>{{if .Year}}<span class="mosaune-carte-annee">{{.Year}}</span>{{end}}</a></li>
 {{- end}}
 </ul>
 {{- else}}
@@ -476,10 +487,10 @@ var detailTemplate = extension.Page("detail", funcs, `
 <div class="mosaune-fiche-fond" data-mosaune-fiche-fond aria-hidden="true"></div>
 <p class="mosaune-fil"><a href="{{.Base}}../" data-icone="retour">Films</a></p>
 {{- with .Message}}
-<p id="message" class="mosaune-alerte mosaune-fiche-avis" role="status">{{.}}</p>
+<p id="message" class="mosaune-alerte mosaune-fiche-avis" role="status" data-mosaune-notification="info" data-mosaune-retirer="etat">{{.}}</p>
 {{- end}}
 {{- with .Problem}}
-<p id="probleme" class="mosaune-alerte mosaune-fiche-avis" role="alert"><strong>Problème :</strong> {{.}}</p>
+<p id="probleme" class="mosaune-alerte mosaune-fiche-avis" role="alert" data-mosaune-notification="erreur" data-mosaune-retirer="probleme"><strong>Problème :</strong> {{.}}</p>
 {{- end}}
 {{- if .Player}}
 <button type="button" class="mosaune-fiche-affiche" data-mosaune-lire {{template "source" .}} aria-label="Lire {{.Film.Title}}">
@@ -510,6 +521,7 @@ var detailTemplate = extension.Page("detail", funcs, `
 {{- end}}
 </div>
 </article>
+<div class="mosaune-fiche-suite" data-mosaune-fiche-suite></div>
 <div id="modifier" class="mosaune-fenetre mosaune-fenetre-large" popover aria-labelledby="modifier-titre">
 <div class="mosaune-fenetre-tete">
 <h2 id="modifier-titre" data-icone="modifier">Modifier {{.Film.Title}}</h2>
@@ -577,4 +589,5 @@ var externalTemplate = extension.Page("external", funcs, `
 {{- end}}
 </div>
 </article>
+<div class="mosaune-fiche-suite" data-mosaune-fiche-suite></div>
 {{- template "fin" .Shell}}`)

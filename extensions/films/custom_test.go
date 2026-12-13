@@ -209,7 +209,7 @@ func TestExternalPage(t *testing.T) {
 			t.Fatalf("missing %s in\n%s", want, body)
 		}
 	}
-	if code != 200 || strings.Contains(body, "data-mosaune-lire") || strings.Contains(body, "popover") {
+	if code != 200 || strings.Contains(body, "data-mosaune-lire") || strings.Contains(body, `id="modifier"`) {
 		t.Fatal(code, body)
 	}
 	for _, p := range []string{"/externe/a%2Fb", "/externe/a.b", "/externe/" + strings.Repeat("1", 41)} {
@@ -220,5 +220,30 @@ func TestExternalPage(t *testing.T) {
 	run, _ = start(t, extension.Env{Media: sampleMedia(), Services: player{}})
 	if code, body := get(t, run, "/externe/603"); code != 404 || !strings.Contains(body, "Aucune source de fiches") {
 		t.Fatal(code, body)
+	}
+}
+
+// The list shows the posters given by the details source; messages after a
+// change become notifications.
+func TestPostersAndNotifications(t *testing.T) {
+	media := sampleMedia()
+	id := idOf(t, media, "Le Mépris")
+	posterFilm = id
+	t.Cleanup(func() { posterFilm = "" })
+	run, _ := start(t, extension.Env{Media: media, Services: player{}})
+	_, list := get(t, run, "/")
+	if !strings.Contains(list, `href="fiche/`+id+`"><span class="mosaune-jaquette" data-teinte="`) || !strings.Contains(list, `aria-hidden="true"><img src="/x/tmdb/affiche/w342/a.jpg" alt="" loading="lazy"></span>`) || strings.Count(list, "<img") != 1 {
+		t.Fatal(list)
+	}
+	_, body := get(t, run, "/fiche/"+id+"?etat=enregistre")
+	if !strings.Contains(body, `data-mosaune-notification="info" data-mosaune-retirer="etat">Choix enregistré.</p>`) || !strings.Contains(body, `<div class="mosaune-fiche-suite" data-mosaune-fiche-suite></div>`) {
+		t.Fatal(body)
+	}
+	_, body = get(t, run, "/fiche/"+id+"?probleme=conflit")
+	if !strings.Contains(body, `data-mosaune-notification="erreur" data-mosaune-retirer="probleme">`) {
+		t.Fatal(body)
+	}
+	if m := New().Manifest(); len(m.Provides) != 1 || m.Provides[0] != extension.FilmPages {
+		t.Fatal(m)
 	}
 }

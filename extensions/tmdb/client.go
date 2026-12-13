@@ -264,16 +264,16 @@ func (c *client) search(ctx context.Context, key Key, title string, year int) ([
 }
 
 // match finds the TMDB film of a title and year.
-func (c *client) match(ctx context.Context, key Key, title string, year int) (int, error) {
+func (c *client) match(ctx context.Context, key Key, title string, year int) (searchResult, error) {
 	results, err := c.search(ctx, key, title, year)
 	if err != nil {
-		return 0, err
+		return searchResult{}, err
 	}
-	id, ok := choose(results, year)
+	i, ok := choose(results, year)
 	if !ok {
-		return 0, errNotFound
+		return searchResult{}, errNotFound
 	}
-	return id, nil
+	return results[i], nil
 }
 
 // details fetches what the page shows of one film.
@@ -297,12 +297,12 @@ func (c *client) details(ctx context.Context, key Key, id int) (Details, error) 
 // choose takes the first result of the right year. TMDB already sorts by
 // relevance; a year that differs is not taken as a match.
 func choose(results []searchResult, year int) (int, bool) {
-	for _, r := range results {
+	for i, r := range results {
 		if r.ID <= 0 {
 			continue
 		}
 		if year == 0 || strings.HasPrefix(r.ReleaseDate, fmt.Sprint(year)) {
-			return r.ID, true
+			return i, true
 		}
 	}
 	return 0, false

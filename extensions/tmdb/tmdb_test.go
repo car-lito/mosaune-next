@@ -103,7 +103,7 @@ func (f *fakeTMDB) serve(w http.ResponseWriter, r *http.Request) {
 		f.searches.Add(1)
 		switch q.Get("query") {
 		case "Film d'essai":
-			_, _ = w.Write([]byte(`{"results":[{"id":7,"title":"Autre","release_date":"2025-05-01"},{"id":42,"title":"Film d'essai","release_date":"2026-03-04"}]}`))
+			_, _ = w.Write([]byte(`{"results":[{"id":7,"title":"Autre","release_date":"2025-05-01"},{"id":42,"title":"Film d'essai","release_date":"2026-03-04","poster_path":"/affiche.jpg"}]}`))
 		case "Ma suite":
 			_, _ = w.Write([]byte(`{"results":[{"id":43,"title":"Suite d'essai","release_date":"2028-01-01"}]}`))
 		case "essai":
@@ -136,13 +136,18 @@ type services struct {
 }
 
 func (*services) Provider(c string) (string, bool) {
-	if c == extension.FilmDetails {
+	switch c {
+	case extension.FilmDetails:
 		return "/x/tmdb/", true
+	case extension.FilmPages:
+		return "/x/films/", true
 	}
 	return "", false
 }
 
 func (*services) Navigation() []extension.NavEntry { return nil }
+func (*services) Image(string) string              { return "" }
+func (*services) Sources() []extension.Source      { return nil }
 
 func (s *services) Library(kind string) []extension.Entry {
 	s.mu.Lock()
@@ -855,4 +860,76 @@ func TestSuggestionsFallBackToSimilar(t *testing.T) {
 	if d.Similar != nil || len(got) != maxSuggestions || got[0].ID != 2 {
 		t.Fatal(d.Similar, len(got), got[0])
 	}
+}
+
+// TMDB as an online source of the search, and the posters of the library.
+func TestSearchAndImages(t *testing.T) {
+	gap := resolveGap
+	resolveGap = 0
+	t.Cleanup(func() { resolveGap = gap })
+	f := newFake(t)
+	lib := library()
+	run := start(t, f, t.TempDir(), lib)
+	if _, err := run.Search(context.Background(), "essai", 5); err == nil || !strings.Contains(err.Error(), "Aucune clé") {
+		t.Fatal(err)
+	}
+	setKey(t, run, goodV3)
+	// Not matched yet: no poster.
+	if img := run.Image(entry(t, lib, "films/a")); img != "" {
+		t.Fatal(img)
+	}
+	run.resolvePass(context.Background())
+	if img := run.Image(entry(t, lib, "films/a")); img != "/x/tmdb/affiche/w342/affiche.jpg" {
+		t.Fatal(img)
+	}
+	// A poster chosen in the edit window wins.
+	rev := revisionOf(t, element(t, run, "films/a"))
+	post(t, run, "/films/choix", url.Values{"element": {"films/a"}, "revision": {rev}, "type": {"affiche"}, "image": {"/affiche-2.jpg"}})
+	if img := run.Image(entry(t, lib, "films/a")); img != "/x/tmdb/affiche/w342/affiche-2.jpg" {
+		t.Fatal(img)
+	}
+	// Its title changed: the match is stale, no poster until found again.
+	lib.add("a", "Autre titre", 2026)
+	if img := run.Image(entry(t, lib, "films/a")); img != "" {
+		t.Fatal(img)
+	}
+	lib.add("a", "Film d'essai", 2026)
+
+	searches := f.searches.Load()
+	res, err := run.Search(context.Background(), "essai", 5)
+	if err != nil || len(res) != 2 {
+		t.Fatal(res, err)
+	}
+	if r := res[0]; r.Title != "Film d'essai" || r.Year != 2026 || !r.InLibrary || r.Href != "/x/films/fiche/a" || r.Image != "/x/tmdb/affiche/w342/affiche.jpg" {
+		t.Fatalf("%+v", r)
+	}
+	// "Ma suite" is Suite d'essai on TMDB: in the library by its identifier.
+	if r := res[1]; !r.InLibrary || r.Href != "/x/films/fiche/b" || r.Image != "" {
+		t.Fatalf("%+v", r)
+	}
+	// Not in the library: the page of Films for films not there.
+	lib.remove("b")
+	res, _ = run.Search(context.Background(), "essai", 5)
+	if r := res[1]; r.InLibrary || r.Href != "/x/films/externe/43" || r.External {
+		t.Fatalf("%+v", r)
+	}
+	lib.add("b", "Ma suite", 2028)
+	// The same words again: no new call to TMDB.
+	if _, err := run.Search(context.Background(), " ESSAI ", 1); err != nil || f.searches.Load() != searches+1 {
+		t.Fatal(err, f.searches.Load(), searches)
+	}
+	if run.SearchName() != "TMDB" {
+		t.Fatal(run.SearchName())
+	}
+	// The rows of the details go below the poster, in the "suite" slot.
+	has(t, element(t, run, "films/a"), `<div data-mosaune-place="suite">`)
+}
+
+func entry(t *testing.T, lib *services, ref string) extension.Entry {
+	t.Helper()
+	e, ok := lib.Entry(ref)
+	if !ok {
+		t.Fatal("no entry", ref)
+	}
+	return e
 }

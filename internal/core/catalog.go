@@ -143,9 +143,9 @@ func (c *catalog) entry(ref string) (extension.Entry, bool) {
 // query is a search: words typed and filters.
 type query struct {
 	Text     string
-	Kind     string // "" for every kind
-	From, To int    // years, 0 for no bound
-	Order    string // orderRelevance, orderTitle, orderRecent, orderOldest
+	Kinds    map[string]bool // kinds searched; nil for every kind
+	From, To int             // years, 0 for no bound
+	Order    string          // orderRelevance, orderTitle, orderRecent, orderOldest
 }
 
 const (
@@ -169,7 +169,7 @@ func (c *catalog) search(q query) []extension.Entry {
 	}
 	var hits []hit
 	for _, e := range c.all {
-		if q.Kind != "" && e.Kind != q.Kind {
+		if q.Kinds != nil && !q.Kinds[e.Kind] {
 			continue
 		}
 		if (q.From != 0 || q.To != 0) && e.Year == 0 {

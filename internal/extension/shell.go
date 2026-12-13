@@ -18,15 +18,21 @@ type Shell struct {
 	Scripts []string   // module scripts the page needs (player, details…)
 	path    string     // address of the page, to mark the current entry
 
-	// Set by the kernel's search page only: the text searched, its kind
-	// filter and the other filters, kept when the user types a new text.
-	Query string
-	Kind  string
-	Keep  []Field
+	// Search is set by the kernel's search page only: the search shown,
+	// kept in the search panel. Elsewhere the panel starts from the scope of
+	// the page.
+	Search *SearchState
+
+	sources []Source
 }
 
-// Field is a hidden field of a form.
-type Field struct{ Name, Value string }
+// SearchState is a search as the panel shows it.
+type SearchState struct {
+	Query    string
+	From, To string
+	Kinds    map[string]bool // kinds of the library searched
+	Sources  map[string]bool // online sources searched
+}
 
 // SearchPath is the address of the kernel's search page.
 const SearchPath = "/recherche"
@@ -35,20 +41,11 @@ const SearchPath = "/recherche"
 // title of the section that lists it.
 type Scope struct{ Kind, Title string }
 
-// Scope returns the search scope of the page: the kind listed by the
-// section holding the page, or the filter of the search shown. A page of no
-// such section searches everything (nil).
+// Scope returns the kind listed by the section holding the page: a search
+// started there looks only for it. Nil elsewhere.
 func (s Shell) Scope() *Scope {
 	if s.path == SearchPath {
-		if s.Kind == "" {
-			return nil
-		}
-		for _, e := range s.Nav {
-			if e.Lists == s.Kind {
-				return &Scope{Kind: e.Lists, Title: e.Title}
-			}
-		}
-		return &Scope{Kind: s.Kind, Title: s.Kind}
+		return nil
 	}
 	for _, it := range s.Main() {
 		if it.Current && it.Lists != "" {
@@ -58,11 +55,77 @@ func (s Shell) Scope() *Scope {
 	return nil
 }
 
+// Choice is a box of the search filters.
+type Choice struct {
+	Value, Title string
+	Checked      bool
+}
+
+// SearchKinds lists the kinds of the library the filters offer: those the
+// sections list, checked as the search shown, or as the scope of the page.
+func (s Shell) SearchKinds() []Choice {
+	scope := s.Scope()
+	seen := map[string]bool{}
+	var out []Choice
+	for _, e := range s.Nav {
+		if e.Lists == "" || e.Kind != SectionMain || seen[e.Lists] {
+			continue
+		}
+		seen[e.Lists] = true
+		c := Choice{Value: e.Lists, Title: e.Title, Checked: true}
+		switch {
+		case s.Search != nil:
+			c.Checked = s.Search.Kinds[e.Lists]
+		case scope != nil:
+			c.Checked = scope.Kind == e.Lists
+		}
+		out = append(out, c)
+	}
+	return out
+}
+
+// SearchSources lists the online sources the filters offer.
+func (s Shell) SearchSources() []Choice {
+	var out []Choice
+	for _, src := range s.sources {
+		c := Choice{Value: src.ID, Title: src.Name, Checked: true}
+		if s.Search != nil {
+			c.Checked = s.Search.Sources[src.ID]
+		}
+		out = append(out, c)
+	}
+	return out
+}
+
+// Query is the text of the search shown, "" elsewhere.
+func (s Shell) Query() string {
+	if s.Search == nil {
+		return ""
+	}
+	return s.Search.Query
+}
+
+// FromYear and ToYear are the year filters of the search shown.
+func (s Shell) FromYear() string {
+	if s.Search == nil {
+		return ""
+	}
+	return s.Search.From
+}
+
+func (s Shell) ToYear() string {
+	if s.Search == nil {
+		return ""
+	}
+	return s.Search.To
+}
+
 // NewShell prepares the frame of a page answering req.
 func NewShell(req *http.Request, services Services, title string, scripts ...string) Shell {
 	s := Shell{Title: title, Scripts: scripts}
 	if services != nil {
 		s.Nav = services.Navigation()
+		s.sources = services.Sources()
 	}
 	if req != nil {
 		// The kernel removes /x/<id> from URL.Path before calling the
@@ -122,6 +185,8 @@ var shell = template.Must(template.New("shell").Parse(`
 <script src="/noyau/apparence.js"></script>
 <script type="module" src="/noyau/mosaune.js"></script>
 <script type="module" src="/noyau/interface.js"></script>
+<script type="module" src="/noyau/notifications.js"></script>
+<script type="module" src="/noyau/recherche.js"></script>
 {{- range .Scripts}}
 <script type="module" src="{{.}}"></script>
 {{- end}}
@@ -131,17 +196,8 @@ var shell = template.Must(template.New("shell").Parse(`
 <nav class="mosaune-barre" aria-label="Navigation principale">
 <a class="mosaune-logo" href="/"><span class="mosaune-logo-marque" aria-hidden="true"></span>Mosaune</a>
 <button type="button" class="mosaune-barre-bascule" data-icone="barre-reduire" data-mosaune-barre-bascule aria-label="Réduire la barre latérale" title="Réduire la barre latérale" hidden></button>
-<form class="mosaune-recherche" role="search" method="get" action="/recherche">
-{{- with .Scope}}
-<input type="hidden" name="type" value="{{.Kind}}">
-{{- end}}
-{{- range .Keep}}
-<input type="hidden" name="{{.Name}}" value="{{.Value}}">
-{{- end}}
-<label class="mosaune-recherche-champ" data-icone="recherche"><span class="mosaune-invisible">Rechercher{{with .Scope}} dans {{.Title}}{{end}}</span><input type="search" name="q" value="{{.Query}}" placeholder="{{with .Scope}}Rechercher dans {{.Title}}{{else}}Rechercher{{end}}" maxlength="200" autocomplete="off" enterkeyhint="search"></label>
-</form>
-<a class="mosaune-recherche-lien" href="/recherche" data-icone="recherche" aria-label="Rechercher" title="Rechercher"></a>
 <ul class="mosaune-barre-liens">
+<li><button type="button" class="mosaune-recherche-bouton" data-icone="recherche" popovertarget="mosaune-recherche" aria-keyshortcuts="/ Control+K" title="Rechercher (/ ou Ctrl+K)">Rechercher<kbd aria-hidden="true">/</kbd></button></li>
 <li><a href="/" data-icone="accueil"{{if .Home}} aria-current="page"{{end}}>Accueil</a></li>
 {{- range .Main}}
 <li><a href="{{.Href}}" data-icone="{{.Icon}}"{{if .Current}} aria-current="page"{{end}}>{{.Title}}</a></li>
@@ -156,7 +212,36 @@ var shell = template.Must(template.New("shell").Parse(`
 </ul>
 {{- end}}
 </nav>
-<main id="contenu" class="mosaune-contenu">
+<div id="mosaune-recherche" class="mosaune-recherche" popover aria-label="Recherche">
+<form class="mosaune-recherche-forme" role="search" method="get" action="/recherche">
+<input type="hidden" name="filtres" value="1">
+<label class="mosaune-recherche-champ" data-icone="recherche"><span class="mosaune-invisible">Rechercher</span><input type="search" name="q" value="{{.Query}}" placeholder="{{with .Scope}}Rechercher dans {{.Title}}{{else}}Rechercher{{end}}" maxlength="200" autocomplete="off" spellcheck="false" enterkeyhint="search" role="combobox" aria-expanded="false" aria-controls="mosaune-recherche-resultats" aria-autocomplete="list"></label>
+<button type="button" class="mosaune-recherche-filtre" data-icone="filtre" popovertarget="mosaune-recherche-menu" aria-label="Filtres de la recherche" title="Filtres"></button>
+<div id="mosaune-recherche-menu" class="mosaune-menu" popover>
+<p class="mosaune-menu-titre">Rechercher dans</p>
+{{- with .SearchKinds}}
+<fieldset class="mosaune-menu-groupe"><legend>Bibliothèque</legend>
+{{- range .}}
+<label class="mosaune-menu-choix"><input type="checkbox" name="type" value="{{.Value}}"{{if .Checked}} checked{{end}}>{{.Title}}</label>
+{{- end}}
+</fieldset>
+{{- end}}
+{{- with .SearchSources}}
+<fieldset class="mosaune-menu-groupe"><legend>En ligne</legend>
+{{- range .}}
+<label class="mosaune-menu-choix"><input type="checkbox" name="source" value="{{.Value}}"{{if .Checked}} checked{{end}}>{{.Title}}</label>
+{{- end}}
+</fieldset>
+{{- end}}
+<fieldset class="mosaune-menu-groupe mosaune-menu-annees"><legend>Années</legend>
+<label><span class="mosaune-invisible">De l’année</span><input type="text" name="de" value="{{.FromYear}}" placeholder="De" inputmode="numeric" pattern="[0-9]{4}" maxlength="4" autocomplete="off"></label>
+<span aria-hidden="true">–</span>
+<label><span class="mosaune-invisible">À l’année</span><input type="text" name="a" value="{{.ToYear}}" placeholder="À" inputmode="numeric" pattern="[0-9]{4}" maxlength="4" autocomplete="off"></label>
+</fieldset>
+</div>
+</form>
+<div id="mosaune-recherche-resultats" class="mosaune-recherche-resultats" role="listbox" aria-label="Résultats de la recherche"></div>
+</div><main id="contenu" class="mosaune-contenu">
 {{- end}}
 {{- define "fin"}}
 </main>

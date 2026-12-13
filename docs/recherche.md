@@ -1,6 +1,6 @@
-# Index et recherche
+# Index, recherche et notifications
 
-Le noyau tient l’**index** de ce que le serveur possède. Il ne connaît ni les films, ni les séries, ni la musique : chaque extension y publie ses propres éléments, et la recherche du noyau les lit tous. Une future rubrique Séries ou Musique n’aura qu’à publier les siens.
+Le noyau tient l’**index** de ce que le serveur possède et la **recherche**. Il ne connaît ni les films, ni les séries, ni la musique : chaque extension publie ses éléments, et les sources en ligne (TMDB) ajoutent leurs résultats. Une future rubrique Séries ou Musique n’aura qu’à publier les siens.
 
 ## Index (`extension.Catalog`)
 
@@ -8,19 +8,24 @@ Le noyau tient l’**index** de ce que le serveur possède. Il ne connaît ni le
 - Un élément (`extension.Item`) a un identifiant stable dans l’extension, un type (`film`…), un titre, une année facultative, d’autres titres à chercher aussi (titre lu dans le dossier quand l’utilisateur l’a changé) et l’adresse de sa page.
 - Un élément au nom ou à l’adresse invalide, sans titre, ou en double, est ignoré.
 - Retirer une extension retire ses éléments de l’index au même moment que ses pages ; un appel tardif de l’extension qui s’arrête ne change plus rien.
-- Les autres extensions lisent l’index avec `Services.Library(type)` et `Services.Entry(référence)`. La référence d’un élément est `<extension>/<identifiant>` (par exemple `films/3da9fb483f342150`). TMDB s’en sert pour savoir quels films suggérés sont dans la bibliothèque.
-- L’index vit en mémoire et se reconstruit au démarrage, à partir de ce que publient les extensions : il n’a pas de fichier à lui.
+- Les autres extensions lisent l’index avec `Services.Library(type)` et `Services.Entry(référence)`. La référence d’un élément est `<extension>/<identifiant>` (par exemple `films/3da9fb483f342150`).
+- **Images** : une extension qui implémente `extension.Illustrator` donne l’image d’un élément (TMDB : l’affiche du film). `Services.Image(référence)` la demande ; Films s’en sert pour sa liste, la recherche pour ses résultats. Seuls des chemins de ce serveur sont acceptés.
+- L’index vit en mémoire et se reconstruit au démarrage, à partir de ce que publient les extensions.
 
-## Recherche (`/recherche`)
+## Recherche
 
-- Le champ est en haut de la barre latérale. Barre réduite : une icône qui mène à la page de recherche. Sur téléphone : une ligne sous la barre du haut.
-- **Filtre automatique** : lancée depuis une rubrique qui déclare un type (`Section.Lists`, par exemple Films), la recherche se limite à ce type. Le champ l’annonce (« Rechercher dans Films »).
-- **Filtres manuels** : sur la page de résultats, chaque filtre actif est une pastille qu’on retire d’un clic ; le bouton « + Filtre » ouvre une fenêtre pour choisir le type, les années (de, à) et le tri (pertinence, titre, plus récents, plus anciens).
-- Chaque mot tapé doit commencer un mot du titre (ou d’un autre titre), sans tenir compte de la casse, des accents ni de la ponctuation. En pertinence, le titre exact passe d’abord, puis les titres qui commencent par les mots tapés.
-- Une valeur inutilisable (année hors 1870–2200, tri inconnu, type qu’aucune rubrique ne liste) est ignorée **et signalée** sur la page.
-- 500 résultats au plus sont affichés ; le nombre total est indiqué.
+- **Ouvrir** : bouton « Rechercher » en haut de la barre latérale (une loupe quand la barre est réduite ou sur téléphone), touche `/` ou Ctrl+K. Un panneau s’ouvre en haut de l’écran ; Échap ou un clic à côté le ferme.
+- **En direct** : les résultats arrivent pendant la frappe (après un court temps d’arrêt) : la bibliothèque d’abord, puis chaque source en ligne (« Sur TMDB »), chaque résultat avec son affiche quand elle est connue. Flèches haut et bas pour choisir, Entrée pour ouvrir. Entrée sans choix, ou « Voir tous les résultats », mène à la page `/recherche`.
+- **Filtre** : le bouton à droite du champ ouvre un petit menu « Rechercher dans » : les types de la bibliothèque (Films…), les sources en ligne (TMDB), et les années. Lancée depuis une rubrique qui déclare un type (`Section.Lists`), la recherche ne coche que ce type ; ailleurs tout est coché.
+- **Sources en ligne** (`extension.Searcher`) : le noyau les interroge en même temps, 5 secondes au plus chacune. Une source qui échoue ou ne répond pas à temps est signalée à sa place, sans bloquer les autres. Un résultat dont l’adresse ou l’image ne viennent pas de ce serveur est écarté (sauf un lien `https` marqué externe, ouvert dans un nouvel onglet).
+- Chaque mot tapé doit commencer un mot du titre (ou d’un autre titre), sans tenir compte de la casse, des accents ni de la ponctuation. Le titre exact passe d’abord, puis les titres qui commencent par les mots tapés.
+- Une valeur inutilisable (année hors 1870–2200, type ou source inconnus) est ignorée **et signalée** par une notification.
+- Adresses : `GET /recherche` (page) et `GET /api/recherche` (panneau, JSON). Paramètres : `q`, `type` et `source` répétés, `de`, `a`, `tri`, et `filtres=1` quand les cases décochées comptent.
 
-## Pas encore fait
+## Notifications (`/noyau/notifications.js`)
 
-- Images dans les résultats (jaquettes teintées pour l’instant, comme la liste des films).
-- Résultats hors bibliothèque (par exemple TMDB) et filtres par genre, qui demandent que la source des fiches enrichisse l’index.
+- Petite bulle en haut au centre, un peu transparente, qui disparaît après 5 secondes (9 pour une erreur). Une barre fine montre le temps restant.
+- Survolée, ou sélectionnée au clavier, elle reste. La croix la ferme tout de suite. Un clic sur le texte le copie dans le presse-papiers (« Copié »).
+- Un texte très long est coupé à quatre lignes ; il se déroule au survol (un tiers de l’écran au plus) et la copie le reprend en entier. Quatre bulles au plus à la fois.
+- Depuis le serveur : un élément `data-mosaune-notification="info|erreur"` devient une bulle ; `data-mosaune-retirer="etat"` retire ce paramètre de l’adresse, pour qu’un rechargement ne remontre rien. Sans script, l’élément reste affiché dans la page.
+- Depuis un script : `document.dispatchEvent(new CustomEvent("mosaune:notifier", { detail: { texte, type } }))`.

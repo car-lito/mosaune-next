@@ -557,6 +557,147 @@ func (e *Extensions) Library(kind string) []extension.Entry { return e.catalog.l
 // Entry implements extension.Services.
 func (e *Extensions) Entry(ref string) (extension.Entry, bool) { return e.catalog.entry(ref) }
 
+// held is a running extension taken for a call outside HTTP: its removal
+// waits for done, and ctx is cancelled if it is removed meanwhile.
+type held struct {
+	id   string
+	run  extension.Running
+	ctx  context.Context
+	done func()
+}
+
+// hold takes the running extensions, in the order of this image, for calls
+// made without the lock (the call may take time, or call Services).
+func (e *Extensions) hold(ctx context.Context) []held {
+	e.mu.RLock()
+	defer e.mu.RUnlock()
+	var out []held
+	for _, id := range e.order {
+		in := e.running[id]
+		if in == nil {
+			continue
+		}
+		in.requests.Add(1)
+		c, cancel := context.WithCancel(ctx)
+		stop := context.AfterFunc(in.ctx, cancel)
+		out = append(out, held{id: id, run: in.run, ctx: c, done: func() {
+			stop()
+			cancel()
+			in.requests.Done()
+		}})
+	}
+	return out
+}
+
+func release(list []held) {
+	for _, h := range list {
+		h.done()
+	}
+}
+
+// Image implements extension.Services: the first image an Illustrator gives
+// for the item.
+func (e *Extensions) Image(ref string) string {
+	entry, ok := e.catalog.entry(ref)
+	if !ok {
+		return ""
+	}
+	list := e.hold(context.Background())
+	defer release(list)
+	for _, h := range list {
+		if il, ok := h.run.(extension.Illustrator); ok {
+			if img := il.Image(entry); safePath(img) {
+				return img
+			}
+		}
+	}
+	return ""
+}
+
+// Sources implements extension.Services.
+func (e *Extensions) Sources() []extension.Source {
+	e.mu.RLock()
+	defer e.mu.RUnlock()
+	var out []extension.Source
+	for _, id := range e.order {
+		if in := e.running[id]; in != nil {
+			if s, ok := in.run.(extension.Searcher); ok {
+				out = append(out, extension.Source{ID: id, Name: s.SearchName()})
+			}
+		}
+	}
+	return out
+}
+
+// sourceResults are the results of one Searcher.
+type sourceResults struct {
+	Source  extension.Source
+	Results []extension.Result
+	Problem string
+}
+
+// searchSources asks the chosen Searchers at the same time, each within
+// the time given.
+func (e *Extensions) searchSources(ctx context.Context, ids map[string]bool, text string, limit int, wait time.Duration) []sourceResults {
+	list := e.hold(ctx)
+	defer release(list)
+	var out []sourceResults
+	var wg sync.WaitGroup
+	for _, h := range list {
+		s, ok := h.run.(extension.Searcher)
+		if !ok || !ids[h.id] {
+			continue
+		}
+		out = append(out, sourceResults{Source: extension.Source{ID: h.id, Name: s.SearchName()}})
+		i := len(out) - 1
+		wg.Add(1)
+		go func(h held, s extension.Searcher) {
+			defer wg.Done()
+			c, cancel := context.WithTimeout(h.ctx, wait)
+			defer cancel()
+			found, err := s.Search(c, text, limit)
+			if err != nil {
+				if c.Err() == context.DeadlineExceeded {
+					out[i].Problem = "pas de réponse à temps"
+				} else {
+					out[i].Problem = err.Error()
+				}
+				return
+			}
+			kept := []extension.Result{}
+			for _, r := range found {
+				if strings.TrimSpace(r.Title) == "" || !resultHref(r) {
+					continue
+				}
+				if !safePath(r.Image) {
+					r.Image = ""
+				}
+				kept = append(kept, r)
+				if len(kept) == limit {
+					break
+				}
+			}
+			out[i].Results = kept
+		}(h, s)
+	}
+	wg.Wait()
+	return out
+}
+
+// safePath accepts "" or a path of this server, never another site.
+func safePath(p string) bool {
+	return p == "" || (strings.HasPrefix(p, "/") && !strings.HasPrefix(p, "//") && !strings.ContainsAny(p, "\\\"'<> ") && !strings.Contains(p, ".."))
+}
+
+// resultHref accepts a path of this server, or an https address of another
+// site marked External.
+func resultHref(r extension.Result) bool {
+	if r.External {
+		return strings.HasPrefix(r.Href, "https://") && !strings.ContainsAny(r.Href, "\\\"'<> ")
+	}
+	return r.Href != "" && safePath(r.Href)
+}
+
 // search lists the items of the index matching q.
 func (e *Extensions) search(q query) []extension.Entry { return e.catalog.search(q) }
 

@@ -87,7 +87,7 @@ document.addEventListener("submit", async (ev) => {
   else cible.replaceChildren(...noeuds(texte));
 });
 
-const PLACES = new Set(["fond", "affiche", "titre", "sous-titre", "meta", "onglets"]);
+const PLACES = new Set(["fond", "affiche", "titre", "sous-titre", "meta", "onglets", "suite"]);
 
 function tout() {
   for (const el of document.querySelectorAll("[data-mosaune-fiche-film]:not([data-mosaune-fiche-chargee])")) remplir(el);

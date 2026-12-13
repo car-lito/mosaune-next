@@ -83,6 +83,8 @@ const VideoPlayer = "lecteur-video"
 //	data-mosaune-fiche-meta        list of short facts: year, length, genres, rating
 //	data-mosaune-fiche-onglets     place, in the tabs of the edit window, for
 //	                               the source's tabs (.mosaune-onglet)
+//	data-mosaune-fiche-suite       empty block under the page, full width:
+//	                               rows of cast and suggested films
 //
 // The forms of those tabs send the browser back to the film's page with
 // ?etat=enregistre, or ?probleme=conflit (shown before another change) or
@@ -154,6 +156,11 @@ type Services interface {
 	Library(kind string) []Entry
 	// Entry finds an item of the index by its Ref.
 	Entry(ref string) (Entry, bool)
+	// Image returns the image of an item of the index given by an
+	// Illustrator, or "". It must not be called from Start.
+	Image(ref string) string
+	// Sources lists the running Searchers, for the search filters.
+	Sources() []Source
 }
 
 // Section is an entry the extension adds to the side bar and the home page.

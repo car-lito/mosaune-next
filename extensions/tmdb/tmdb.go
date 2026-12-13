@@ -71,6 +71,8 @@ type running struct {
 	films map[string]filmState
 	dirty bool // changes not written yet
 
+	searches searchCache
+
 	stop context.CancelFunc
 	wg   sync.WaitGroup
 }
@@ -330,10 +332,10 @@ var settingsTemplate = extension.Page("settings", template.FuncMap{
 {{- template "debut" .Shell}}
 <header class="mosaune-entete"><h1>TMDB</h1></header>
 {{- with .Message}}
-<p id="message" class="mosaune-alerte mosaune-bloc" role="status">{{.}}</p>
+<p id="message" class="mosaune-alerte mosaune-bloc" role="status" data-mosaune-notification="info" data-mosaune-retirer="etat">{{.}}</p>
 {{- end}}
 {{- with .Problem}}
-<p id="probleme" class="mosaune-alerte mosaune-bloc" role="alert"><strong>Problème :</strong> {{.}}</p>
+<p id="probleme" class="mosaune-alerte mosaune-bloc" role="alert" data-mosaune-notification="erreur"><strong>Problème :</strong> {{.}}</p>
 {{- end}}
 <div class="mosaune-colonnes">
 <section class="mosaune-panneau">
