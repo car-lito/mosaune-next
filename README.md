@@ -36,17 +36,18 @@ node tests/navigateur/lecteur.mjs http://127.0.0.1:47841 <chemin de Chrome ou Br
   - Il donne à chaque extension un dossier de données privé et le dossier médias en lecture seule. Il monte ses pages sous `/x/<id>/` et affiche ses rubriques.
   - Il refuse les formulaires envoyés depuis un autre site, pour lui comme pour les extensions.
   - Il ne contient aucune règle propre aux films. Les responsabilités communes y entrent lorsqu’un parcours concret en a besoin.
-- **Contrat d’extension** (`internal/extension`, version 1) : manifeste, démarrage, pages, rubriques, arrêt, capacités.
+- **Contrat d’extension** (`internal/extension`, version 2, publiée par `/api/extensions`) : manifeste, démarrage, pages, rubriques, arrêt, capacités.
   - Les extensions sont pour l’instant du code Go approuvé, compilé dans l’image (`cmd/mosaune/extensions.go`).
   - Être compilée rend une extension *installable*, pas installée : le propriétaire l’installe depuis la page.
   - La retirer coupe ses pages immédiatement et efface ses données, jamais les médias.
   - Une extension peut fournir une capacité (`Provides`) ou en avoir besoin (`Needs`). Le noyau installe un fournisseur avec l’extension qui en a besoin. Il refuse de retirer un fournisseur encore nécessaire, et retire avec elle un fournisseur installé seulement pour elle.
+  - Une capacité dont le protocole change de façon incompatible prend une nouvelle version, écrite après son nom (`fiche-film@2`) ; la version 1 n’a pas de suffixe. Les noms sont comparés en entier : un fournisseur de l’ancienne version n’est jamais choisi pour la nouvelle. Les extensions d’une image sont compilées avec le noyau et partagent toujours la version de son contrat.
 - **Pages et thèmes** : une coquille commune (barre latérale des rubriques installées) et des thèmes remplaçables faits seulement de jetons (couleurs, polices, arrondis, icônes), en mode clair et sombre. `/noyau/mosaune.js` garde le lecteur en vie pendant la navigation. Les pages n’acceptent ni script ni style intégrés. Voir [docs/themes.md](docs/themes.md).
 - **Films** (`extensions/films`). Une seule extension possède sa rubrique, les règles de classement, l’indexation des films, leurs fiches et l’envoi du fichier à lire. Ces éléments vivent dans plusieurs fichiers du paquet. Un contributeur peut modifier Films ou fournir une autre extension qui la remplace ; pour l’instant, cela passe par une autre image.
 - **Lecteur vidéo** (`extensions/lecteur`), capacité `lecteur-video`, partagé par Films et bientôt Séries.
   - Le navigateur décode ; toutes les commandes visibles sont celles de Mosaune et se règlent par le thème.
   - Choix de la base, formats lus directement ou à convertir, options prévues : [docs/lecteur.md](docs/lecteur.md).
-- **Fournisseurs.** TMDB (`extensions/tmdb`, capacité `fiche-film`) est une extension indépendante. Une collection locale reste consultable quand il est absent, sans clé ou injoignable. Clé, recherche, cache et limites : [docs/tmdb.md](docs/tmdb.md).
+- **Fournisseurs.** TMDB (`extensions/tmdb`, capacité `fiche-film@2`) est une extension indépendante. Une collection locale reste consultable quand il est absent, sans clé ou injoignable. Clé, recherche, cache et limites : [docs/tmdb.md](docs/tmdb.md).
 - **Lecture audio.** Musique apportera le lecteur audio, remplaçable lui aussi.
 - **Interface.** Organisation proche des serveurs multimédias connus (barre latérale, grille de jaquettes, fiche riche), avec une identité propre. Quatre thèmes d’essai sont à comparer sur la vraie interface. Les règles de classement et de lecture restent indépendantes de la présentation.
 

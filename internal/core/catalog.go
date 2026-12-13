@@ -63,7 +63,7 @@ func (p *publisher) Publish(items []extension.Item) {
 	seen := map[string]bool{}
 	for _, it := range items {
 		it.Title = strings.TrimSpace(it.Title)
-		if !extension.ValidItemID(it.ID) || !extension.ValidCapability(it.Kind) || seen[it.ID] ||
+		if !extension.ValidItemID(it.ID) || !extension.ValidKind(it.Kind) || seen[it.ID] ||
 			it.Title == "" || !utf8.ValidString(it.Title) || utf8.RuneCountInString(it.Title) > maxItemTitle ||
 			strings.Contains(it.Path, "//") || strings.Contains(it.Path, "..") {
 			continue

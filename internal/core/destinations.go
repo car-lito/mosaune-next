@@ -139,7 +139,7 @@ func checkResult(r extension.Result) (extension.Result, bool) {
 	if r.Year < 0 || r.Year > 9999 {
 		r.Year = 0
 	}
-	if r.Kind != "" && !extension.ValidCapability(r.Kind) {
+	if r.Kind != "" && !extension.ValidKind(r.Kind) {
 		r.Kind = ""
 	}
 	if r.External {

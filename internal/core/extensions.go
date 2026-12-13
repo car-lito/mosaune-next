@@ -71,6 +71,10 @@ type ExtensionState struct {
 	Running   bool                `json:"running"`
 	Problem   string              `json:"problem,omitempty"`
 	Sections  []extension.Section `json:"sections,omitempty"`
+	// Provides and Needs: the capabilities of its manifest, with their
+	// versions ("fiche-film@2").
+	Provides []string `json:"provides,omitempty"`
+	Needs    []string `json:"needs,omitempty"`
 	// Auto: installed only because another extension needs it.
 	Auto bool `json:"auto,omitempty"`
 	// UsedBy names the installed extensions that need this one; it cannot
@@ -507,7 +511,8 @@ func (e *Extensions) States() []ExtensionState {
 	var out []ExtensionState
 	for _, id := range e.order {
 		m := e.available[id].Manifest()
-		st := ExtensionState{ID: id, Name: m.Name, Summary: m.Summary, Available: true, Installed: e.isInstalled(id), Problem: e.problems[id]}
+		st := ExtensionState{ID: id, Name: m.Name, Summary: m.Summary, Available: true, Installed: e.isInstalled(id), Problem: e.problems[id],
+			Provides: m.Provides, Needs: m.Needs}
 		for _, entry := range e.installed {
 			if entry.ID == id {
 				st.Auto = entry.Auto

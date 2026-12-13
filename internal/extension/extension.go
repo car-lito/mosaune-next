@@ -21,8 +21,15 @@ import (
 )
 
 // Contract is the version of this contract. It changes when a change would
-// break an existing extension.
-const Contract = 1
+// break an existing extension: version 2 replaced, in 0.8.0, the presence
+// service by the kernel's index (Services.Library, Entry, CommitEntry,
+// Image). /api/extensions publishes it.
+//
+// The extensions of an image are built with the kernel, against this very
+// package: they always share its version. A capability, which an extension
+// of another origin could provide, carries its own version (see
+// Manifest.Provides).
+const Contract = 2
 
 // Manifest describes an extension before it is installed.
 type Manifest struct {
@@ -32,6 +39,12 @@ type Manifest struct {
 	// Provides lists the capabilities this extension offers to others, for
 	// example VideoPlayer. Any extension providing a capability can replace
 	// another one: users of the capability know only its contract.
+	//
+	// A capability whose protocol changes in a way its users cannot follow
+	// gets a new version, written after its name: "fiche-film@2". Version 1
+	// has no suffix. Names are compared whole: a provider of "fiche-film"
+	// (version 1) is never chosen for a user of "fiche-film@2". A provider
+	// that still speaks an older version as well lists each version.
 	Provides []string
 	// Needs lists the capabilities this extension uses. Installing it also
 	// installs a provider from this image when none is installed; a provider
@@ -90,7 +103,11 @@ const VideoPlayer = "lecteur-video"
 // The forms of those tabs send the browser back to the film's page with
 // ?etat=enregistre, or ?probleme=conflit (shown before another change) or
 // ?probleme=echec; the page shows a fixed message for each.
-const FilmDetails = "fiche-film"
+//
+// Version 2 (0.8.0): data-element names an entry of the kernel's index;
+// version 1 received the title and year read from the folder and a presence
+// service that no longer exists.
+const FilmDetails = "fiche-film@2"
 
 // StaticFiles serves the page files of the kernel or of an extension. The
 // type of scripts and style sheets is fixed here rather than taken from the
@@ -111,10 +128,17 @@ func StaticFiles(files fs.FS) http.Handler {
 	})
 }
 
-// ValidCapability reports whether name can be used as a capability.
-func ValidCapability(name string) bool { return validID.MatchString(name) }
+// ValidCapability reports whether name can be used as a capability: a name,
+// followed by "@<version>" from version 2 on (see Manifest.Provides).
+func ValidCapability(name string) bool { return validCapability.MatchString(name) }
 
-var validID = regexp.MustCompile(`^[a-z][a-z0-9-]{0,31}$`)
+// ValidKind reports whether name can be used as a kind of item (KindFilm…).
+func ValidKind(name string) bool { return validID.MatchString(name) }
+
+var (
+	validID         = regexp.MustCompile(`^[a-z][a-z0-9-]{0,31}$`)
+	validCapability = regexp.MustCompile(`^[a-z][a-z0-9-]{0,31}(@([2-9]|[1-9][0-9]{1,2}))?$`)
+)
 
 // ValidID reports whether id can be used as an extension identifier.
 func ValidID(id string) bool { return validID.MatchString(id) }

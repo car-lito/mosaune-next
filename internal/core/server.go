@@ -178,7 +178,7 @@ func (s *Server) extensionsJSON(w http.ResponseWriter, _ *http.Request) {
 		Contract   int              `json:"contract"`
 		Problem    string           `json:"problem,omitempty"`
 		Extensions []ExtensionState `json:"extensions"`
-	}{Contract: 1, Extensions: []ExtensionState{}}
+	}{Contract: extension.Contract, Extensions: []ExtensionState{}}
 	if s.Extensions != nil {
 		out.Problem = s.Extensions.FileProblem()
 		if states := s.Extensions.States(); states != nil {

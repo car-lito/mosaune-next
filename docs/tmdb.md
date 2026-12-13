@@ -1,6 +1,6 @@
 # TMDB
 
-L’extension `tmdb` (`extensions/tmdb`) complète la fiche locale d’un film avec les données de TMDB : titre, titre original, date de sortie, durée, genres, réalisation, distribution avec photos, note, résumé, affiche et image de fond. Elle remplit les emplacements que la page de Films déclare (voir `extension.FilmDetails`). Elle fournit la capacité `fiche-film`. Films ne l’exige pas : sans elle, ou sans clé, la fiche locale et la lecture restent identiques.
+L’extension `tmdb` (`extensions/tmdb`) complète la fiche locale d’un film avec les données de TMDB : titre, titre original, date de sortie, durée, genres, réalisation, distribution avec photos, note, résumé, affiche et image de fond. Elle remplit les emplacements que la page de Films déclare (voir `extension.FilmDetails`). Elle fournit la capacité `fiche-film@2` : la version 2, depuis la 0.8.0, désigne le film par sa référence dans l’index du noyau ; un fournisseur de l’ancienne version (`fiche-film`, titre et année) n’est plus choisi. Films ne l’exige pas : sans elle, ou sans clé, la fiche locale et la lecture restent identiques.
 
 This product uses the TMDB API but is not endorsed or certified by TMDB. La mention figure sur la page de réglages et sous chaque fiche, avec un lien vers TMDB.
 
@@ -30,7 +30,7 @@ This product uses the TMDB API but is not endorsed or certified by TMDB. La ment
 
 ## Dans la page d’un film
 
-Films ajoute `<div data-mosaune-fiche-film data-element="films/…" data-externe="…">` et charge `fiche.js` quand un fournisseur de `fiche-film` est installé (contrat dans `extension.FilmDetails`). Le script demande le fragment de fiche à l’extension et l’insère sans exécuter de code. Il fonctionne aussi pendant la navigation sur place avec le bandeau du lecteur.
+Films ajoute `<div data-mosaune-fiche-film data-element="films/…" data-externe="…">` et charge `fiche.js` quand un fournisseur de `fiche-film@2` est installé (contrat dans `extension.FilmDetails`). Le script demande le fragment de fiche à l’extension et l’insère sans exécuter de code. Il fonctionne aussi pendant la navigation sur place avec le bandeau du lecteur.
 
 - **Note** : la note des membres de TMDB, sur 10, suivie de l’étiquette « TMDB » qui en donne la source.
 - **Liens vers le site de TMDB** (« Voir sur TMDB ») : ils s’ouvrent dans un nouvel onglet (`target="_blank" rel="noopener noreferrer"`), Mosaune reste ouvert.
