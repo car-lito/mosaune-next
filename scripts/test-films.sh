@@ -111,8 +111,13 @@ has "$(page /x/tmdb/)" "Clé enregistrée : <strong>non</strong>" "réglages TMD
 has "$(page /)" '<a href="/x/tmdb/" data-icone="reglages">TMDB</a>' "TMDB dans les réglages de la barre"
 detail=$(page "/x/films/$fiche")
 has "$detail" '<script type="module" src="/x/tmdb/fiche.js"></script>' "fiche : script TMDB"
-has "$detail" 'data-mosaune-fiche-film data-titre="Film d&#39;essai" data-annee="2026"' "fiche : emplacement TMDB"
-has "$(page "/x/tmdb/films/fiche?titre=Film%20d%27essai&annee=2026")" "Aucune clé TMDB" "fiche TMDB sans clé"
+film_id=${fiche#fiche/}
+has "$detail" "data-mosaune-fiche-film data-element=\"films/$film_id\" data-externe=\"../externe/\"" "fiche : emplacement TMDB"
+has "$detail" 'data-mosaune-fiche-onglets' "fiche : place des onglets TMDB"
+has "$(page "/x/tmdb/films/fiche?element=films%2F$film_id")" "Aucune clé TMDB" "fiche TMDB sans clé"
+has "$(page /x/films/externe/603)" 'data-mosaune-fiche-film data-reference="603"' "page d'un film hors bibliothèque"
+# Recherche du noyau : l'index publié par Films.
+has "$(page "/recherche?q=essai&type=film")" "href=\"/x/films/$fiche\"" "recherche : film trouvé"
 [ "$(code /x/tmdb/fiche.js)" = 200 ] || fail "script TMDB servi"
 [ "$(post /x/tmdb/cle)" = 400 ] || fail "formulaire de clé vide refusé"
 sudo test ! -e "$data/extensions/tmdb/cle.json" || fail "clé écrite sans saisie"
