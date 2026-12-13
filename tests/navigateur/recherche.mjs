@@ -62,7 +62,8 @@ const serveur = createServer(async (req, res) => {
     const q = url.searchParams.get("q") || "";
     await attendre(delai(q));
     if (q.startsWith("erreur")) return envoyer(500, "application/json", "{}");
-    return envoyer(200, "application/json", JSON.stringify({ library: { total: 1, items: [{ title: `Résultat ${q}`, href: `/resultat/${encodeURIComponent(q)}` }] }, sources: [], all: `/recherche?q=${encodeURIComponent(q)}` }));
+    const notes = q.startsWith("note") ? ["Année de début invalide (quatre chiffres, de 1870 à 2200) : ignorée."] : undefined;
+    return envoyer(200, "application/json", JSON.stringify({ library: { total: 1, items: [{ title: `Résultat ${q}`, href: `/resultat/${encodeURIComponent(q)}` }] }, sources: [], all: `/recherche?q=${encodeURIComponent(q)}`, notes }));
   }
   if (url.pathname === "/x/tmdb/films/correspondances") {
     const t = url.searchParams.get("titre") || "";
@@ -106,6 +107,11 @@ try {
   await page.jusqua(`${titres} === "Résultat vite" && !${RES}.hasAttribute("aria-busy")`, "panneau : la dernière saisie s’affiche après une erreur en cours");
   await attendre(LENT + 300);
   page.verifier((await page.eval(`${titres} === "Résultat vite" && !${RES}.textContent.includes("n’a pas abouti")`)), "panneau : l’erreur arrivée après est ignorée", await page.eval(`${RES}.textContent`));
+
+  // Les valeurs ignorées par le serveur sont dites dans le panneau (#16).
+  await remplacer("note");
+  await page.jusqua(`${titres} === "Résultat note"`, "panneau : résultats avec une note");
+  page.verifier(await page.eval(`${RES}.querySelector('.mosaune-recherche-note[role="status"]')?.textContent.startsWith("Année de début invalide")`), "panneau : la note du serveur est affichée");
 
   // 3. Un choix fait au clavier n’est plus ouvert par Entrée dès que la
   // saisie change : Entrée mène à la recherche complète du nouveau texte.

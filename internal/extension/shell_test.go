@@ -98,7 +98,8 @@ func TestShellSearchPanel(t *testing.T) {
 		`placeholder="Rechercher dans Films"`,
 		`popovertarget="mosaune-recherche-menu"`,
 		`<label class="mosaune-menu-choix"><input type="checkbox" name="type" value="film" checked>Films</label>`,
-		`<label class="mosaune-menu-choix"><input type="checkbox" name="source" value="tmdb" checked>TMDB</label>`,
+		// From a section, the search stays in the library (#16).
+		`<label class="mosaune-menu-choix"><input type="checkbox" name="source" value="tmdb">TMDB</label>`,
 		`<script type="module" src="/noyau/recherche.js"></script>`,
 		`<script type="module" src="/noyau/notifications.js"></script>`,
 	} {
@@ -106,9 +107,9 @@ func TestShellSearchPanel(t *testing.T) {
 			t.Fatalf("missing %s in\n%s", want, body)
 		}
 	}
-	// Elsewhere, no scope: every kind checked.
+	// Elsewhere, no scope: every kind and every source checked.
 	for _, p := range []string{"/x/films/recents", "/", "/x/tmdb/"} {
-		if body := render(t, p); !strings.Contains(body, `placeholder="Rechercher"`) || !strings.Contains(body, `value="film" checked>`) {
+		if body := render(t, p); !strings.Contains(body, `placeholder="Rechercher"`) || !strings.Contains(body, `value="film" checked>`) || !strings.Contains(body, `value="tmdb" checked>`) {
 			t.Fatal(p, body)
 		}
 	}

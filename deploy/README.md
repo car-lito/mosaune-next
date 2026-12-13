@@ -42,7 +42,7 @@ Passer à `0.9.0`. Même volume. Retour arrière possible vers `0.8.0` sans rien
 1. **Fiche.** Distribution et films suggérés sont sous l’affiche, sur toute la largeur. Survoler la première affiche suggérée : son cadre n’est rogné ni en haut ni à gauche.
 2. **Recherche.** « Rechercher » en haut de la barre, ou la touche `/`, ou Ctrl+K : un panneau s’ouvre. Taper quelques lettres : les résultats arrivent seuls, avec les affiches. Flèches bas/haut puis Entrée ouvrent un résultat ; Échap ferme.
 3. **Barre réduite.** La loupe en haut ouvre le même panneau.
-4. **Filtre.** Le bouton à droite du champ : cocher ou décocher Films, TMDB, choisir des années ; les résultats suivent tout de suite. Depuis la page Films, seul « Films » est coché.
+4. **Filtre.** Le bouton à droite du champ : cocher ou décocher Films, TMDB, choisir des années ; les résultats suivent tout de suite. Depuis la page Films, seul « Films » est coché : TMDB n’est interrogé que si on le coche.
 5. **Sur TMDB.** Avec une clé, un titre que vous n’avez pas apparaît « Sur TMDB » et ouvre sa page Mosaune ; un titre que vous avez y est marqué « Dans la bibliothèque ».
 6. **Liste des films.** Les affiches apparaissent pour les films déjà associés à TMDB (les autres gardent leur jaquette de couleur, le temps de la recherche en arrière-plan).
 7. **Notifications.** Choisir une affiche dans « Modifier » : une petite bulle « Choix enregistré. » apparaît en haut puis disparaît ; elle reste tant que la souris est dessus ; un clic copie le texte ; recharger la page ne la remontre pas.

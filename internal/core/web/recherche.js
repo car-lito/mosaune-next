@@ -210,6 +210,12 @@ function groupe(nom, total, items, probleme, source) {
 
 function afficher(p, liste, d) {
   const enfants = [];
+  // Les valeurs ignorées par le serveur (année invalide…) sont dites.
+  for (const n of d.notes || []) {
+    const note = ligne("mosaune-recherche-vide mosaune-recherche-note", n);
+    note.setAttribute("role", "status");
+    enfants.push(note);
+  }
   if (d.library) enfants.push(groupe("Bibliothèque", d.library.total, d.library.items || [], "", false));
   for (const s of d.sources || []) enfants.push(groupe(`Sur ${s.name}`, s.total, s.items || [], s.problem, true));
   if (enfants.length === 0) enfants.push(ligne("mosaune-recherche-vide", "Aucun endroit où chercher : cochez au moins une case du filtre."));

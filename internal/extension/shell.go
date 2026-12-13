@@ -84,11 +84,16 @@ func (s Shell) SearchKinds() []Choice {
 	return out
 }
 
-// SearchSources lists the online sources the filters offer.
+// SearchSources lists the online sources the filters offer. A search started
+// from a section stays in the library, as its field says ("Rechercher dans
+// Films"): no source is checked, the words typed reach a source only once
+// the user checks it. Elsewhere every source is checked; on the search page,
+// those of the search shown.
 func (s Shell) SearchSources() []Choice {
+	scope := s.Scope()
 	var out []Choice
 	for _, src := range s.sources {
-		c := Choice{Value: src.ID, Title: src.Name, Checked: true}
+		c := Choice{Value: src.ID, Title: src.Name, Checked: scope == nil}
 		if s.Search != nil {
 			c.Checked = s.Search.Sources[src.ID]
 		}

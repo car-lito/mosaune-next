@@ -23,9 +23,11 @@ import (
 //	type     kinds of the library searched, repeated (film…)
 //	source   online sources searched, repeated (identifier of the extension)
 //	de, a    years, from and to, included
-//	tri      pertinence (default with words), titre, recent, ancien
-//	filtres  set by the panel: the boxes left unchecked are not searched.
-//	         Without it, a missing type or source means every one.
+//	tri      pertinence (default with words), titre, recent, ancien: the
+//	         order of the library; each source keeps its own order
+//	filtres  set by the panel ("1"): the boxes are read as they are, a type
+//	         or source missing is not searched. Without it (an address
+//	         typed or linked), a missing type or source means every one.
 //
 // GET /recherche shows the page; GET /api/recherche answers the panel while
 // the user types. A value that cannot be used is ignored and said so.
@@ -215,15 +217,24 @@ func (s *Server) run(ctx context.Context, r searchRequest, kinds map[string]stri
 	if r.Text == "" || len(r.Sources) == 0 || s.Extensions == nil {
 		return lib, out
 	}
-	for _, res := range s.Extensions.searchSources(ctx, r.Sources, r.Text, sourceMax, sourceWait) {
+	// A source knows nothing of the years: with years, it is asked for its
+	// first maxFromSource results, filtered here, then cut to sourceMax.
+	// Its results keep its own order; the order chosen sorts the library.
+	ask := sourceMax
+	if r.From != 0 || r.To != 0 {
+		ask = max(sourceMax, maxFromSource)
+	}
+	for _, res := range s.Extensions.searchSources(ctx, r.Sources, r.Text, ask, sourceWait) {
 		g := group{ID: res.Source.ID, Name: res.Source.Name, Items: []hit{}, Problem: res.Problem}
 		for _, x := range res.Results {
 			if !r.yearOK(x.Year) {
 				continue
 			}
-			g.Items = append(g.Items, hit{Title: x.Title, Year: x.Year, Kind: x.Kind, KindTitle: kinds[x.Kind], Href: x.Href, Image: x.Image, External: x.External, InLibrary: x.InLibrary, Tint: tint(x.Title)})
+			g.Total++
+			if len(g.Items) < sourceMax {
+				g.Items = append(g.Items, hit{Title: x.Title, Year: x.Year, Kind: x.Kind, KindTitle: kinds[x.Kind], Href: x.Href, Image: x.Image, External: x.External, InLibrary: x.InLibrary, Tint: tint(x.Title)})
+			}
 		}
-		g.Total = len(g.Items)
 		out = append(out, g)
 	}
 	return lib, out
