@@ -558,73 +558,85 @@ func (e *Extensions) Library(kind string) []extension.Entry { return e.catalog.l
 func (e *Extensions) Entry(ref string) (extension.Entry, bool) { return e.catalog.entry(ref) }
 
 // held is a running extension taken for a call outside HTTP: its removal
-// waits for done, and ctx is cancelled if it is removed meanwhile.
+// waits for release, and ctx is cancelled if it is removed meanwhile.
 type held struct {
-	id   string
-	run  extension.Running
-	ctx  context.Context
-	done func()
+	id  string
+	run extension.Running
+	ctx context.Context
+	in  *instance
+	end func()
 }
 
-// hold takes the running extensions, in the order of this image, for calls
-// made without the lock (the call may take time, or call Services).
-func (e *Extensions) hold(ctx context.Context) []held {
+func (h held) release() { h.end() }
+
+// hold takes, among the running extensions and in the order of this image,
+// only those that want reports: the removal of any other one never waits for
+// this call. Each one taken must be released once, when its call is over.
+func (e *Extensions) hold(ctx context.Context, want func(extension.Running) bool) []held {
 	e.mu.RLock()
 	defer e.mu.RUnlock()
 	var out []held
 	for _, id := range e.order {
 		in := e.running[id]
-		if in == nil {
+		if in == nil || !want(in.run) {
 			continue
 		}
 		in.requests.Add(1)
 		c, cancel := context.WithCancel(ctx)
 		stop := context.AfterFunc(in.ctx, cancel)
-		out = append(out, held{id: id, run: in.run, ctx: c, done: func() {
-			stop()
-			cancel()
-			in.requests.Done()
+		var once sync.Once
+		out = append(out, held{id: id, run: in.run, ctx: c, in: in, end: func() {
+			once.Do(func() {
+				stop()
+				cancel()
+				in.requests.Done()
+			})
 		}})
 	}
 	return out
 }
 
-func release(list []held) {
-	for _, h := range list {
-		h.done()
-	}
+func isIllustrator(r extension.Running) bool { _, ok := r.(extension.Illustrator); return ok }
+func isSearcher(r extension.Running) bool    { _, ok := r.(extension.Searcher); return ok }
+
+// CommitEntry implements extension.Services.
+func (e *Extensions) CommitEntry(ref, version string, commit func() error) error {
+	return e.catalog.commit(ref, version, commit)
 }
 
 // Image implements extension.Services: the first image an Illustrator gives
-// for the item.
-func (e *Extensions) Image(ref string) string {
+// for the item, asking them in turn until one has one.
+func (e *Extensions) Image(ctx context.Context, ref string) string {
 	entry, ok := e.catalog.entry(ref)
 	if !ok {
 		return ""
 	}
-	list := e.hold(context.Background())
-	defer release(list)
+	list := e.hold(ctx, isIllustrator)
+	defer func() {
+		for _, h := range list {
+			h.release()
+		}
+	}()
 	for _, h := range list {
-		if il, ok := h.run.(extension.Illustrator); ok {
-			if img := il.Image(entry); safePath(img) {
-				return img
-			}
+		if h.ctx.Err() != nil {
+			continue
+		}
+		img := h.run.(extension.Illustrator).Image(h.ctx, entry)
+		if img != "" && safePath(img) && h.ctx.Err() == nil {
+			return img
 		}
 	}
 	return ""
 }
 
-// Sources implements extension.Services.
+// Sources implements extension.Services. The names are asked without the
+// lock, each extension held meanwhile.
 func (e *Extensions) Sources() []extension.Source {
-	e.mu.RLock()
-	defer e.mu.RUnlock()
-	var out []extension.Source
-	for _, id := range e.order {
-		if in := e.running[id]; in != nil {
-			if s, ok := in.run.(extension.Searcher); ok {
-				out = append(out, extension.Source{ID: id, Name: s.SearchName()})
-			}
-		}
+	list := e.hold(context.Background(), isSearcher)
+	out := make([]extension.Source, 0, len(list))
+	for _, h := range list {
+		out = append(out, extension.Source{ID: h.id, Name: h.run.(extension.Searcher).SearchName()})
+		h.release()
 	}
 	return out
 }
@@ -636,52 +648,82 @@ type sourceResults struct {
 	Problem string
 }
 
-// searchSources asks the chosen Searchers at the same time, each within
-// the time given.
+// searchSources asks the chosen Searchers at the same time. It returns when
+// all have answered or when wait is over, whichever comes first: a source
+// late or answering after its time is reported as such and its answer
+// ignored. A late call still holds its extension until it returns, so that
+// a removal waits for it before deleting the data.
 func (e *Extensions) searchSources(ctx context.Context, ids map[string]bool, text string, limit int, wait time.Duration) []sourceResults {
-	list := e.hold(ctx)
-	defer release(list)
+	list := e.hold(ctx, isSearcher)
+	// Every slot is made before any call starts, and each call writes only
+	// to the slot it is given, through its channel.
+	type answer struct {
+		i   int
+		res sourceResults
+	}
+	var calls []held
 	var out []sourceResults
-	var wg sync.WaitGroup
 	for _, h := range list {
-		s, ok := h.run.(extension.Searcher)
-		if !ok || !ids[h.id] {
+		if !ids[h.id] {
+			h.release()
 			continue
 		}
-		out = append(out, sourceResults{Source: extension.Source{ID: h.id, Name: s.SearchName()}})
-		i := len(out) - 1
-		wg.Add(1)
-		go func(h held, s extension.Searcher) {
-			defer wg.Done()
-			c, cancel := context.WithTimeout(h.ctx, wait)
-			defer cancel()
-			found, err := s.Search(c, text, limit)
-			if err != nil {
-				if c.Err() == context.DeadlineExceeded {
-					out[i].Problem = "pas de réponse à temps"
-				} else {
-					out[i].Problem = err.Error()
-				}
-				return
-			}
-			kept := []extension.Result{}
-			for _, r := range found {
-				if strings.TrimSpace(r.Title) == "" || !resultHref(r) {
-					continue
-				}
-				if !safePath(r.Image) {
-					r.Image = ""
-				}
-				kept = append(kept, r)
-				if len(kept) == limit {
-					break
-				}
-			}
-			out[i].Results = kept
-		}(h, s)
+		calls = append(calls, h)
+		out = append(out, sourceResults{Source: extension.Source{ID: h.id, Name: h.run.(extension.Searcher).SearchName()}, Problem: "pas de réponse à temps"})
 	}
-	wg.Wait()
+	answers := make(chan answer, len(calls))
+	deadline, stop := context.WithTimeout(ctx, wait)
+	defer stop()
+	for i, h := range calls {
+		src := out[i].Source
+		go func(i int, h held, src extension.Source) {
+			defer h.release()
+			c, cancel := context.WithCancel(h.ctx)
+			defer cancel()
+			stopOnDeadline := context.AfterFunc(deadline, cancel)
+			defer stopOnDeadline()
+			found, err := h.run.(extension.Searcher).Search(c, text, limit)
+			res := sourceResults{Source: src}
+			switch {
+			case c.Err() != nil:
+				// Too late, or cancelled: whatever came back is not kept.
+				res.Problem = "pas de réponse à temps"
+			case err != nil:
+				res.Problem = err.Error()
+			default:
+				res.Results = keepResults(found, limit)
+			}
+			answers <- answer{i, res}
+		}(i, h, src)
+	}
+	for range calls {
+		select {
+		case a := <-answers:
+			out[a.i] = a.res
+		case <-deadline.Done():
+			return out
+		}
+	}
 	return out
+}
+
+// keepResults leaves out results without title, or whose address or image
+// does not come from this server.
+func keepResults(found []extension.Result, limit int) []extension.Result {
+	kept := []extension.Result{}
+	for _, r := range found {
+		if strings.TrimSpace(r.Title) == "" || !resultHref(r) {
+			continue
+		}
+		if !safePath(r.Image) {
+			r.Image = ""
+		}
+		kept = append(kept, r)
+		if len(kept) == limit {
+			break
+		}
+	}
+	return kept
 }
 
 // safePath accepts "" or a path of this server, never another site.

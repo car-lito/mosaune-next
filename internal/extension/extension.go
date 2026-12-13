@@ -12,6 +12,7 @@
 package extension
 
 import (
+	"context"
 	"io/fs"
 	"log"
 	"net/http"
@@ -156,9 +157,14 @@ type Services interface {
 	Library(kind string) []Entry
 	// Entry finds an item of the index by its Ref.
 	Entry(ref string) (Entry, bool)
+	// CommitEntry runs commit only if the item ref is still at version, and
+	// keeps the index from changing until commit returns: a write decided
+	// from an entry stays tied to it. commit must be short and must not call
+	// Services (nor wait for the network). ErrEntryChanged otherwise.
+	CommitEntry(ref, version string, commit func() error) error
 	// Image returns the image of an item of the index given by an
 	// Illustrator, or "". It must not be called from Start.
-	Image(ref string) string
+	Image(ctx context.Context, ref string) string
 	// Sources lists the running Searchers, for the search filters.
 	Sources() []Source
 }

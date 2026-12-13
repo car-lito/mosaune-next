@@ -95,49 +95,75 @@ func (r *running) state(ref string) (filmState, bool) {
 var errNoKey = errors.New("Aucune clé TMDB n’est enregistrée.")
 
 // link returns the match of a film of the library, searching TMDB when it
-// has none or no longer applies.
+// has none or no longer applies. The match found is written only if, at that
+// moment, the key is still the one used, the film is still as it was read
+// in the index, and its state has not changed meanwhile.
 func (r *running) link(ctx context.Context, e extension.Entry) (filmState, error) {
 	st, _ := r.state(e.Ref)
 	if st.valid(e, time.Now()) {
 		return st, nil
 	}
-	key, _ := r.current()
-	if key == nil {
+	s := r.session()
+	if s.key == nil {
 		return st, errNoKey
 	}
-	found, err := r.client.match(ctx, *key, e.Title, e.Year)
+	c, done := s.bind(ctx)
+	defer done()
+	found, err := r.client.match(c, *s.key, e.Title, e.Year)
 	if errors.Is(err, errNotFound) {
 		found, err = searchResult{}, nil
 	}
 	if err != nil {
+		if s.ctx.Err() != nil && ctx.Err() == nil {
+			err = errKeyChanged
+		}
 		return st, err
 	}
-	next, _ := r.setAuto(e, st.Revision, found, true)
+	next, ok := r.setAuto(e, st.Revision, s.rev, found, true)
+	if !ok {
+		// Changed meanwhile: what is current now is shown.
+		cur, _ := r.state(e.Ref)
+		if !cur.valid(e, time.Now()) {
+			return cur, errKeyChanged
+		}
+		return cur, nil
+	}
 	return next, nil
 }
 
-// setAuto records an automatic match found from the revision seen, unless
-// the state changed meanwhile (the user chose one): the current state is
-// then returned. write false leaves the file to the caller (resolver).
-func (r *running) setAuto(e extension.Entry, seen int, found searchResult, write bool) (filmState, bool) {
-	r.fmu.Lock()
-	defer r.fmu.Unlock()
-	cur := r.films[e.Ref]
-	if cur.Revision != seen || cur.Manual {
-		return cur, false
-	}
-	id := found.ID
-	next := filmState{ID: id, Title: e.Title, Year: e.Year, Checked: time.Now().UTC(), Revision: cur.Revision + 1, Art: imagePath(found.PosterPath)}
-	if id == cur.ID {
-		// Same film: the chosen images still apply.
-		next.Poster, next.Backdrop, next.Logo = cur.Poster, cur.Backdrop, cur.Logo
-	}
-	r.films[e.Ref] = next
-	r.dirty = true
-	if write {
-		r.flush()
-	}
-	return next, true
+var errKeyChanged = errors.New("la clé TMDB a changé pendant la recherche ; rechargez la page")
+
+// setAuto records an automatic match found with the key of revision keyRev
+// for the entry e, from the state revision seen. Nothing is written if the
+// key changed, if e changed or left the index, or if the state changed
+// meanwhile (the user chose a film): false. write false leaves the file to
+// the caller (resolver).
+func (r *running) setAuto(e extension.Entry, seen, keyRev int, found searchResult, write bool) (filmState, bool) {
+	var next filmState
+	applied := false
+	err := r.env.Services.CommitEntry(e.Ref, e.Version, func() error {
+		r.keyHeld(keyRev, func() {
+			r.fmu.Lock()
+			defer r.fmu.Unlock()
+			cur := r.films[e.Ref]
+			if cur.Revision != seen || cur.Manual {
+				return
+			}
+			next = filmState{ID: found.ID, Title: e.Title, Year: e.Year, Checked: time.Now().UTC(), Revision: cur.Revision + 1, Art: imagePath(found.PosterPath)}
+			if found.ID == cur.ID {
+				// Same film: the chosen images still apply.
+				next.Poster, next.Backdrop, next.Logo = cur.Poster, cur.Backdrop, cur.Logo
+			}
+			r.films[e.Ref] = next
+			r.dirty = true
+			if write {
+				r.flush()
+			}
+			applied = true
+		})
+		return nil
+	})
+	return next, err == nil && applied
 }
 
 // flush writes the states if they changed; the caller holds fmu.
@@ -180,28 +206,34 @@ func (r *running) resolve(ctx context.Context, every time.Duration) {
 var resolveGap = 400 * time.Millisecond
 
 // resolvePass searches the films without a valid match and returns how long
-// to wait before the next pass.
+// to wait before the next pass. It works with the key current at its start:
+// a change of key cancels the call in progress and ends the pass, and
+// nothing found with the old key is written.
 func (r *running) resolvePass(ctx context.Context) time.Duration {
-	key, _ := r.current()
-	if key == nil {
+	s := r.session()
+	if s.key == nil {
 		return 0
 	}
+	c, done := s.bind(ctx)
+	defer done()
 	defer func() {
 		r.fmu.Lock()
 		r.flush()
 		r.fmu.Unlock()
 	}()
-	done := 0
+	n := 0
 	for _, e := range r.env.Services.Library(extension.KindFilm) {
-		if ctx.Err() != nil {
+		if c.Err() != nil {
 			return 0
 		}
 		st, _ := r.state(e.Ref)
 		if st.valid(e, time.Now()) {
 			continue
 		}
-		found, err := r.client.match(ctx, *key, e.Title, e.Year)
+		found, err := r.client.match(c, *s.key, e.Title, e.Year)
 		switch {
+		case c.Err() != nil:
+			return 0
 		case errors.Is(err, errNotFound):
 			found = searchResult{}
 		case errors.Is(err, errBusy):
@@ -210,14 +242,16 @@ func (r *running) resolvePass(ctx context.Context) time.Duration {
 			// Refused key, network: tried again at the next pass.
 			return 0
 		}
-		r.setAuto(e, st.Revision, found, false)
+		if _, ok := r.setAuto(e, st.Revision, s.rev, found, false); !ok && s.ctx.Err() != nil {
+			return 0
+		}
 		// Slowly: the pages being viewed keep most of TMDB's allowance.
 		select {
-		case <-ctx.Done():
+		case <-c.Done():
 			return 0
 		case <-time.After(resolveGap):
 		}
-		if done++; done%25 == 0 {
+		if n++; n%25 == 0 {
 			r.fmu.Lock()
 			r.flush()
 			r.fmu.Unlock()
@@ -295,37 +329,44 @@ func back(w http.ResponseWriter, e extension.Entry, err error) {
 }
 
 // readElement reads the fields common to the forms of a film: its Ref, which
-// must be in the index, and the revision the form was shown with.
-func (r *running) readElement(values map[string]string) (extension.Entry, int, bool) {
-	e, ok := r.env.Services.Entry(values["element"])
-	if !ok || e.Kind != extension.KindFilm {
-		return extension.Entry{}, 0, false
+// must be in the index, the version of that entry when the form was shown
+// and the revision of its state. stale: the film changed in the index since
+// (reindexed, renamed…).
+func (r *running) readElement(values map[string]string) (e extension.Entry, revision int, stale, ok bool) {
+	e, ok = r.env.Services.Entry(values["element"])
+	if !ok || e.Kind != extension.KindFilm || values["version"] == "" {
+		return extension.Entry{}, 0, false, false
 	}
 	revision, err := strconv.Atoi(values["revision"])
 	if err != nil || revision < 0 {
-		return extension.Entry{}, 0, false
+		return extension.Entry{}, 0, false, false
 	}
-	return e, revision, true
+	return e, revision, e.Version != values["version"], true
 }
 
-// choose saves an image choice (POST films/choix): type affiche, fond or
-// logo; image the name of an image TMDB offers for the matched film, or
+// chooseImage saves an image choice (POST films/choix): type affiche, fond
+// or logo; image the name of an image TMDB offers for the matched film, or
 // "defaut" for TMDB's own choice (no logo).
 func (r *running) chooseImage(w http.ResponseWriter, req *http.Request) {
-	values, ok := form(w, req, "element", "revision", "type", "image")
+	values, ok := form(w, req, "element", "version", "revision", "type", "image")
 	if !ok {
 		http.Error(w, "Formulaire incomplet ou inattendu.", http.StatusBadRequest)
 		return
 	}
-	e, revision, ok := r.readElement(values)
+	e, revision, stale, ok := r.readElement(values)
 	kind, image := values["type"], values["image"]
 	if !ok || (kind != "affiche" && kind != "fond" && kind != "logo") || (image != "defaut" && imagePath(image) == "") {
 		http.Error(w, "Formulaire incomplet ou inattendu.", http.StatusBadRequest)
 		return
 	}
-	err := r.writeState(e, revision, func(st *filmState) error {
-		if st.ID <= 0 {
-			return errChoice
+	if stale {
+		back(w, e, errStale)
+		return
+	}
+	// Saved data only: no call to TMDB, no key involved (-1).
+	err := r.writeState(e, revision, -1, func(st *filmState) error {
+		if st.ID <= 0 || !st.valid(e, time.Now()) {
+			return errStale
 		}
 		file := ""
 		if image != "defaut" {
@@ -369,12 +410,12 @@ func offers(d *Details, kind, file string) bool {
 // films/correspondance): id a TMDB identifier, or "auto" to go back to the
 // search by title and year.
 func (r *running) rematch(w http.ResponseWriter, req *http.Request) {
-	values, ok := form(w, req, "element", "revision", "id")
+	values, ok := form(w, req, "element", "version", "revision", "id")
 	if !ok {
 		http.Error(w, "Formulaire incomplet ou inattendu.", http.StatusBadRequest)
 		return
 	}
-	e, revision, ok := r.readElement(values)
+	e, revision, stale, ok := r.readElement(values)
 	id := 0
 	if ok && values["id"] != "auto" {
 		n, err := strconv.Atoi(values["id"])
@@ -387,13 +428,16 @@ func (r *running) rematch(w http.ResponseWriter, req *http.Request) {
 		http.Error(w, "Formulaire incomplet ou inattendu.", http.StatusBadRequest)
 		return
 	}
-	art := ""
+	if stale {
+		back(w, e, errStale)
+		return
+	}
+	art, keyRev := "", -1
 	if id > 0 {
-		// The film must exist: its details are fetched now, and kept.
-		d, _, err := r.load(req.Context(), id)
-		if err == nil {
-			art = d.PosterPath
-		}
+		// The film must exist: its details are fetched now (no lock held),
+		// and kept. If they come from TMDB, the choice is written only with
+		// the same key.
+		d, _, rev, err := r.load(req.Context(), id)
 		if err != nil {
 			if req.Context().Err() != nil {
 				return
@@ -402,18 +446,19 @@ func (r *running) rematch(w http.ResponseWriter, req *http.Request) {
 			back(w, e, errChoice)
 			return
 		}
+		art, keyRev = d.PosterPath, rev
 	}
-	err := r.writeState(e, revision, func(st *filmState) error {
+	err := r.writeState(e, revision, keyRev, func(st *filmState) error {
 		if id == 0 {
 			if !st.Manual {
 				return errStale
 			}
 			// Searched again from the title and year at the next view.
-			*st = filmState{}
+			*st = filmState{Revision: st.Revision}
 			return nil
 		}
 		changed := st.ID != id
-		st.ID, st.Manual, st.Title, st.Year, st.Checked, st.Art = id, true, "", 0, time.Now().UTC(), art
+		st.ID, st.Manual, st.Title, st.Year, st.Checked, st.Art = id, true, "", 0, time.Now().UTC(), imagePath(art)
 		if changed {
 			st.Poster, st.Backdrop, st.Logo = "", "", ""
 		}
@@ -424,16 +469,31 @@ func (r *running) rematch(w http.ResponseWriter, req *http.Request) {
 
 const maxTMDBID = 1 << 30
 
-// writeState changes the state of a film if its revision is still the one
-// the form was shown with and the film is still in the index; both are
-// checked under the lock that covers the write.
-func (r *running) writeState(e extension.Entry, revision int, change func(*filmState) error) error {
+// writeState changes the state of a film. Everything that decided the change
+// is checked again until it is written: the entry e of the index (its
+// version, through CommitEntry, which keeps the index from changing during
+// the write), the key the data were obtained with (keyRev, -1 for saved
+// data), and the revision the form was shown with. No network call happens
+// meanwhile.
+func (r *running) writeState(e extension.Entry, revision, keyRev int, change func(*filmState) error) error {
+	err := r.env.Services.CommitEntry(e.Ref, e.Version, func() error {
+		var err error
+		if !r.keyHeld(keyRev, func() { err = r.applyState(e.Ref, revision, change) }) {
+			return errStale
+		}
+		return err
+	})
+	if errors.Is(err, extension.ErrEntryChanged) {
+		return errStale
+	}
+	return err
+}
+
+// applyState is the write itself, under the locks of writeState.
+func (r *running) applyState(ref string, revision int, change func(*filmState) error) error {
 	r.fmu.Lock()
 	defer r.fmu.Unlock()
-	if _, ok := r.env.Services.Entry(e.Ref); !ok {
-		return errGone
-	}
-	cur := r.films[e.Ref]
+	cur := r.films[ref]
 	if cur.Revision != revision {
 		return errStale
 	}
@@ -442,9 +502,9 @@ func (r *running) writeState(e extension.Entry, revision int, change func(*filmS
 		return err
 	}
 	next.Revision = revision + 1
-	r.films[e.Ref] = next
+	r.films[ref] = next
 	if err := r.saveFilms(); err != nil {
-		r.films[e.Ref] = cur
+		r.films[ref] = cur
 		r.env.Log.Printf("choix : %v", err)
 		return err
 	}

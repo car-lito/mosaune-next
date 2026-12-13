@@ -84,34 +84,41 @@ func (r *running) saveCache(revision int, dir, name string, raw []byte) {
 
 // load returns the details of a TMDB film, from the cache while fresh. An
 // older answer is still returned, with a note, when TMDB cannot be asked.
-func (r *running) load(ctx context.Context, id int) (*Details, string, error) {
+// keyRev is the revision of the key the details were fetched with, -1 when
+// they come from the volume: a write that depends on them checks it.
+func (r *running) load(ctx context.Context, id int) (d *Details, note string, keyRev int, err error) {
 	name := detailsName(id)
 	saved, ok := r.readCache(name)
 	now := time.Now()
 	if ok && saved.fresh(now) {
-		return saved.Details, "", nil
+		return saved.Details, "", -1, nil
 	}
-	key, revision := r.current()
-	if key == nil {
+	s := r.session()
+	if s.key == nil {
 		if ok {
-			return saved.Details, "", nil
+			return saved.Details, "", -1, nil
 		}
-		return nil, "", errNoKey
+		return nil, "", -1, errNoKey
 	}
-	d, err := r.client.details(ctx, *key, id)
+	c, done := s.bind(ctx)
+	defer done()
+	fetched, err := r.client.details(c, *s.key, id)
 	if err != nil {
 		if ctx.Err() != nil {
-			return nil, "", ctx.Err()
+			return nil, "", -1, ctx.Err()
+		}
+		if s.ctx.Err() != nil {
+			err = errKeyChanged
 		}
 		if ok && !errors.Is(err, errNotFound) {
-			return saved.Details, "Fiche enregistrée le " + saved.Fetched.Local().Format("02/01/2006") + " ; mise à jour impossible : " + err.Error(), nil
+			return saved.Details, "Fiche enregistrée le " + saved.Fetched.Local().Format("02/01/2006") + " ; mise à jour impossible : " + err.Error(), -1, nil
 		}
-		return nil, "", err
+		return nil, "", -1, err
 	}
-	if raw, err := json.Marshal(cached{Format: cacheFormat, Fetched: now.UTC(), Details: &d}); err == nil {
-		r.saveCache(revision, detailsDir, name, raw)
+	if raw, err := json.Marshal(cached{Format: cacheFormat, Fetched: now.UTC(), Details: &fetched}); err == nil {
+		r.saveCache(s.rev, detailsDir, name, raw)
 	}
-	return &d, "", nil
+	return &fetched, "", s.rev, nil
 }
 
 // externalBase is the form of the address given for films not in the
@@ -157,7 +164,7 @@ func (r *running) elementView(ctx context.Context, ref string) view {
 		return view{Message: "Ce film n’est pas dans l’index de la bibliothèque."}
 	}
 	key, _ := r.current()
-	v := view{Element: e.Ref, HasKey: key != nil, SearchTitle: e.Title}
+	v := view{Element: e.Ref, Version: e.Version, HasKey: key != nil, SearchTitle: e.Title}
 	if e.Year != 0 {
 		v.SearchYear = strconv.Itoa(e.Year)
 	}
@@ -179,13 +186,13 @@ func (r *running) elementView(ctx context.Context, ref string) view {
 		v.Message = "Aucun film correspondant trouvé sur TMDB (titre et année). Choisissez-le dans Modifier, onglet Correspondance."
 		return v
 	}
-	d, note, err := r.load(ctx, st.ID)
+	d, note, keyRev, err := r.load(ctx, st.ID)
 	if err != nil {
 		v.Message, v.Settings = "Fiche TMDB indisponible : "+err.Error(), errors.Is(err, errRefused) || errors.Is(err, errNoKey)
 		return v
 	}
 	v.Note = note
-	r.setArt(e.Ref, st.ID, d.PosterPath)
+	r.setArt(e.Ref, st.ID, d.PosterPath, keyRev)
 	r.fill(&v, d, st)
 	return v
 }
@@ -193,7 +200,7 @@ func (r *running) elementView(ctx context.Context, ref string) view {
 // referenceView is the view of any TMDB film, said to be in the library or
 // not.
 func (r *running) referenceView(ctx context.Context, id int) view {
-	d, note, err := r.load(ctx, id)
+	d, note, _, err := r.load(ctx, id)
 	if err != nil {
 		v := view{Message: "Fiche TMDB indisponible : " + err.Error(), Settings: errors.Is(err, errRefused) || errors.Is(err, errNoKey)}
 		if errors.Is(err, errNotFound) {
@@ -224,6 +231,7 @@ type view struct {
 	// Element: a film of the library, with its edit tabs. Reference: any
 	// TMDB film; Library is set when the library has it.
 	Element     string
+	Version     string // of the entry, sent back by the forms
 	Reference   bool
 	Library     *extension.Entry
 	Revision    int
@@ -485,21 +493,28 @@ func (r *running) candidates(w http.ResponseWriter, req *http.Request) {
 		r.results(w, http.StatusBadRequest, resultsView{Message: "Titre ou année invalide."})
 		return
 	}
-	key, _ := r.current()
-	if key == nil {
+	s := r.session()
+	if s.key == nil {
 		r.results(w, http.StatusOK, resultsView{Message: errNoKey.Error()})
 		return
 	}
-	found, err := r.client.search(req.Context(), *key, title, year)
+	// The revision and the entry are taken before the call: a choice made
+	// meanwhile makes these buttons stale, not current.
+	st, _ := r.state(e.Ref)
+	c, done := s.bind(req.Context())
+	defer done()
+	found, err := r.client.search(c, *s.key, title, year)
 	if req.Context().Err() != nil {
 		return
 	}
 	if err != nil {
+		if s.ctx.Err() != nil {
+			err = errKeyChanged
+		}
 		r.results(w, http.StatusOK, resultsView{Message: "Recherche TMDB impossible : " + err.Error()})
 		return
 	}
-	st, _ := r.state(e.Ref)
-	v := resultsView{Element: e.Ref, Revision: st.Revision}
+	v := resultsView{Element: e.Ref, Version: e.Version, Revision: st.Revision}
 	for _, f := range found {
 		if f.ID <= 0 || f.ID > maxTMDBID || strings.TrimSpace(f.Title) == "" {
 			continue
@@ -526,6 +541,7 @@ type resultsView struct {
 	Message  string
 	Prefix   string
 	Element  string
+	Version  string
 	Revision int
 	Results  []candidate
 }
@@ -612,6 +628,7 @@ var fragmentTemplate = template.Must(template.New("fragment").Funcs(template.Fun
 {{- if .Items}}
 <form method="post" action="{{$.Prefix}}films/choix" class="mosaune-formulaire">
 <input type="hidden" name="element" value="{{$.Element}}">
+<input type="hidden" name="version" value="{{$.Version}}">
 <input type="hidden" name="revision" value="{{$.Revision}}">
 <input type="hidden" name="type" value="{{.Kind}}">
 <div class="mosaune-images{{if .Wide}} mosaune-images-larges{{end}}" role="radiogroup" aria-label="{{.Name}}">
@@ -648,6 +665,7 @@ var fragmentTemplate = template.Must(template.New("fragment").Funcs(template.Fun
 {{- if .Manual}}
 <form method="post" action="{{.Prefix}}films/correspondance">
 <input type="hidden" name="element" value="{{.Element}}">
+<input type="hidden" name="version" value="{{.Version}}">
 <input type="hidden" name="revision" value="{{.Revision}}">
 <input type="hidden" name="id" value="auto">
 <p><button type="submit" class="mosaune-bouton">Revenir à la recherche automatique</button></p>
@@ -733,6 +751,7 @@ var resultsTemplate = template.Must(template.New("results").Parse(`
 {{- else}}
 <form method="post" action="{{$.Prefix}}films/correspondance">
 <input type="hidden" name="element" value="{{$.Element}}">
+<input type="hidden" name="version" value="{{$.Version}}">
 <input type="hidden" name="revision" value="{{$.Revision}}">
 <input type="hidden" name="id" value="{{.ID}}">
 <button type="submit" class="mosaune-bouton">Choisir</button>

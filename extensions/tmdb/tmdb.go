@@ -63,8 +63,10 @@ type running struct {
 
 	// mu protects the key and the files written for it: a lookup saves its
 	// result only if the key it used is still the current one.
-	mu    sync.RWMutex
-	saved savedKey
+	mu      sync.RWMutex
+	saved   savedKey
+	keyCtx  context.Context // cancelled when the key changes (session.go)
+	keyStop context.CancelFunc
 
 	// fmu protects the state of the films of the library (films.json).
 	fmu   sync.RWMutex
@@ -84,6 +86,7 @@ func (t tmdb) Start(env extension.Env) (extension.Running, error) {
 		return nil, err
 	}
 	r.saved = saved
+	r.newKeySession()
 	if r.films, err = r.loadFilms(); err != nil {
 		return nil, err
 	}
@@ -115,6 +118,9 @@ func (r *running) Sections() []extension.Section {
 // for requests are cancelled and awaited by the kernel before Close.
 func (r *running) Close() error {
 	r.stop()
+	r.mu.Lock()
+	r.keyStop()
+	r.mu.Unlock()
 	r.wg.Wait()
 	r.fmu.Lock()
 	r.flush()
@@ -161,8 +167,11 @@ func (r *running) writeKey(revision int, key *Key) error {
 		return err
 	}
 	// The details saved with another key stay valid: they do not depend on
-	// it. Only lookups still running are kept from saving (revision).
+	// it. The calls still running with the old key are cancelled, and their
+	// results are not written (revision, checked by keyHeld).
 	r.saved = next
+	r.newKeySession()
+	r.searches.clear()
 	return nil
 }
 

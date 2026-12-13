@@ -49,6 +49,12 @@ jobs:
         run: |
           go vet ./...
           go test -count=1 ./...
+      # The race detector needs cgo: the tests only, never the image.
+      - name: Tests sous le détecteur de concurrence
+        if: runner.os == 'Linux'
+        env:
+          CGO_ENABLED: '1'
+        run: go test -race -count=1 ./...
 
   image:
     name: Images amd64 et arm64

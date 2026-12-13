@@ -191,7 +191,9 @@ func (player) Entry(string) (extension.Entry, bool) { return extension.Entry{}, 
 func (player) Sources() []extension.Source          { return nil }
 
 // Image gives a poster to one film only.
-func (player) Image(ref string) string {
+func (player) CommitEntry(string, string, func() error) error { return extension.ErrEntryChanged }
+
+func (player) Image(_ context.Context, ref string) string {
 	if strings.HasSuffix(ref, "/"+posterFilm) {
 		return "/x/tmdb/affiche/w342/a.jpg"
 	}

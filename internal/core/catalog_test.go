@@ -164,7 +164,7 @@ func (onlineRun) Search(ctx context.Context, text string, limit int) ([]extensio
 		{Title: "", Href: "/x"},
 	}, nil
 }
-func (onlineRun) Image(e extension.Entry) string {
+func (onlineRun) Image(_ context.Context, e extension.Entry) string {
 	if e.ID == "a" {
 		return "/x/rayon/affiche/a.jpg"
 	}

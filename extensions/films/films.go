@@ -247,7 +247,7 @@ func (r *running) list(w http.ResponseWriter, req *http.Request) {
 	// Asked without the lock: the source answers from its own state.
 	if r.env.Services != nil {
 		for _, f := range data.Films {
-			if img := r.env.Services.Image(extID + "/" + f.ID); img != "" {
+			if img := r.env.Services.Image(req.Context(), extID+"/"+f.ID); img != "" {
 				data.Images[f.ID] = img
 			}
 		}

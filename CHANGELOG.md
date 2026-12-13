@@ -1,5 +1,11 @@
 # Historique
 
+## Prochaine version — correctifs de la revue 0.9.0
+
+- **Clé TMDB** (#10) : une clé remplacée ou retirée annule les appels en cours et arrête le passage en arrière-plan. Aucun résultat de l’ancienne clé n’est enregistré (correspondance, fiche, affiche, recherche gardée en mémoire).
+- **Écritures liées à l’index** (#11) : nouvelle `Entry.Version` et `Services.CommitEntry`. Correspondances et choix d’images ne sont écrits que si le film n’a pas changé dans l’index, vérifié jusqu’à l’écriture. Les formulaires portent la version. Les résultats de l’onglet Correspondance prennent la révision avant l’appel à TMDB.
+- **Recherches simultanées** (#12) : une place réservée par source, seules les extensions participantes retenues, délai respecté même par une source qui ignore l’annulation, réponse tardive écartée. Le contexte est transmis aux illustrateurs (`Illustrator.Image(ctx, …)`), qui sont consultés jusqu’à une image. `SearchName` est appelé hors du verrou global. La CI lance aussi les tests sous `-race`.
+
 ## 0.9.0 — recherche en direct et notifications
 
 - **Recherche en direct** (noyau) : un bouton « Rechercher » en haut de la barre (loupe quand elle est réduite ou sur téléphone), la touche `/` ou Ctrl+K ouvrent un panneau en haut de l’écran. Les résultats arrivent pendant la frappe, avec leurs affiches ; flèches et Entrée pour choisir. La page `/recherche` reste pour tout voir ; sa fenêtre de filtres et ses pastilles disparaissent.

@@ -2,6 +2,7 @@ package extension
 
 import (
 	"bytes"
+	"context"
 	"net/http/httptest"
 	"strings"
 	"testing"
@@ -9,12 +10,13 @@ import (
 
 type nav []NavEntry
 
-func (nav) Provider(string) (string, bool) { return "", false }
-func (n nav) Navigation() []NavEntry       { return n }
-func (nav) Library(string) []Entry         { return nil }
-func (nav) Entry(string) (Entry, bool)     { return Entry{}, false }
-func (nav) Image(string) string            { return "" }
-func (nav) Sources() []Source              { return []Source{{ID: "tmdb", Name: "TMDB"}} }
+func (nav) Provider(string) (string, bool)                 { return "", false }
+func (n nav) Navigation() []NavEntry                       { return n }
+func (nav) Library(string) []Entry                         { return nil }
+func (nav) Entry(string) (Entry, bool)                     { return Entry{}, false }
+func (nav) Image(context.Context, string) string           { return "" }
+func (nav) CommitEntry(string, string, func() error) error { return ErrEntryChanged }
+func (nav) Sources() []Source                              { return []Source{{ID: "tmdb", Name: "TMDB"}} }
 
 var entries = nav{
 	{Title: "Films", Href: "/x/films/", Icon: "films", Lists: KindFilm},

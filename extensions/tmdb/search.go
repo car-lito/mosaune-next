@@ -30,26 +30,35 @@ type searchCache struct {
 
 type searchEntry struct {
 	at      time.Time
+	keyRev  int // revision of the key the answer was obtained with
 	results []searchResult
 }
 
-func (c *searchCache) get(key string, now time.Time) ([]searchResult, bool) {
+// get returns an answer obtained with the key of revision keyRev.
+func (c *searchCache) get(key string, keyRev int, now time.Time) ([]searchResult, bool) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	e, ok := c.entries[key]
-	if !ok || now.Sub(e.at) > searchTTL {
+	if !ok || e.keyRev != keyRev || now.Sub(e.at) > searchTTL {
 		return nil, false
 	}
 	return e.results, true
 }
 
-func (c *searchCache) put(key string, results []searchResult, now time.Time) {
+func (c *searchCache) put(key string, keyRev int, results []searchResult, now time.Time) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	if c.entries == nil || len(c.entries) >= maxSearchKeep {
 		c.entries = map[string]searchEntry{}
 	}
-	c.entries[key] = searchEntry{at: now, results: results}
+	c.entries[key] = searchEntry{at: now, keyRev: keyRev, results: results}
+}
+
+// clear forgets everything (change of key).
+func (c *searchCache) clear() {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	c.entries = nil
 }
 
 // SearchName implements extension.Searcher.
@@ -62,20 +71,28 @@ func (r *running) Search(ctx context.Context, text string, limit int) ([]extensi
 	if !ok || limit <= 0 {
 		return nil, nil
 	}
-	key, _ := r.current()
-	if key == nil {
+	s := r.session()
+	if s.key == nil {
 		return nil, errNoKey
 	}
 	cacheKey := extension.Fold(text)
 	now := time.Now()
-	found, ok := r.searches.get(cacheKey, now)
+	found, ok := r.searches.get(cacheKey, s.rev, now)
 	if !ok {
+		c, done := s.bind(ctx)
+		defer done()
 		var err error
-		found, err = r.client.search(ctx, *key, text, 0)
+		found, err = r.client.search(c, *s.key, text, 0)
 		if err != nil {
+			if s.ctx.Err() != nil && ctx.Err() == nil {
+				err = errKeyChanged
+			}
 			return nil, err
 		}
-		r.searches.put(cacheKey, found, now)
+		// Kept, and used, only if the key is still the one of the call.
+		if !r.keyHeld(s.rev, func() { r.searches.put(cacheKey, s.rev, found, now) }) {
+			return nil, errKeyChanged
+		}
 	}
 	pages, _ := r.env.Services.Provider(extension.FilmPages)
 	byID, loose := r.library()
@@ -112,8 +129,8 @@ func (r *running) Search(ctx context.Context, text string, limit int) ([]extensi
 
 // Image implements extension.Illustrator: the poster chosen for a film of
 // the library, or TMDB's own, once the film is matched.
-func (r *running) Image(e extension.Entry) string {
-	if e.Kind != extension.KindFilm {
+func (r *running) Image(ctx context.Context, e extension.Entry) string {
+	if e.Kind != extension.KindFilm || ctx.Err() != nil {
 		return ""
 	}
 	r.fmu.RLock()
@@ -133,17 +150,20 @@ func (r *running) Image(e extension.Entry) string {
 }
 
 // setArt keeps TMDB's own poster of a matched film, without changing its
-// revision: it is not a choice of the user.
-func (r *running) setArt(ref string, id int, art string) {
+// revision: it is not a choice of the user. Written only for the same TMDB
+// film, and with the key the details came from (keyRev, -1: saved data).
+func (r *running) setArt(ref string, id int, art string, keyRev int) {
 	art = imagePath(art)
-	r.fmu.Lock()
-	defer r.fmu.Unlock()
-	st, ok := r.films[ref]
-	if !ok || st.ID != id || st.Art == art {
-		return
-	}
-	st.Art = art
-	r.films[ref] = st
-	r.dirty = true
-	r.flush()
+	r.keyHeld(keyRev, func() {
+		r.fmu.Lock()
+		defer r.fmu.Unlock()
+		st, ok := r.films[ref]
+		if !ok || st.ID != id || st.Art == art {
+			return
+		}
+		st.Art = art
+		r.films[ref] = st
+		r.dirty = true
+		r.flush()
+	})
 }

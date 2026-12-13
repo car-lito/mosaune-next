@@ -12,8 +12,10 @@ import "context"
 type Searcher interface {
 	// SearchName is shown in the search ("TMDB").
 	SearchName() string
-	// Search returns at most limit results for the words typed. It must
-	// stop when ctx is cancelled; an error is shown in place of results.
+	// Search returns at most limit results for the words typed. ctx carries
+	// the time allowed: the kernel stops waiting when it ends and ignores a
+	// later answer, so Search should stop then too. An error is shown in
+	// place of results.
 	Search(ctx context.Context, text string, limit int) ([]Result, error)
 }
 
@@ -35,8 +37,9 @@ type Result struct {
 // Illustrator gives the image of items of the index: a details source knows
 // the posters of the films of the library.
 type Illustrator interface {
-	// Image returns the path of an image served by this server, or "".
-	Image(e Entry) string
+	// Image returns the path of an image served by this server, or "". It
+	// should answer from what it already knows, and stop when ctx ends.
+	Image(ctx context.Context, e Entry) string
 }
 
 // Source is a Searcher as the search filters list it.

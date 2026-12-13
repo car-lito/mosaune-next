@@ -204,7 +204,7 @@ func (s *Server) run(ctx context.Context, r searchRequest, kinds map[string]stri
 			found = found[:libraryMax]
 		}
 		for _, e := range found {
-			h := hit{Title: e.Title, Year: e.Year, Kind: e.Kind, Href: e.Href, InLibrary: true, Tint: tint(e.ID), Image: s.Extensions.Image(e.Ref)}
+			h := hit{Title: e.Title, Year: e.Year, Kind: e.Kind, Href: e.Href, InLibrary: true, Tint: tint(e.ID), Image: s.Extensions.Image(ctx, e.Ref)}
 			if len(r.Kinds) > 1 {
 				h.KindTitle = kinds[e.Kind]
 			}

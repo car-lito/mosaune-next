@@ -1,7 +1,9 @@
 package core
 
 import (
+	"hash/fnv"
 	"sort"
+	"strconv"
 	"strings"
 	"sync"
 	"unicode/utf8"
@@ -57,7 +59,7 @@ func (p *publisher) Publish(items []extension.Item) {
 		}
 		seen[it.ID] = true
 		it.Other = append([]string(nil), it.Other...)
-		e := indexed{Entry: extension.Entry{Item: it, Ref: p.ext + "/" + it.ID, Href: sectionHref(p.ext, it.Path)}}
+		e := indexed{Entry: extension.Entry{Item: it, Ref: p.ext + "/" + it.ID, Href: sectionHref(p.ext, it.Path), Version: itemVersion(it)}}
 		e.title = extension.Fold(it.Title)
 		e.sort = sortKey(it.Title)
 		words := strings.Fields(e.title)
@@ -76,6 +78,28 @@ func (p *publisher) Publish(items []extension.Item) {
 	}
 	p.c.byExt[p.ext] = list
 	p.c.rebuild()
+}
+
+// itemVersion sums up what an item says: it changes with any of its fields.
+func itemVersion(it extension.Item) string {
+	h := fnv.New64a()
+	for _, part := range append([]string{it.ID, it.Kind, it.Title, strconv.Itoa(it.Year), it.Path}, it.Other...) {
+		h.Write([]byte(part))
+		h.Write([]byte{0})
+	}
+	return strconv.FormatUint(h.Sum64(), 36)
+}
+
+// commit runs f while the item is still at version, under the read lock:
+// no publication nor removal can change the index until f returns.
+func (c *catalog) commit(ref, version string, f func() error) error {
+	c.mu.RLock()
+	defer c.mu.RUnlock()
+	e, ok := c.byRef[ref]
+	if !ok || e.Version != version {
+		return extension.ErrEntryChanged
+	}
+	return f()
 }
 
 // withdraw closes a publisher and removes its items.

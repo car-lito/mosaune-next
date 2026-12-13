@@ -1,6 +1,7 @@
 package extension
 
 import (
+	"errors"
 	"regexp"
 	"strings"
 	"unicode"
@@ -33,7 +34,15 @@ type Entry struct {
 	Item
 	Ref  string // "<extension>/<item id>": stable as long as both stay
 	Href string // "/x/<extension>/<path>"
+	// Version changes whenever the item changes (title, year, other
+	// titles, page). A write decided from an entry checks it with
+	// Services.CommitEntry.
+	Version string
 }
+
+// ErrEntryChanged is returned by Services.CommitEntry when the item changed
+// or left the index since it was read.
+var ErrEntryChanged = errors.New("élément de l’index modifié ou retiré")
 
 // Catalog is the part of the index an extension writes.
 type Catalog interface {

@@ -3,6 +3,7 @@ package tmdb
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"io"
 	"log"
 	"net/http"
@@ -16,6 +17,7 @@ import (
 	"sync"
 	"sync/atomic"
 	"testing"
+	"time"
 
 	"mosaune/internal/extension"
 )
@@ -34,7 +36,9 @@ type fakeTMDB struct {
 	*httptest.Server
 	searches atomic.Int32
 	movies   atomic.Int32
-	images   atomic.Int32
+	// Calls made with each credential (key checks aside).
+	byV3, byToken atomic.Int32
+	images        atomic.Int32
 	// hold, when set, blocks the next call until it is closed.
 	mu   sync.Mutex
 	hold chan struct{}
@@ -84,6 +88,11 @@ func (f *fakeTMDB) serve(w http.ResponseWriter, r *http.Request) {
 	}
 	q := r.URL.Query()
 	if r.URL.Path != "/3/authentication" {
+		if q.Get("api_key") == goodV3 {
+			f.byV3.Add(1)
+		} else {
+			f.byToken.Add(1)
+		}
 		f.mu.Lock()
 		hold, seen := f.hold, f.seen
 		f.mu.Unlock()
@@ -145,9 +154,27 @@ func (*services) Provider(c string) (string, bool) {
 	return "", false
 }
 
-func (*services) Navigation() []extension.NavEntry { return nil }
-func (*services) Image(string) string              { return "" }
-func (*services) Sources() []extension.Source      { return nil }
+func (*services) Navigation() []extension.NavEntry     { return nil }
+func (*services) Image(context.Context, string) string { return "" }
+
+// CommitEntry runs commit while the entry is at version, the index locked.
+func (s *services) CommitEntry(ref, version string, commit func() error) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	for _, e := range s.entries {
+		if e.Ref == ref && e.Version == version {
+			return commit()
+		}
+	}
+	return extension.ErrEntryChanged
+}
+
+// ver is the version of an entry now.
+func (s *services) ver(ref string) string {
+	e, _ := s.Entry(ref)
+	return e.Version
+}
+func (*services) Sources() []extension.Source { return nil }
 
 func (s *services) Library(kind string) []extension.Entry {
 	s.mu.Lock()
@@ -176,7 +203,7 @@ func (s *services) Entry(ref string) (extension.Entry, bool) {
 func (s *services) add(id, title string, year int) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	e := extension.Entry{Item: extension.Item{ID: id, Kind: extension.KindFilm, Title: title, Year: year, Path: "fiche/" + id}, Ref: "films/" + id, Href: "/x/films/fiche/" + id}
+	e := extension.Entry{Item: extension.Item{ID: id, Kind: extension.KindFilm, Title: title, Year: year, Path: "fiche/" + id}, Ref: "films/" + id, Href: "/x/films/fiche/" + id, Version: fmt.Sprintf("%s|%d", title, year)}
 	for i := range s.entries {
 		if s.entries[i].Ref == e.Ref {
 			s.entries[i] = e
@@ -574,7 +601,7 @@ func TestChooseImage(t *testing.T) {
 	setKey(t, run, goodV3)
 	rev := revisionOf(t, element(t, run, "films/a"))
 	form := func(rev, kind, image string) url.Values {
-		return url.Values{"element": {"films/a"}, "revision": {rev}, "type": {kind}, "image": {image}}
+		return url.Values{"element": {"films/a"}, "version": {lib.ver("films/a")}, "revision": {rev}, "type": {kind}, "image": {image}}
 	}
 
 	if code, loc := post(t, run, "/films/choix", form(rev, "affiche", "/affiche-2.jpg")); code != 303 || loc != "/x/films/fiche/a?etat=enregistre" {
@@ -607,9 +634,9 @@ func TestChooseImage(t *testing.T) {
 		"vide":     form(rev, "affiche", ""),
 		"révision": form("x", "affiche", "defaut"),
 		"inconnu":  {"element": {"films/zz"}, "revision": {"0"}, "type": {"affiche"}, "image": {"defaut"}},
-		"champ":    {"element": {"films/a"}, "revision": {rev}, "type": {"affiche"}, "image": {"defaut"}, "autre": {"x"}},
-		"manquant": {"element": {"films/a"}, "revision": {rev}, "type": {"affiche"}},
-		"doublon":  {"element": {"films/a"}, "revision": {rev, rev}, "type": {"affiche"}, "image": {"defaut"}},
+		"champ":    {"element": {"films/a"}, "version": {lib.ver("films/a")}, "revision": {rev}, "type": {"affiche"}, "image": {"defaut"}, "autre": {"x"}},
+		"manquant": {"element": {"films/a"}, "version": {lib.ver("films/a")}, "revision": {rev}, "type": {"affiche"}},
+		"doublon":  {"element": {"films/a"}, "version": {lib.ver("films/a")}, "revision": {rev, rev}, "type": {"affiche"}, "image": {"defaut"}},
 	} {
 		if code, _ := post(t, run, "/films/choix", v); code != 400 {
 			t.Fatal(name, code)
@@ -655,11 +682,11 @@ func TestRematch(t *testing.T) {
 	}
 
 	// A chosen poster goes with the film it was chosen for.
-	if _, loc := post(t, run, "/films/choix", url.Values{"element": {"films/a"}, "revision": {rev}, "type": {"affiche"}, "image": {"/affiche-2.jpg"}}); !strings.HasSuffix(loc, "etat=enregistre") {
+	if _, loc := post(t, run, "/films/choix", url.Values{"element": {"films/a"}, "version": {lib.ver("films/a")}, "revision": {rev}, "type": {"affiche"}, "image": {"/affiche-2.jpg"}}); !strings.HasSuffix(loc, "etat=enregistre") {
 		t.Fatal(loc)
 	}
 	rev = revisionOf(t, element(t, run, "films/a"))
-	if _, loc := post(t, run, "/films/correspondance", url.Values{"element": {"films/a"}, "revision": {rev}, "id": {"43"}}); loc != "/x/films/fiche/a?etat=enregistre" {
+	if _, loc := post(t, run, "/films/correspondance", url.Values{"element": {"films/a"}, "version": {lib.ver("films/a")}, "revision": {rev}, "id": {"43"}}); loc != "/x/films/fiche/a?etat=enregistre" {
 		t.Fatal(loc)
 	}
 	searches := f.searches.Load()
@@ -671,21 +698,21 @@ func TestRematch(t *testing.T) {
 	}
 	rev = revisionOf(t, body)
 	for _, id := range []string{"abc", "0", "-3", "4294967296"} {
-		if code, _ := post(t, run, "/films/correspondance", url.Values{"element": {"films/a"}, "revision": {rev}, "id": {id}}); code != 400 {
+		if code, _ := post(t, run, "/films/correspondance", url.Values{"element": {"films/a"}, "version": {lib.ver("films/a")}, "revision": {rev}, "id": {id}}); code != 400 {
 			t.Fatal(id, code)
 		}
 	}
 	// A film TMDB does not have is refused.
-	if _, loc := post(t, run, "/films/correspondance", url.Values{"element": {"films/a"}, "revision": {rev}, "id": {"99"}}); loc != "/x/films/fiche/a?probleme=echec" {
+	if _, loc := post(t, run, "/films/correspondance", url.Values{"element": {"films/a"}, "version": {lib.ver("films/a")}, "revision": {rev}, "id": {"99"}}); loc != "/x/films/fiche/a?probleme=echec" {
 		t.Fatal(loc)
 	}
-	if _, loc := post(t, run, "/films/correspondance", url.Values{"element": {"films/a"}, "revision": {rev}, "id": {"auto"}}); loc != "/x/films/fiche/a?etat=enregistre" {
+	if _, loc := post(t, run, "/films/correspondance", url.Values{"element": {"films/a"}, "version": {lib.ver("films/a")}, "revision": {rev}, "id": {"auto"}}); loc != "/x/films/fiche/a?etat=enregistre" {
 		t.Fatal(loc)
 	}
 	lib.add("a", "Film d'essai", 2026)
 	has(t, element(t, run, "films/a"), `<div data-mosaune-place="titre">Film d&#39;essai</div>`, "trouvée avec le titre")
 	// Going back to the search once more is stale: nothing chosen by hand.
-	if _, loc := post(t, run, "/films/correspondance", url.Values{"element": {"films/a"}, "revision": {rev}, "id": {"auto"}}); loc != "/x/films/fiche/a?probleme=conflit" {
+	if _, loc := post(t, run, "/films/correspondance", url.Values{"element": {"films/a"}, "version": {lib.ver("films/a")}, "revision": {rev}, "id": {"auto"}}); loc != "/x/films/fiche/a?probleme=conflit" {
 		t.Fatal(loc)
 	}
 }
@@ -875,22 +902,22 @@ func TestSearchAndImages(t *testing.T) {
 	}
 	setKey(t, run, goodV3)
 	// Not matched yet: no poster.
-	if img := run.Image(entry(t, lib, "films/a")); img != "" {
+	if img := run.Image(context.Background(), entry(t, lib, "films/a")); img != "" {
 		t.Fatal(img)
 	}
 	run.resolvePass(context.Background())
-	if img := run.Image(entry(t, lib, "films/a")); img != "/x/tmdb/affiche/w342/affiche.jpg" {
+	if img := run.Image(context.Background(), entry(t, lib, "films/a")); img != "/x/tmdb/affiche/w342/affiche.jpg" {
 		t.Fatal(img)
 	}
 	// A poster chosen in the edit window wins.
 	rev := revisionOf(t, element(t, run, "films/a"))
-	post(t, run, "/films/choix", url.Values{"element": {"films/a"}, "revision": {rev}, "type": {"affiche"}, "image": {"/affiche-2.jpg"}})
-	if img := run.Image(entry(t, lib, "films/a")); img != "/x/tmdb/affiche/w342/affiche-2.jpg" {
+	post(t, run, "/films/choix", url.Values{"element": {"films/a"}, "version": {lib.ver("films/a")}, "revision": {rev}, "type": {"affiche"}, "image": {"/affiche-2.jpg"}})
+	if img := run.Image(context.Background(), entry(t, lib, "films/a")); img != "/x/tmdb/affiche/w342/affiche-2.jpg" {
 		t.Fatal(img)
 	}
 	// Its title changed: the match is stale, no poster until found again.
 	lib.add("a", "Autre titre", 2026)
-	if img := run.Image(entry(t, lib, "films/a")); img != "" {
+	if img := run.Image(context.Background(), entry(t, lib, "films/a")); img != "" {
 		t.Fatal(img)
 	}
 	lib.add("a", "Film d'essai", 2026)
@@ -932,4 +959,250 @@ func entry(t *testing.T, lib *services, ref string) extension.Entry {
 		t.Fatal("no entry", ref)
 	}
 	return e
+}
+
+// holdNext makes the next call to the fake TMDB wait; it returns when that
+// call has arrived, and a function that lets it go.
+func holdNext(t *testing.T, f *fakeTMDB, start func()) (release func()) {
+	t.Helper()
+	f.mu.Lock()
+	f.hold, f.seen = make(chan struct{}), make(chan struct{})
+	hold, seen := f.hold, f.seen
+	f.mu.Unlock()
+	start()
+	select {
+	case <-seen:
+	case <-time.After(5 * time.Second):
+		t.Fatal("the call did not arrive")
+	}
+	f.mu.Lock()
+	f.hold = nil
+	f.mu.Unlock()
+	var once sync.Once
+	release = func() { once.Do(func() { close(hold) }) }
+	t.Cleanup(release)
+	return release
+}
+
+func savedStates(t *testing.T, data string) map[string]filmState {
+	t.Helper()
+	raw, err := os.ReadFile(filepath.Join(data, filmsFile))
+	if os.IsNotExist(err) {
+		return map[string]filmState{}
+	}
+	var s savedFilms
+	if err != nil || json.Unmarshal(raw, &s) != nil {
+		t.Fatal(err, string(raw))
+	}
+	return s.Films
+}
+
+// #10: a key replaced during a background pass stops the pass at once; no
+// further call uses the old key, and what it was finding is not written,
+// neither in memory nor on disk, nor after a restart.
+func TestKeyReplacedDuringPass(t *testing.T) {
+	gap := resolveGap
+	resolveGap = 0
+	t.Cleanup(func() { resolveGap = gap })
+	f := newFake(t)
+	data := t.TempDir()
+	lib := library()
+	run := start(t, f, data, lib)
+	setKey(t, run, goodV3)
+
+	done := make(chan struct{})
+	release := holdNext(t, f, func() {
+		go func() {
+			run.resolvePass(context.Background())
+			close(done)
+		}()
+	})
+	setKey(t, run, goodToken)
+	select {
+	case <-done:
+	case <-time.After(5 * time.Second):
+		t.Fatal("the pass went on after the change of key")
+	}
+	v3 := f.byV3.Load()
+	release()
+	time.Sleep(50 * time.Millisecond)
+	if f.byV3.Load() != v3 || v3 != 1 {
+		t.Fatal("old key used again", f.byV3.Load())
+	}
+	for _, ref := range []string{"films/a", "films/b"} {
+		if st, ok := run.state(ref); ok {
+			t.Fatal("written with the old key", ref, st)
+		}
+	}
+	if len(savedStates(t, data)) != 0 {
+		t.Fatal(savedStates(t, data))
+	}
+	run = start(t, f, data, lib)
+	if _, ok := run.state("films/a"); ok {
+		t.Fatal("after restart")
+	}
+	// The new key works, and only it is used.
+	run.resolvePass(context.Background())
+	if st, _ := run.state("films/a"); st.ID != 42 || f.byV3.Load() != v3 {
+		t.Fatal(st, f.byV3.Load())
+	}
+}
+
+// #10: a key removed while a page asks for its film: the answer of the old
+// key is not applied, and the page says so.
+func TestKeyRemovedDuringLookup(t *testing.T) {
+	f := newFake(t)
+	data := t.TempDir()
+	lib := library()
+	run := start(t, f, data, lib)
+	setKey(t, run, goodToken)
+	page := make(chan string)
+	release := holdNext(t, f, func() {
+		go func() {
+			_, body := fiche(t, run, "element=films%2Fa")
+			page <- body
+		}()
+	})
+	if code, _, _ := do(t, run, "POST", "/cle/retirer", url.Values{"revision": {currentRevision(t, run)}}); code != 303 {
+		t.Fatal(code)
+	}
+	release()
+	body := <-page
+	if strings.Contains(body, `data-mosaune-place="titre"`) || !strings.Contains(body, "clé TMDB a changé") {
+		t.Fatal(body)
+	}
+	if _, ok := run.state("films/a"); ok || len(savedStates(t, data)) != 0 {
+		t.Fatal("applied after removal")
+	}
+	if entries, _ := os.ReadDir(filepath.Join(data, detailsDir)); len(entries) != 0 {
+		t.Fatal(entries)
+	}
+}
+
+// #10: the answers kept for the search belong to their key: after a change,
+// the same words call TMDB again with the new key, and an answer arriving
+// after the change is neither returned nor kept.
+func TestSearchCacheFollowsKey(t *testing.T) {
+	f := newFake(t)
+	run := start(t, f, t.TempDir(), library())
+	setKey(t, run, goodV3)
+	if _, err := run.Search(context.Background(), "essai", 5); err != nil {
+		t.Fatal(err)
+	}
+	setKey(t, run, goodToken)
+	if _, err := run.Search(context.Background(), "essai", 5); err != nil || f.byToken.Load() != 1 {
+		t.Fatal(err, f.byToken.Load())
+	}
+	// In flight during a change.
+	errs := make(chan error)
+	release := holdNext(t, f, func() {
+		go func() {
+			_, err := run.Search(context.Background(), "autre essai", 5)
+			errs <- err
+		}()
+	})
+	setKey(t, run, goodV3)
+	release()
+	if err := <-errs; err == nil {
+		t.Fatal("answer of the old key returned")
+	}
+	before := f.byV3.Load()
+	run.Search(context.Background(), "autre essai", 5)
+	if f.byV3.Load() != before+1 {
+		t.Fatal("answer of the old key kept")
+	}
+}
+
+// #11: a match chosen by hand while the film changes in the index (renamed,
+// reindexed) is refused; nothing is written.
+func TestRematchWhileEntryChanges(t *testing.T) {
+	f := newFake(t)
+	data := t.TempDir()
+	lib := library()
+	run := start(t, f, data, lib)
+	setKey(t, run, goodV3)
+	body := element(t, run, "films/a")
+	rev := revisionOf(t, body)
+	ver := lib.ver("films/a")
+	loc := make(chan string)
+	release := holdNext(t, f, func() {
+		go func() {
+			_, l := post(t, run, "/films/correspondance", url.Values{"element": {"films/a"}, "version": {ver}, "revision": {rev}, "id": {"43"}})
+			loc <- l
+		}()
+	})
+	lib.add("a", "Film d'essai renommé", 2026)
+	release()
+	if l := <-loc; l != "/x/films/fiche/a?probleme=conflit" {
+		t.Fatal(l)
+	}
+	st, _ := run.state("films/a")
+	if st.Manual || st.ID == 43 || savedStates(t, data)["films/a"].Manual {
+		t.Fatal(st)
+	}
+	run = start(t, f, data, lib)
+	if st, _ := run.state("films/a"); st.Manual {
+		t.Fatal("after restart", st)
+	}
+	// A form shown before a change of the film is stale too.
+	if _, l := post(t, run, "/films/choix", url.Values{"element": {"films/a"}, "version": {ver}, "revision": {rev}, "type": {"affiche"}, "image": {"defaut"}}); l != "/x/films/fiche/a?probleme=conflit" {
+		t.Fatal(l)
+	}
+}
+
+// #11: an automatic match found for a film that changed meanwhile is not
+// written for its new title.
+func TestAutoMatchWhileEntryChanges(t *testing.T) {
+	f := newFake(t)
+	data := t.TempDir()
+	lib := library()
+	run := start(t, f, data, lib)
+	setKey(t, run, goodV3)
+	page := make(chan string)
+	release := holdNext(t, f, func() {
+		go func() {
+			_, body := fiche(t, run, "element=films%2Fa")
+			page <- body
+		}()
+	})
+	lib.add("a", "Autre film", 1990)
+	release()
+	<-page
+	if st, ok := run.state("films/a"); ok && (st.ID == 42 || st.Title == "Film d'essai") {
+		t.Fatal("match written for the old entry", st)
+	}
+	if s := savedStates(t, data)["films/a"]; s.ID == 42 {
+		t.Fatal(s)
+	}
+}
+
+// #11: the buttons of a search started before another choice carry the
+// revision of before, and are refused.
+func TestCandidatesRevisionTakenBefore(t *testing.T) {
+	f := newFake(t)
+	lib := library()
+	run := start(t, f, t.TempDir(), lib)
+	setKey(t, run, goodV3)
+	rev := revisionOf(t, element(t, run, "films/a"))
+	results := make(chan string)
+	release := holdNext(t, f, func() {
+		go func() {
+			_, body, _ := do(t, run, "GET", "/films/correspondances?element=films%2Fa&titre=essai", nil)
+			results <- body
+		}()
+	})
+	if _, l := post(t, run, "/films/choix", url.Values{"element": {"films/a"}, "version": {lib.ver("films/a")}, "revision": {rev}, "type": {"affiche"}, "image": {"/affiche-2.jpg"}}); !strings.HasSuffix(l, "etat=enregistre") {
+		t.Fatal(l)
+	}
+	release()
+	body := <-results
+	if revisionOf(t, body) != rev {
+		t.Fatal("revision taken after the call", body)
+	}
+	if _, l := post(t, run, "/films/correspondance", url.Values{"element": {"films/a"}, "version": {lib.ver("films/a")}, "revision": {rev}, "id": {"43"}}); l != "/x/films/fiche/a?probleme=conflit" {
+		t.Fatal(l)
+	}
+	if st, _ := run.state("films/a"); st.Manual || st.Poster != "/affiche-2.jpg" {
+		t.Fatal(st)
+	}
 }
