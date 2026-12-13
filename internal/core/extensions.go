@@ -651,8 +651,8 @@ func (e *Extensions) Image(ctx context.Context, ref string) string {
 		if !ok {
 			continue
 		}
-		img := h.run.(extension.Illustrator).Image(h.ctx, entry)
-		valid := img != "" && safePath(img) && h.ctx.Err() == nil
+		img, valid := localPath(h.run.(extension.Illustrator).Image(h.ctx, entry))
+		valid = valid && h.ctx.Err() == nil
 		h.release()
 		if valid {
 			return img
@@ -739,16 +739,14 @@ func (e *Extensions) searchSources(ctx context.Context, ids map[string]bool, tex
 	return out
 }
 
-// keepResults leaves out results without title, or whose address or image
-// does not come from this server.
+// keepResults keeps, normalized, at most limit of the results that
+// checkResult accepts.
 func keepResults(found []extension.Result, limit int) []extension.Result {
 	kept := []extension.Result{}
 	for _, r := range found {
-		if strings.TrimSpace(r.Title) == "" || !resultHref(r) {
+		r, ok := checkResult(r)
+		if !ok {
 			continue
-		}
-		if !safePath(r.Image) {
-			r.Image = ""
 		}
 		kept = append(kept, r)
 		if len(kept) == limit {
@@ -756,20 +754,6 @@ func keepResults(found []extension.Result, limit int) []extension.Result {
 		}
 	}
 	return kept
-}
-
-// safePath accepts "" or a path of this server, never another site.
-func safePath(p string) bool {
-	return p == "" || (strings.HasPrefix(p, "/") && !strings.HasPrefix(p, "//") && !strings.ContainsAny(p, "\\\"'<> ") && !strings.Contains(p, ".."))
-}
-
-// resultHref accepts a path of this server, or an https address of another
-// site marked External.
-func resultHref(r extension.Result) bool {
-	if r.External {
-		return strings.HasPrefix(r.Href, "https://") && !strings.ContainsAny(r.Href, "\\\"'<> ")
-	}
-	return r.Href != "" && safePath(r.Href)
 }
 
 // search lists the items of the index matching q.

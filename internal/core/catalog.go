@@ -68,9 +68,13 @@ func (p *publisher) Publish(items []extension.Item) {
 			strings.Contains(it.Path, "//") || strings.Contains(it.Path, "..") {
 			continue
 		}
+		href, ok := localPath(sectionHref(p.ext, it.Path))
+		if !ok || !cleanText(it.Title) {
+			continue
+		}
 		seen[it.ID] = true
 		it.Other = append([]string(nil), it.Other...)
-		e := indexed{Entry: extension.Entry{Item: it, Ref: p.ext + "/" + it.ID, Href: sectionHref(p.ext, it.Path)}, content: itemVersion(it)}
+		e := indexed{Entry: extension.Entry{Item: it, Ref: p.ext + "/" + it.ID, Href: href}, content: itemVersion(it)}
 		e.title = extension.Fold(it.Title)
 		e.sort = sortKey(it.Title)
 		words := strings.Fields(e.title)
