@@ -1,5 +1,14 @@
 # Historique
 
+## 0.9.0 — recherche en direct et notifications
+
+- **Recherche en direct** (noyau) : un bouton « Rechercher » en haut de la barre (loupe quand elle est réduite ou sur téléphone), la touche `/` ou Ctrl+K ouvrent un panneau en haut de l’écran. Les résultats arrivent pendant la frappe, avec leurs affiches ; flèches et Entrée pour choisir. La page `/recherche` reste pour tout voir ; sa fenêtre de filtres et ses pastilles disparaissent.
+- **Filtre façon Plex** : un bouton à droite du champ ouvre un menu « Rechercher dans » (types de la bibliothèque, sources en ligne, années). Depuis une rubrique, seul son type est coché.
+- **Sources en ligne** (`extension.Searcher`) : TMDB propose ses films (« Sur TMDB »), ceux de la bibliothèque menant à leur fiche, les autres à leur page Mosaune. Interrogées en parallèle, 5 secondes au plus ; une panne est signalée à sa place. Nouvelle capacité `pages-film` fournie par Films.
+- **Affiches dans les listes** (`extension.Illustrator`, `Services.Image`) : la liste des films et les résultats montrent l’affiche choisie ou celle de TMDB.
+- **Notifications** (noyau, `/noyau/notifications.js`) : petites bulles en haut, quelques secondes, croix pour fermer, arrêt au survol, clic pour copier le texte, textes longs coupés puis déroulés. Elles remplacent les bandeaux « Choix enregistré » et autres messages, et retirent `?etat=` de l’adresse.
+- **Fiche** : distribution et films suggérés passent sous l’affiche, sur toute la largeur (emplacement `data-mosaune-fiche-suite`). Le cadre d’une affiche survolée n’est plus rogné en haut ni sur la première.
+
 ## 0.8.0 — recherche et films hors bibliothèque
 
 - **Index du noyau** : chaque extension publie ce qu’elle possède (`Env.Catalog`) ; les autres le lisent (`Services.Library`, `Services.Entry`). Films y publie ses films ; retirer une extension retire ses éléments. Le noyau ne connaît aucune règle de film : Séries et Musique pourront publier les leurs. Détails : [docs/recherche.md](docs/recherche.md).
