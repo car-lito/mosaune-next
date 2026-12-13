@@ -35,6 +35,20 @@ sudo chmod 700 <dossier-de-données>
 
 Le fichier `instance.json` reste lisible par toutes les versions. Plus tard, quand Mosaune aura une vraie base de données, le retour arrière devra être vérifié séparément pour chaque changement de format.
 
+## Version 0.7.0 : modifier un film, suggestions, barre réductible
+
+Passer à `0.7.0`. Même volume. Retour arrière possible vers `0.6.0` : les modifications de films sont ignorées par la 0.6.0, et réapparaissent si on revient à la 0.7.0.
+
+1. **Boutons de lecture.** Le triangle est bien au centre du rond, sur la fiche comme au survol de l’affiche.
+2. **Note.** À côté de l’étoile, une petite étiquette « TMDB » donne la source.
+3. **Liens TMDB.** « Voir sur TMDB » et les liens de la mention s’ouvrent dans un nouvel onglet.
+4. **Films suggérés.** Avec TMDB et une clé, une rangée d’affiches sous la distribution. Une fiche déjà vue se recharge une fois pour l’obtenir. Les films que vous avez passent en tête, marqués « Dans la bibliothèque », et ouvrent leur fiche Mosaune. Les autres sont atténués, marqués « Pas dans la bibliothèque », et ouvrent TMDB dans un nouvel onglet.
+5. **Modifier.** Le bouton crayon ouvre une fenêtre : titre, titre pour le tri, année. Enregistrer : la fiche et la liste suivent, et la fiche TMDB est recherchée avec ces valeurs. C'est utile pour un film mal reconnu. Échap ou un clic à côté ferme la fenêtre. « Revenir aux informations du dossier » annule tout.
+6. **Conflit.** Ouvrir la même fiche dans deux onglets, enregistrer dans le premier, puis dans le second : le second est refusé avec un message, rien n’est écrasé.
+7. **Barre latérale.** Le bouton en haut à droite de la barre la réduit aux icônes (bulle d’aide au survol). Le choix reste après un rechargement. Sur téléphone, la barre reste en haut, sans ce bouton.
+
+À rapporter : ce qui manque dans la fenêtre « Modifier », et les suggestions mal classées (présentes mais marquées absentes, ou l’inverse).
+
 ## Version 0.6.0 : fiche film
 
 Passer à `0.6.0`. Même volume, même dossier d’essai. Retour arrière possible vers `0.5.0` : les fiches TMDB déjà enregistrées restent lisibles.

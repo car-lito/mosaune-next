@@ -1,5 +1,15 @@
 # Historique
 
+## 0.7.0 — fiche film, suite
+
+- **Modifier un film** : bouton crayon sur la fiche, qui ouvre une fenêtre (élément `popover`, sans script) pour changer le titre, le titre de tri et l’année. Ces changements sont gardés à part de l’index (`personnalisation.json` de Films) et survivent à une réindexation. La liste et la recherche TMDB les utilisent. Champs fixes et numéro de révision par film : un formulaire affiché avant un autre changement est refusé. Un titre vide est refusé. « Revenir aux informations du dossier » est un bouton à part.
+- **Films suggérés** : rangée des recommandations TMDB (ou des films similaires). Ceux que la bibliothèque possède passent en tête, marqués et reliés à leur fiche ; les autres sont atténués et mènent à TMDB. Films répond via une nouvelle adresse `presents`, décrite dans le contrat `fiche-film`. Fiches TMDB au format 3.
+- **Note** : l’étiquette « TMDB » indique sa source.
+- **Liens TMDB** : ouverts dans un nouvel onglet.
+- **Boutons de lecture** : le triangle est centré. La règle commune des boutons alignait l’icône à gauche.
+- **Barre latérale réductible** (noyau) : un bouton la réduit aux icônes, avec l’intitulé en bulle d’aide. Le choix est gardé par le navigateur. Sur petit écran, rien ne change.
+- Icônes MingCute ajoutées : crayon, fermer, présent, barre réduite ou ouverte.
+
 ## 0.6.0 — fiche film
 
 - **Fiche condensée** : réalisation et titre original sous le titre, puis année, durée, genres et note TMDB sur une ligne. Les doublons (titre, date complète, taille) ont disparu ou sont repliés dans « Fichier ».
