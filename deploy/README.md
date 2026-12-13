@@ -35,6 +35,22 @@ sudo chmod 700 <dossier-de-données>
 
 Le fichier `instance.json` reste lisible par toutes les versions. Plus tard, quand Mosaune aura une vraie base de données, le retour arrière devra être vérifié séparément pour chaque changement de format.
 
+## Version 0.8.0 : recherche, films hors bibliothèque, fenêtre « Modifier » complète
+
+Passer à `0.8.0`. Même volume. Retour arrière possible vers `0.7.0` : les correspondances et choix d’images (`films.json` de TMDB) y sont ignorés, et les fiches TMDB, gardées autrement, sont redemandées à TMDB par la 0.7.0.
+
+Au premier démarrage avec une clé, TMDB cherche peu à peu la fiche de chaque film (quelques minutes pour une grande bibliothèque) : les suggestions deviennent justes au fur et à mesure.
+
+1. **Recherche.** Un champ en haut de la barre latérale. Depuis Films, il annonce « Rechercher dans Films » et ne cherche que les films. Taper le début d’un mot suffit (« fast » trouve Fast X).
+2. **Filtres.** Sur la page de résultats, la pastille « Films » se retire d’un clic ; « + Filtre » ouvre une fenêtre : type, années (de, à), tri. Barre réduite : une loupe mène à la recherche. Téléphone : le champ est sous la barre du haut.
+3. **Suggestions justes.** Fast X (et tout film de la bibliothèque) doit apparaître « Dans la bibliothèque » dans les suggestions, même si son dossier porte un autre titre que TMDB.
+4. **Films hors bibliothèque.** Cliquer une suggestion absente ouvre une page Mosaune pour ce film (affiche, résumé, distribution, ses propres suggestions), marquée « Pas dans la bibliothèque ». « Voir sur TMDB » ouvre toujours un nouvel onglet.
+5. **Rangées.** Plus de barre de défilement : des flèches au survol, ou le doigt sur écran tactile.
+6. **Modifier, onglets.** Général, Étiquettes (lecture seule), Affiche, Fond d’écran, Logo, Correspondance, Info. Choisir une affiche, un fond ou un logo puis « Enregistrer » : la fiche change. « Celle de TMDB » ou « Aucun » revient à l’état d’origine.
+7. **Correspondance.** Sur un film mal reconnu : onglet Correspondance, chercher le bon titre, « Choisir ». La fiche change et ne sera plus remplacée automatiquement ; « Revenir à la recherche automatique » annule.
+
+À rapporter : un film présent marqué absent (ou l’inverse), une image proposée qui ne s’affiche pas, et ce qui manque encore dans la recherche.
+
 ## Version 0.7.0 : modifier un film, suggestions, barre réductible
 
 Passer à `0.7.0`. Même volume. Retour arrière possible vers `0.6.0` : les modifications de films sont ignorées par la 0.6.0, et réapparaissent si on revient à la 0.7.0.

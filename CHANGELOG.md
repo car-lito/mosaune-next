@@ -1,5 +1,17 @@
 # Historique
 
+## 0.8.0 — recherche et films hors bibliothèque
+
+- **Index du noyau** : chaque extension publie ce qu’elle possède (`Env.Catalog`) ; les autres le lisent (`Services.Library`, `Services.Entry`). Films y publie ses films ; retirer une extension retire ses éléments. Le noyau ne connaît aucune règle de film : Séries et Musique pourront publier les leurs. Détails : [docs/recherche.md](docs/recherche.md).
+- **Recherche** (noyau) : champ en haut de la barre latérale, page `/recherche`. Lancée depuis une rubrique, elle se limite à son type (`Section.Lists`). Filtres manuels dans une fenêtre « + Filtre » (type, années, tri), pastilles pour les retirer. Une valeur inutilisable est ignorée et signalée.
+- **Suggestions justes** : TMDB associe chaque film de la bibliothèque à son identifiant TMDB (`films.json`), au fil des pages vues et en arrière-plan. Un film suggéré est présent quand l’identifiant correspond, même si le dossier porte un autre titre. Le rendu se fait côté serveur ; l’adresse `presents` de Films disparaît.
+- **Films hors bibliothèque** : une suggestion absente ouvre une page Mosaune (`/x/films/externe/<id>`), remplie par TMDB, qui dit si le film est finalement dans la bibliothèque.
+- **Fenêtre « Modifier » à onglets** : Général et Info (Films) ; Étiquettes (lecture seule), Affiche, Fond d’écran, Logo et Correspondance (TMDB, emplacement `data-mosaune-fiche-onglets`). Images choisies parmi celles que TMDB propose pour le film, avec révision ; correspondance choisie à la main, jamais remplacée automatiquement. Le logo choisi remplace le titre.
+- **Rangées sans barre de défilement** : flèches au survol (`/noyau/interface.js`), glissement au doigt.
+- Fiches TMDB gardées par identifiant (format 4, avec images et étiquettes) ; les fiches gardées par titre ne sont plus lues.
+- Téléphone : le champ de recherche passe sous la barre du haut, les réglages n’y gardent que leur icône.
+- Icônes MingCute ajoutées : recherche, filtre, ajouter, flèches.
+
 ## 0.7.0 — fiche film, suite
 
 - **Modifier un film** : bouton crayon sur la fiche, qui ouvre une fenêtre (élément `popover`, sans script) pour changer le titre, le titre de tri et l’année. Ces changements sont gardés à part de l’index (`personnalisation.json` de Films) et survivent à une réindexation. La liste et la recherche TMDB les utilisent. Champs fixes et numéro de révision par film : un formulaire affiché avant un autre changement est refusé. Un titre vide est refusé. « Revenir aux informations du dossier » est un bouton à part.
