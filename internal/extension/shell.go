@@ -90,6 +90,7 @@ var shell = template.Must(template.New("shell").Parse(`
 <a class="mosaune-evitement" href="#contenu">Aller au contenu</a>
 <nav class="mosaune-barre" aria-label="Navigation principale">
 <a class="mosaune-logo" href="/"><span class="mosaune-logo-marque" aria-hidden="true"></span>Mosaune</a>
+<button type="button" class="mosaune-barre-bascule" data-icone="barre-reduire" data-mosaune-barre-bascule aria-label="Réduire la barre latérale" title="Réduire la barre latérale" hidden></button>
 <ul class="mosaune-barre-liens">
 <li><a href="/" data-icone="accueil"{{if .Home}} aria-current="page"{{end}}>Accueil</a></li>
 {{- range .Main}}

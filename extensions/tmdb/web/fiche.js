@@ -43,6 +43,58 @@ async function remplir(el) {
     if (place) place.replaceChildren(...morceau.childNodes);
     morceau.remove();
   }
+  const rangee = el.querySelector("[data-mosaune-suggestions]");
+  if (rangee && el.dataset.bibliotheque) await bibliotheque(el, rangee);
+}
+
+// Les films suggérés déjà dans la bibliothèque mènent à leur fiche et
+// passent en tête ; les autres restent des liens vers TMDB. Sans réponse
+// de la bibliothèque, rien n’est indiqué plutôt qu’un état deviné.
+async function bibliotheque(el, rangee) {
+  const films = [...rangee.querySelectorAll(":scope > .mosaune-suggestion")];
+  if (films.length === 0) return;
+  const adresse = new URL(el.dataset.bibliotheque, location.href);
+  if (adresse.origin !== location.origin) return;
+  for (const li of films) {
+    adresse.searchParams.append("titre", li.dataset.titre || "");
+    adresse.searchParams.append("original", li.dataset.original || "");
+    adresse.searchParams.append("annee", li.dataset.annee || "");
+  }
+  let trouves;
+  try {
+    const reponse = await fetch(adresse, { credentials: "same-origin", headers: { Accept: "application/json" } });
+    if (!reponse.ok) return;
+    const donnees = await reponse.json();
+    if (!Array.isArray(donnees.films)) return;
+    trouves = new Map();
+    for (const f of donnees.films) {
+      if (Number.isInteger(f.index) && typeof f.href === "string") trouves.set(f.index, new URL(f.href, adresse));
+    }
+  } catch {
+    return;
+  }
+  if (!rangee.isConnected) return;
+  const presents = [];
+  films.forEach((li, i) => {
+    const lien = li.querySelector("a");
+    const etat = li.querySelector("[data-mosaune-etat]");
+    const local = trouves.get(i);
+    if (local && local.origin === location.origin && lien) {
+      lien.href = local.href;
+      lien.removeAttribute("target");
+      lien.removeAttribute("rel");
+      li.dataset.present = "";
+      if (etat) {
+        etat.dataset.icone = "present";
+        etat.textContent = "Dans la bibliothèque";
+      }
+      presents.push(li);
+    } else {
+      li.dataset.absent = "";
+      if (etat) etat.textContent = "Pas dans la bibliothèque";
+    }
+  });
+  rangee.prepend(...presents);
 }
 
 const PLACES = new Set(["fond", "affiche", "titre", "sous-titre", "meta"]);

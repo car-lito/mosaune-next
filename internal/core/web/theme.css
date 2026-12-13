@@ -52,6 +52,7 @@
   --mosaune-barre-actif: var(--mosaune-accent);
   --mosaune-barre-actif-texte: var(--mosaune-sur-accent);
   --mosaune-barre-largeur: 15rem;
+  --mosaune-barre-largeur-reduite: 4.75rem; /* barre réduite aux icônes */
   --mosaune-barre-rayon: 0;
 
   --mosaune-rayon: 0.6rem;          /* petits éléments */
@@ -86,7 +87,14 @@
   --mosaune-icone-note: url("icones/note.svg");
   --mosaune-icone-lien: url("icones/lien.svg");
   --mosaune-icone-retour: url("icones/retour.svg");
+  --mosaune-icone-modifier: url("icones/modifier.svg");
+  --mosaune-icone-fermer: url("icones/fermer.svg");
+  --mosaune-icone-present: url("icones/present.svg");
+  --mosaune-icone-barre-reduire: url("icones/barre-reduire.svg");
+  --mosaune-icone-barre-ouvrir: url("icones/barre-ouvrir.svg");
   /* --mosaune-logo : fond (image) qui remplace la marque dessinée. */
+
+  --mosaune-voile: rgb(0 0 0 / 0.55); /* derrière une fenêtre ouverte */
 
   --mosaune-video-fond: #000;
   --mosaune-video-texte: #fff;
@@ -213,6 +221,49 @@ body.mosaune {
 [data-icone="note"] { --icone: var(--mosaune-icone-note); }
 [data-icone="lien"] { --icone: var(--mosaune-icone-lien); }
 [data-icone="retour"] { --icone: var(--mosaune-icone-retour); }
+[data-icone="modifier"] { --icone: var(--mosaune-icone-modifier); }
+[data-icone="fermer"] { --icone: var(--mosaune-icone-fermer); }
+[data-icone="present"] { --icone: var(--mosaune-icone-present); }
+[data-icone="barre-reduire"] { --icone: var(--mosaune-icone-barre-reduire); }
+[data-icone="barre-ouvrir"] { --icone: var(--mosaune-icone-barre-ouvrir); }
+
+/* Barre réduite aux icônes (bouton en haut de la barre, choix gardé par ce
+   navigateur). Les intitulés restent lus par les lecteurs d'écran. */
+.mosaune .mosaune-barre-bascule {
+  position: absolute;
+  top: 1.45rem;
+  right: 0.6rem;
+  padding: 0.45rem;
+  border: 0;
+  border-radius: var(--mosaune-rayon);
+  background: none;
+  color: inherit;
+  opacity: 0.75;
+}
+.mosaune .mosaune-barre-bascule:hover { opacity: 1; background: var(--mosaune-barre-survol); }
+.mosaune-barre-bascule::before { width: 1.3rem; height: 1.3rem; }
+/* Sans script, le bouton ne ferait rien : il reste caché. */
+.mosaune-barre-bascule[hidden] { display: none !important; }
+@media (width > 47.5rem) {
+  body.mosaune { transition: grid-template-columns 0.2s ease; }
+  :root[data-mosaune-barre="reduite"] body.mosaune { grid-template-columns: var(--mosaune-barre-largeur-reduite) minmax(0, 1fr); }
+  :root[data-mosaune-barre="reduite"] .mosaune-barre { padding-inline: 0.6rem; }
+  :root[data-mosaune-barre="reduite"] .mosaune-logo { justify-content: center; margin: 0 0 0.75rem; font-size: 0; gap: 0; }
+  :root[data-mosaune-barre="reduite"] .mosaune .mosaune-barre-bascule { position: static; display: flex; margin: 0 auto 1.25rem; }
+  :root[data-mosaune-barre="reduite"] .mosaune-barre-liens a { justify-content: center; padding: 0.7rem 0; font-size: 0; gap: 0; }
+  :root[data-mosaune-barre="reduite"] .mosaune-barre-liens a::before { width: 1.4rem; height: 1.4rem; }
+  :root[data-mosaune-barre="reduite"] .mosaune-barre-groupe {
+    height: 1px;
+    margin: 1.25rem 0.5rem;
+    overflow: hidden;
+    font-size: 0;
+    background: currentColor;
+    opacity: 0.25;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  body.mosaune { transition: none; }
+}
 
 /* Petits écrans : la barre passe en haut et défile en largeur. */
 @media (max-width: 47.5rem) {
@@ -232,6 +283,7 @@ body.mosaune {
   .mosaune-barre-liens { display: flex; }
   .mosaune-barre-liens a { padding: 0.45rem 0.65rem; white-space: nowrap; }
   .mosaune-barre-groupe { display: none; }
+  .mosaune .mosaune-barre-bascule { display: none; }
 }
 
 /* ---- Éléments communs ---- */
@@ -544,14 +596,26 @@ body.mosaune {
   height: var(--taille, 4rem);
   box-shadow: var(--mosaune-ombre);
 }
+/* Même spécificité que « .mosaune button », qui sinon impose son flex
+   aligné à gauche. */
 .mosaune .mosaune-rond-lecture {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
   padding: 0;
   border: 0;
   border-radius: var(--mosaune-rayon-lecture, 50%);
   background: var(--mosaune-accent);
   color: var(--mosaune-sur-accent);
 }
-.mosaune-rond-lecture::before { width: 44%; height: 44%; margin-left: 9%; }
+/* Tailles fixées depuis --taille : un pourcentage se résout mal dans une
+   grille. Le triangle est décalé d'un rien vers la droite, pour que son
+   centre visuel (et non sa boîte) tombe au milieu du rond. */
+.mosaune-rond-lecture::before {
+  width: calc(var(--taille, 4rem) * 0.42);
+  height: calc(var(--taille, 4rem) * 0.42);
+  margin-left: calc(var(--taille, 4rem) * 0.03);
+}
 .mosaune .mosaune-rond-lecture:hover {
   background: color-mix(in srgb, var(--mosaune-accent) 85%, var(--mosaune-texte));
 }
@@ -586,6 +650,30 @@ button.mosaune-rond-lecture:hover { transform: scale(1.06); }
   font-weight: 600;
 }
 .mosaune-note::before { background: var(--mosaune-accent); width: 1.05em; height: 1.05em; }
+/* Source de la note, comme une petite étiquette. */
+.mosaune-note-source {
+  margin-left: 0.25rem;
+  padding: 0.05rem 0.4rem;
+  border: 1px solid var(--mosaune-bordure);
+  border-radius: var(--mosaune-rayon);
+  color: var(--mosaune-texte-doux);
+  font-size: 0.7rem;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+}
+
+/* Bouton rond secondaire (modifier…), à côté de la lecture. */
+.mosaune .mosaune-rond-action {
+  display: inline-grid;
+  place-items: center;
+  width: 3rem;
+  height: 3rem;
+  padding: 0;
+  border-radius: 50%;
+  background: color-mix(in srgb, var(--mosaune-surface) 80%, transparent);
+}
+.mosaune-rond-action::before { width: 1.3rem; height: 1.3rem; }
+.mosaune-fiche-avis { grid-column: 1 / -1; margin: 0; }
 .mosaune-actions {
   display: flex;
   flex-wrap: wrap;
@@ -638,6 +726,63 @@ button.mosaune-rond-lecture:hover { transform: scale(1.06); }
 .mosaune-portrait img { width: 100%; height: 100%; object-fit: cover; object-position: center 20%; }
 .mosaune-personne-nom { display: block; font-weight: 600; }
 .mosaune-personne-role { display: block; color: var(--mosaune-texte-doux); }
+
+/* Rangée d'affiches (films suggérés). Ceux absents de la bibliothèque sont
+   atténués ; ceux présents portent une marque. */
+.mosaune-rangee-affiches { grid-auto-columns: var(--mosaune-affiche-largeur); gap: 1.1rem; }
+.mosaune-rangee-affiches .mosaune-jaquette { font-size: 1rem; }
+.mosaune-suggestion { scroll-snap-align: start; font-size: 0.92rem; }
+.mosaune-suggestion-etat {
+  display: flex;
+  align-items: center;
+  gap: 0.3rem;
+  margin-top: 0.2rem;
+  color: var(--mosaune-texte-doux);
+  font-size: 0.8rem;
+}
+.mosaune-suggestion-etat:empty { display: none; }
+.mosaune-suggestion[data-present] .mosaune-suggestion-etat { color: var(--mosaune-accent); font-weight: 600; }
+.mosaune-suggestion-etat::before { width: 1.05em; height: 1.05em; }
+.mosaune-suggestion[data-absent] .mosaune-jaquette { opacity: 0.55; filter: saturate(0.6); }
+.mosaune-suggestion[data-absent] .mosaune-carte:hover .mosaune-jaquette { opacity: 0.85; }
+
+/* Fenêtre par-dessus la page (attribut popover : s'ouvre et se ferme sans
+   script, Échap ou clic à côté la ferment). */
+.mosaune-fenetre {
+  box-sizing: border-box;
+  width: min(30rem, calc(100% - 2rem));
+  max-height: calc(100% - 2rem);
+  overflow: auto;
+  padding: 1.25rem 1.5rem 0.5rem;
+  border: 1px solid var(--mosaune-bordure);
+  border-radius: var(--mosaune-rayon-carte);
+  background: var(--mosaune-surface);
+  color: var(--mosaune-texte);
+  box-shadow: var(--mosaune-ombre);
+  font-family: var(--mosaune-police);
+}
+.mosaune-fenetre::backdrop { background: var(--mosaune-voile); }
+.mosaune-fenetre-tete {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 1rem;
+  margin-bottom: 0.75rem;
+}
+.mosaune-fenetre-tete h2 { margin: 0; }
+.mosaune .mosaune-fermer {
+  padding: 0.4rem;
+  border: 0;
+  border-radius: 50%;
+  background: none;
+}
+.mosaune .mosaune-fermer:hover { background: var(--mosaune-surface-2); }
+.mosaune-fermer::before { width: 1.3rem; height: 1.3rem; }
+.mosaune-formulaire p { margin: 0 0 1rem; }
+.mosaune-formulaire label { display: block; margin-bottom: 0.3rem; font-weight: 600; }
+.mosaune-formulaire input[type="text"] { width: 100%; }
+.mosaune-formulaire small { display: block; margin-top: 0.25rem; }
+.mosaune-fenetre-pied { display: flex; justify-content: flex-end; }
 
 .mosaune-source { margin: 0 0 0.25rem; font-size: 0.9rem; }
 .mosaune-source a { display: inline-flex; align-items: center; gap: 0.35rem; }

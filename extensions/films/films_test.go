@@ -201,7 +201,7 @@ func TestOnlineDetails(t *testing.T) {
 	_, body := get(t, run, "/fiche/"+id)
 	for _, want := range []string{
 		`<script type="module" src="/x/tmdb/fiche.js"></script>`,
-		`<div id="fiche-en-ligne" data-mosaune-fiche-film data-titre="Tom &amp; Jerry" data-annee="2024" aria-live="polite"></div>`,
+		`<div id="fiche-en-ligne" data-mosaune-fiche-film data-titre="Tom &amp; Jerry" data-annee="2024" data-bibliotheque="../presents" aria-live="polite"></div>`,
 		`<dd id="year">2024</dd>`,
 	} {
 		if !strings.Contains(body, want) {

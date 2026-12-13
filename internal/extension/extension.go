@@ -58,8 +58,14 @@ const VideoPlayer = "lecteur-video"
 // page that loads that module script gets, in every element carrying the
 // attribute data-mosaune-fiche-film, the details found for:
 //
-//	data-titre  the title of the film, as read from the media folder
+//	data-titre  the title of the film, as shown (folder or user's change)
 //	data-annee  its year, when known (0 or absent otherwise)
+//	data-bibliotheque  optional, same origin: where to ask which suggested
+//	            films are in the library. GET with the parameters titre,
+//	            original and annee repeated in the same order (at most 24
+//	            films); the answer is JSON {"films":[{"index":n,"href":a}]},
+//	            href being the address of the film's page relative to the
+//	            one asked. Without it, suggestions show no library state.
 //
 // The element shows a message when the source has no key, finds nothing or
 // cannot be reached: the local detail page stays usable as it is. The page

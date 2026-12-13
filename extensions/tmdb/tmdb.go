@@ -288,7 +288,7 @@ func (r *running) fail(w http.ResponseWriter, req *http.Request, err error) {
 	r.render(w, req, http.StatusInternalServerError, "", "La clé n’a pas pu être enregistrée dans le volume.")
 }
 
-const attribution = `<p class="mosaune-discret"><small>Données et images : <a href="https://www.themoviedb.org/" rel="noreferrer">TMDB</a>. This product uses the TMDB API but is not endorsed or certified by TMDB. Ce produit utilise l’API de TMDB sans être approuvé ni certifié par TMDB.</small></p>`
+const attribution = `<p class="mosaune-discret"><small>Données et images : <a href="https://www.themoviedb.org/" target="_blank" rel="noopener noreferrer">TMDB</a>. This product uses the TMDB API but is not endorsed or certified by TMDB. Ce produit utilise l’API de TMDB sans être approuvé ni certifié par TMDB.</small></p>`
 
 var settingsTemplate = extension.Page("settings", template.FuncMap{
 	"attribution": func() template.HTML { return attribution },

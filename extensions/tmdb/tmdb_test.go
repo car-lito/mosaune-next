@@ -91,7 +91,7 @@ func (f *fakeTMDB) serve(w http.ResponseWriter, r *http.Request) {
 			_, _ = w.Write([]byte(`{"results":[]}`))
 		}
 	case "/3/movie/42":
-		if q.Get("append_to_response") != "credits" {
+		if q.Get("append_to_response") != "credits,recommendations,similar" {
 			http.Error(w, "credits", 400)
 			return
 		}
@@ -99,7 +99,10 @@ func (f *fakeTMDB) serve(w http.ResponseWriter, r *http.Request) {
 "overview":"Un résumé <script>alert(1)</script>","poster_path":"/affiche.jpg","backdrop_path":"/fond.jpg","vote_average":7.44,"vote_count":120,
 "genres":[{"name":"Drame"},{"name":"Comédie"}],
 "credits":{"cast":[{"name":"Actrice Un","character":"Rôle","profile_path":"/portrait.jpg"},{"name":"Acteur Deux","character":"","profile_path":"/../cle.json"}],
-"crew":[{"name":"Réalisatrice","job":"Director"},{"name":"Monteur","job":"Editor"}]}}`))
+"crew":[{"name":"Réalisatrice","job":"Director"},{"name":"Monteur","job":"Editor"}]},
+"recommendations":{"results":[{"id":43,"title":"Suite d'essai","original_title":"Test Sequel","release_date":"2028-01-01","poster_path":"/suite.jpg"},
+{"id":42,"title":"Film d'essai"},{"id":44,"title":"Sans affiche","original_title":"Sans affiche","poster_path":"/../cle.json"}]},
+"similar":{"results":[{"id":45,"title":"Similaire"}]}}`))
 	default:
 		http.NotFound(w, r)
 	}
@@ -315,20 +318,24 @@ func TestFilmDetails(t *testing.T) {
 	for _, want := range []string{
 		`<div data-mosaune-place="titre">Film d&#39;essai</div>`,
 		`<div data-mosaune-place="sous-titre">Réalisé par Réalisatrice · <span lang="">Test Film</span></div>`,
-		`<ul data-mosaune-place="meta"><li>2026</li><li>1 h 52</li><li>Drame, Comédie</li><li><span class="mosaune-note" data-icone="note" title="Note TMDB : 7,4 sur 10 (120 votes)"><span class="mosaune-invisible">Note TMDB : </span>7,4</span></li>`,
+		`<ul data-mosaune-place="meta"><li>2026</li><li>1 h 52</li><li>Drame, Comédie</li><li><span class="mosaune-note" data-icone="note" title="Note des membres de TMDB : 7,4 sur 10 (120 votes)">7,4<span class="mosaune-note-source"><span class="mosaune-invisible">sur 10, note </span>TMDB</span></span></li>`,
+		// Suggestions: the film itself and a bad image name are left out;
+		// they open TMDB in a new tab until the library says otherwise.
+		`<li class="mosaune-suggestion" data-titre="Suite d&#39;essai" data-original="Test Sequel" data-annee="2028"><a class="mosaune-carte" href="https://www.themoviedb.org/movie/43" target="_blank" rel="noopener noreferrer"><span class="mosaune-jaquette" data-teinte="1"><img src="/x/tmdb/affiche/w342/suite.jpg" alt="" width="342" height="513" loading="lazy"></span>`,
+		`<li class="mosaune-suggestion" data-titre="Sans affiche" data-original="" data-annee=""><a class="mosaune-carte" href="https://www.themoviedb.org/movie/44" target="_blank" rel="noopener noreferrer"><span class="mosaune-jaquette" data-teinte="2"><span aria-hidden="true">Sans affiche</span></span>`,
 		`<p id="tmdb-resume" class="mosaune-resume">Un résumé &lt;script&gt;alert(1)&lt;/script&gt;</p>`,
 		`<div data-mosaune-place="affiche"><img src="/x/tmdb/affiche/w342/affiche.jpg" alt="Affiche de Film d&#39;essai" width="342" height="513"></div>`,
 		`<div data-mosaune-place="fond"><img src="/x/tmdb/affiche/w780/fond.jpg" alt=""></div>`,
 		`<span class="mosaune-portrait"><img src="/x/tmdb/affiche/w185/portrait.jpg" alt="" width="185" height="278" loading="lazy"></span><span class="mosaune-personne-nom">Actrice Un</span><span class="mosaune-personne-role">Rôle</span>`,
 		`<span class="mosaune-portrait"><span aria-hidden="true">AD</span></span><span class="mosaune-personne-nom">Acteur Deux</span></li>`,
-		`<a href="https://www.themoviedb.org/movie/42" rel="noreferrer" data-icone="lien">`,
+		`<a href="https://www.themoviedb.org/movie/42" target="_blank" rel="noopener noreferrer" data-icone="lien">`,
 		`not endorsed or certified by TMDB`,
 	} {
 		if !strings.Contains(body, want) {
 			t.Fatalf("missing %s in\n%s", want, body)
 		}
 	}
-	if code != 200 || strings.Contains(body, "Monteur") || strings.Contains(body, "<script>") || strings.Contains(body, "cle.json") {
+	if code != 200 || strings.Contains(body, "Monteur") || strings.Contains(body, "<script>") || strings.Contains(body, "cle.json") || strings.Contains(body, "Similaire") || strings.Count(body, `class="mosaune-suggestion"`) != 2 {
 		t.Fatal(code, body)
 	}
 
@@ -477,5 +484,23 @@ func TestInitials(t *testing.T) {
 		if got := initials(name); got != want {
 			t.Errorf("%q: %q, want %q", name, got, want)
 		}
+	}
+}
+
+// Without recommendations, the similar films are suggested; the film itself
+// and entries without a title are left out, and at most maxSuggestions kept.
+func TestSuggestionsFallBackToSimilar(t *testing.T) {
+	var d Details
+	d.ID = 1
+	d.Similar = &struct {
+		Results []Suggestion `json:"results"`
+	}{}
+	for i := 0; i < 20; i++ {
+		d.Similar.Results = append(d.Similar.Results, Suggestion{ID: i, Title: "Film", PosterPath: "/a.jpg"})
+	}
+	trim(&d)
+	got := d.Recommendations.Results
+	if d.Similar != nil || len(got) != maxSuggestions || got[0].ID != 2 {
+		t.Fatal(d.Similar, len(got), got[0])
 	}
 }

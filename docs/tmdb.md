@@ -15,7 +15,7 @@ This product uses the TMDB API but is not endorsed or certified by TMDB. La ment
 
 ## Recherche et fiches
 
-- La recherche utilise le titre et l’année lus dans le nom du dossier. Le premier résultat de TMDB **de la même année** est retenu ; une autre année n’est pas prise pour le bon film. Sans année, le premier résultat est retenu.
+- La recherche utilise le titre et l’année affichés par Films : ceux du nom du dossier, ou ceux corrigés par l’utilisateur avec le bouton « Modifier » de la fiche. Le premier résultat de TMDB **de la même année** est retenu ; une autre année n’est pas prise pour le bon film. Sans année, le premier résultat est retenu.
 - Langue : français (`fr-FR`).
 - Les réponses sont gardées dans le volume : 30 jours pour une fiche trouvée, 1 jour pour « aucun film correspondant ». Une erreur (TMDB injoignable, clé refusée, pause demandée) est affichée et jamais gardée. Si une fiche plus ancienne existe, elle reste affichée avec la date et la raison de l’échec.
 - Une recherche commencée avant un changement ou un retrait de la clé n’enregistre pas son résultat.
@@ -25,7 +25,11 @@ This product uses the TMDB API but is not endorsed or certified by TMDB. La ment
 
 ## Dans la page d’un film
 
-Films ajoute `<section data-mosaune-fiche-film data-titre="…" data-annee="…">` et charge `fiche.js` quand un fournisseur de `fiche-film` est installé. Le script demande le fragment de fiche à l’extension et l’insère sans exécuter de code. Il fonctionne aussi pendant la navigation sur place avec le bandeau du lecteur.
+Films ajoute `<div data-mosaune-fiche-film data-titre="…" data-annee="…" data-bibliotheque="…">` et charge `fiche.js` quand un fournisseur de `fiche-film` est installé. Le script demande le fragment de fiche à l’extension et l’insère sans exécuter de code. Il fonctionne aussi pendant la navigation sur place avec le bandeau du lecteur.
+
+- **Note** : la note des membres de TMDB, sur 10, suivie de l’étiquette « TMDB » qui en donne la source.
+- **Liens vers TMDB** : ils s’ouvrent dans un nouvel onglet (`target="_blank" rel="noopener noreferrer"`), Mosaune reste ouvert.
+- **Films suggérés** : les recommandations de TMDB pour ce film, ou ses films similaires quand il n’en a pas (12 au plus, fiche au format 3). Le script demande ensuite à la bibliothèque (adresse `data-bibliotheque`, contrat dans `extension.FilmDetails`) lesquels elle possède. Films compare le titre ou le titre original, sans casse, accents ni ponctuation, et l’année quand les deux la connaissent. Les films présents passent en tête, marqués « Dans la bibliothèque », et mènent à leur fiche. Les autres sont atténués, marqués « Pas dans la bibliothèque », et mènent à TMDB. Sans réponse de la bibliothèque, aucun état n’est affiché.
 
 ## Essais
 
@@ -34,5 +38,6 @@ Films ajoute `<section data-mosaune-fiche-film data-titre="…" data-annee="…"
 
 ## Pas encore fait
 
-- Corriger à la main un film mal reconnu (choisir un autre résultat TMDB).
+- Choisir directement un autre résultat TMDB pour un film mal reconnu. En attendant, corriger son titre ou son année avec « Modifier » relance la recherche.
+- Choisir l’affiche ou l’image de fond parmi celles de TMDB.
 - Séries (capacité séparée, à venir avec l’extension Séries).

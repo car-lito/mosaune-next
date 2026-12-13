@@ -36,9 +36,10 @@ type cached struct {
 	Details *Details  `json:"details,omitempty"`
 }
 
-// cacheFormat 2 adds the backdrop and the cast photos. A format 1 answer is
-// still shown, but looked up again when a key allows it.
-const cacheFormat = 2
+// cacheFormat 2 adds the backdrop and the cast photos, 3 the suggested
+// films. An older answer is still shown, but looked up again when a key
+// allows it.
+const cacheFormat = 3
 
 func (c cached) fresh(now time.Time) bool {
 	if c.Format < cacheFormat {
@@ -171,11 +172,20 @@ type view struct {
 	Overview      string
 	Poster        string
 	Backdrop      string
+	Suggestions   []suggested
 }
 
 // person is one entry of the cast row.
 type person struct {
 	Name, Role, Photo, Initials string
+}
+
+// suggested is one entry of the suggested films row.
+type suggested struct {
+	ID                    int
+	Title, Original, Year string
+	Poster                string
+	Tint                  int // jacket tint of the theme when there is no poster
 }
 
 const maxGenres = 3
@@ -225,6 +235,19 @@ func (r *running) view(c cached) view {
 	}
 	if file := strings.TrimPrefix(d.BackdropPath, "/"); file != "" {
 		v.Backdrop = "affiche/w780/" + file
+	}
+	for _, s := range d.Recommendations.Results {
+		sv := suggested{ID: s.ID, Title: s.Title, Tint: s.ID % 6}
+		if s.OriginalTitle != s.Title {
+			sv.Original = s.OriginalTitle
+		}
+		if t, err := time.Parse("2006-01-02", s.ReleaseDate); err == nil {
+			sv.Year = strconv.Itoa(t.Year())
+		}
+		if file := strings.TrimPrefix(s.PosterPath, "/"); file != "" {
+			sv.Poster = "affiche/w342/" + file
+		}
+		v.Suggestions = append(v.Suggestions, sv)
 	}
 	return v
 }
@@ -324,7 +347,7 @@ var fragmentTemplate = template.Must(template.New("fragment").Funcs(template.Fun
 {{- with .Year}}<li>{{.}}</li>{{end}}
 {{- with .Runtime}}<li>{{.}}</li>{{end}}
 {{- with .Genres}}<li>{{.}}</li>{{end}}
-{{- with .Rating}}<li><span class="mosaune-note" data-icone="note" title="Note TMDB : {{$.RatingLabel}}"><span class="mosaune-invisible">Note TMDB : </span>{{.}}</span></li>{{end}}
+{{- with .Rating}}<li><span class="mosaune-note" data-icone="note" title="Note des membres de TMDB : {{$.RatingLabel}}">{{.}}<span class="mosaune-note-source"><span class="mosaune-invisible">sur 10, note </span>TMDB</span></span></li>{{end}}
 </ul>
 {{- with .Overview}}
 <p id="tmdb-resume" class="mosaune-resume">{{.}}</p>
@@ -339,7 +362,17 @@ var fragmentTemplate = template.Must(template.New("fragment").Funcs(template.Fun
 </ul>
 </section>
 {{- end}}
-<p class="mosaune-source"><a href="https://www.themoviedb.org/movie/{{.ID}}" rel="noreferrer" data-icone="lien">Voir sur TMDB</a></p>
+{{- with .Suggestions}}
+<section class="mosaune-section" aria-labelledby="tmdb-suggestions">
+<h2 id="tmdb-suggestions">Films suggérés</h2>
+<ul class="mosaune-rangee mosaune-rangee-affiches" data-mosaune-suggestions>
+{{- range .}}
+<li class="mosaune-suggestion" data-titre="{{.Title}}" data-original="{{.Original}}" data-annee="{{.Year}}"><a class="mosaune-carte" href="https://www.themoviedb.org/movie/{{.ID}}" target="_blank" rel="noopener noreferrer"><span class="mosaune-jaquette" data-teinte="{{.Tint}}">{{if .Poster}}<img src="{{$.Prefix}}{{.Poster}}" alt="" width="342" height="513" loading="lazy">{{else}}<span aria-hidden="true">{{.Title}}</span>{{end}}</span><span class="mosaune-carte-titre">{{.Title}}</span>{{with .Year}}<span class="mosaune-carte-annee">{{.}}</span>{{end}}<span class="mosaune-suggestion-etat" data-mosaune-etat></span></a></li>
+{{- end}}
+</ul>
+</section>
+{{- end}}
+<p class="mosaune-source"><a href="https://www.themoviedb.org/movie/{{.ID}}" target="_blank" rel="noopener noreferrer" data-icone="lien">Voir sur TMDB</a></p>
 {{- end}}
 {{attribution}}
 `))

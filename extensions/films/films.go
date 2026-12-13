@@ -55,17 +55,27 @@ type running struct {
 	mux    *http.ServeMux
 
 	mu      sync.RWMutex
-	films   []Film
+	films   []Film // as indexed, sorted by folder title
 	byID    map[string]int
+	custom  savedCustom
+	shown   []shown // films with the user's changes, in the order of the list
 	scanned time.Time
 	problem string
 }
 
 func (f films) Start(env extension.Env) (extension.Running, error) {
 	r := &running{env: env, limits: f.limits, mux: http.NewServeMux()}
+	custom, err := r.loadCustom()
+	if err != nil {
+		return nil, err
+	}
+	r.custom = custom
 	r.mux.HandleFunc("GET /{$}", r.list)
 	r.mux.HandleFunc("GET /fiche/{id}", r.detail)
+	r.mux.HandleFunc("POST /fiche/{id}/modifier", r.customize)
+	r.mux.HandleFunc("POST /fiche/{id}/retablir", r.restore)
 	r.mux.HandleFunc("GET /fichier/{id}", r.file)
+	r.mux.HandleFunc("GET /presents", r.present)
 	r.mux.HandleFunc("POST /reindex", r.reindex)
 	r.index(context.Background())
 	return r, nil
@@ -122,7 +132,32 @@ func (r *running) set(list []Film, scanned time.Time, problem string) {
 	}
 	r.mu.Lock()
 	r.films, r.byID, r.scanned, r.problem = list, byID, scanned, problem
+	r.refresh()
 	r.mu.Unlock()
+}
+
+// refresh rebuilds the list as shown. The caller holds the write lock.
+func (r *running) refresh() {
+	out := make([]shown, len(r.films))
+	for i, f := range r.films {
+		c, ok := r.custom.Films[f.ID]
+		out[i] = apply(f, c, ok)
+	}
+	sortShown(out)
+	r.shown = out
+}
+
+// film returns a film as shown, with the revision of its changes.
+func (r *running) film(id string) (shown, int, bool) {
+	r.mu.RLock()
+	defer r.mu.RUnlock()
+	i, ok := r.byID[id]
+	if !ok {
+		return shown{}, 0, false
+	}
+	f := r.films[i]
+	c, has := r.custom.Films[id]
+	return apply(f, c, has), r.custom.revision(id), true
 }
 
 func (r *running) load() (savedIndex, bool) {
@@ -143,7 +178,12 @@ func (r *running) save(saved savedIndex) error {
 	if err != nil {
 		return err
 	}
-	tmp, err := os.CreateTemp(r.env.Data, ".index-*.tmp")
+	return writeFile(r.env.Data, indexFile, raw)
+}
+
+// writeFile replaces a file of the data folder in one step.
+func writeFile(dir, name string, raw []byte) error {
+	tmp, err := os.CreateTemp(dir, "."+name+"-*.tmp")
 	if err != nil {
 		return err
 	}
@@ -157,7 +197,7 @@ func (r *running) save(saved savedIndex) error {
 	if err != nil {
 		return err
 	}
-	return os.Rename(tmp.Name(), filepath.Join(r.env.Data, indexFile))
+	return os.Rename(tmp.Name(), filepath.Join(dir, name))
 }
 
 func (r *running) Sections() []extension.Section {
@@ -182,36 +222,54 @@ func (r *running) list(w http.ResponseWriter, req *http.Request) {
 	r.mu.RLock()
 	data := struct {
 		Shell   extension.Shell
-		Films   []Film
+		Films   []shown
 		Scanned string
 		Problem string
-	}{extension.NewShell(req, r.env.Services, "Films"), r.films, formatTime(r.scanned), r.problem}
+	}{extension.NewShell(req, r.env.Services, "Films"), r.shown, formatTime(r.scanned), r.problem}
 	r.mu.RUnlock()
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
 	_ = listTemplate.Execute(w, data)
 }
 
+// Fixed messages after a change: nothing typed by the user is echoed.
+var detailMessages = map[string]string{
+	"modifie": "Modifications enregistrées.",
+	"retabli": "Informations du dossier rétablies.",
+}
+
 func (r *running) detail(w http.ResponseWriter, req *http.Request) {
-	r.mu.RLock()
-	i, ok := r.byID[req.PathValue("id")]
-	var film Film
-	if ok {
-		film = r.films[i]
-	}
-	r.mu.RUnlock()
+	r.renderDetail(w, req, req.PathValue("id"), http.StatusOK, detailMessages[req.URL.Query().Get("etat")], "")
+}
+
+// detailProblem shows the page of a film again with the reason of a refusal.
+func (r *running) detailProblem(w http.ResponseWriter, req *http.Request, id string, code int, err error) {
+	r.renderDetail(w, req, id, code, "", err.Error())
+}
+
+func (r *running) renderDetail(w http.ResponseWriter, req *http.Request, id string, code int, message, problem string) {
+	film, revision, ok := r.film(id)
 	if !ok {
 		http.NotFound(w, req)
 		return
 	}
 	data := struct {
 		Shell    extension.Shell
-		Film     Film
+		Film     shown
+		Revision int
+		Message  string
+		Problem  string
+		Base     string // address of the film's page, for forms shown at another address
 		Size     string
 		Modified string
 		Player   string // prefix of the video player, "" without one
 		Details  string // prefix of the online details source, "" without one
 		Type     string
-	}{Film: film, Size: formatSize(film.Size), Modified: formatTime(film.Modified), Type: mimeType(film.Path)}
+	}{Film: film, Revision: revision, Message: message, Problem: problem, Size: formatSize(film.Size), Modified: formatTime(film.Modified), Type: mimeType(film.Path)}
+	// The page is also shown at the address of its forms (…/modifier):
+	// its links are written from the film's own address.
+	if strings.HasSuffix(req.URL.Path, "/modifier") || strings.HasSuffix(req.URL.Path, "/retablir") {
+		data.Base = "../"
+	}
 	if r.env.Services != nil {
 		if p, ok := r.env.Services.Provider(extension.VideoPlayer); ok {
 			data.Player = p
@@ -229,6 +287,7 @@ func (r *running) detail(w http.ResponseWriter, req *http.Request) {
 	}
 	data.Shell = extension.NewShell(req, r.env.Services, film.Title, scripts...)
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
+	w.WriteHeader(code)
 	_ = detailTemplate.Execute(w, data)
 }
 
@@ -349,13 +408,21 @@ var listTemplate = extension.Page("list", funcs, `
 {{- end}}
 {{- template "fin" .Shell}}`)
 
-// The poster and the round button both start the film.
+// The poster and the round button both start the film. Addresses start
+// from .Base, the folder of the film pages, because the page is also shown
+// at the address of its forms after a refusal.
 var detailTemplate = extension.Page("detail", funcs, `
-{{- define "source"}}data-src="../fichier/{{.Film.ID}}" data-titre="{{.Film.Title}}{{with .Film.Year}} ({{.}}){{end}}" data-type="{{.Type}}"{{end}}
+{{- define "source"}}data-src="{{.Base}}../fichier/{{.Film.ID}}" data-titre="{{.Film.Title}}{{with .Film.Year}} ({{.}}){{end}}" data-type="{{.Type}}"{{end}}
 {{- template "debut" .Shell}}
 <article class="mosaune-fiche">
 <div class="mosaune-fiche-fond" data-mosaune-fiche-fond aria-hidden="true"></div>
-<p class="mosaune-fil"><a href="../" data-icone="retour">Films</a></p>
+<p class="mosaune-fil"><a href="{{.Base}}../" data-icone="retour">Films</a></p>
+{{- with .Message}}
+<p id="message" class="mosaune-alerte mosaune-fiche-avis" role="status">{{.}}</p>
+{{- end}}
+{{- with .Problem}}
+<p id="probleme" class="mosaune-alerte mosaune-fiche-avis" role="alert"><strong>Problème :</strong> {{.}}</p>
+{{- end}}
 {{- if .Player}}
 <button type="button" class="mosaune-fiche-affiche" data-mosaune-lire {{template "source" .}} aria-label="Lire {{.Film.Title}}">
 <span class="mosaune-jaquette" data-teinte="{{teinte .Film.ID}}" data-mosaune-fiche-affiche><span aria-hidden="true">{{.Film.Title}}</span></span>
@@ -378,13 +445,17 @@ var detailTemplate = extension.Page("detail", funcs, `
 {{- else}}
 <p class="mosaune-discret">Aucun lecteur vidéo n’est installé.</p>
 {{- end}}
+<button type="button" class="mosaune-rond-action" data-icone="modifier" popovertarget="modifier" aria-label="Modifier les informations" title="Modifier"></button>
 </div>
 {{- if .Details}}
-<div id="fiche-en-ligne" data-mosaune-fiche-film data-titre="{{.Film.Title}}" data-annee="{{.Film.Year}}" aria-live="polite"></div>
+<div id="fiche-en-ligne" data-mosaune-fiche-film data-titre="{{.Film.Title}}" data-annee="{{.Film.Year}}" data-bibliotheque="{{.Base}}../presents" aria-live="polite"></div>
 {{- end}}
 <details class="mosaune-details">
 <summary>Fichier</summary>
 <dl class="mosaune-infos">
+{{- if .Film.Custom}}
+<dt>Dossier</dt><dd>{{.Film.Folder.Title}}{{with .Film.Folder.Year}} ({{.}}){{end}}</dd>
+{{- end}}
 <dt>Année</dt><dd id="year">{{if .Film.Year}}{{.Film.Year}}{{else}}inconnue{{end}}</dd>
 <dt>Fichier</dt><dd><code id="path">{{.Film.Path}}</code></dd>
 <dt>Taille</dt><dd>{{.Size}}</dd>
@@ -393,4 +464,29 @@ var detailTemplate = extension.Page("detail", funcs, `
 </details>
 </div>
 </article>
+<div id="modifier" class="mosaune-fenetre" popover aria-labelledby="modifier-titre">
+<div class="mosaune-fenetre-tete">
+<h2 id="modifier-titre">Modifier le film</h2>
+<button type="button" class="mosaune-fermer" data-icone="fermer" popovertarget="modifier" popovertargetaction="hide" aria-label="Fermer"></button>
+</div>
+<form method="post" action="{{.Base}}{{.Film.ID}}/modifier" class="mosaune-formulaire">
+<input type="hidden" name="revision" value="{{.Revision}}">
+<p><label for="modifier-titre-champ">Titre</label>
+<input type="text" id="modifier-titre-champ" name="titre" value="{{.Film.Title}}" required maxlength="200" autocomplete="off"></p>
+<p><label for="modifier-tri">Titre pour le tri</label>
+<input type="text" id="modifier-tri" name="tri" value="{{if ne .Film.SortTitle .Film.Title}}{{.Film.SortTitle}}{{end}}" maxlength="200" autocomplete="off" placeholder="Comme le titre" aria-describedby="modifier-tri-aide">
+<small id="modifier-tri-aide" class="mosaune-discret">Vide : le film est classé à son titre.</small></p>
+<p><label for="modifier-annee">Année</label>
+<input type="text" id="modifier-annee" name="annee" value="{{with .Film.Year}}{{.}}{{end}}" inputmode="numeric" pattern="[0-9]{4}" maxlength="4" size="6" autocomplete="off" aria-describedby="modifier-annee-aide">
+<small id="modifier-annee-aide" class="mosaune-discret">Vide : année inconnue.</small></p>
+<p class="mosaune-discret">Lu dans le dossier : {{.Film.Folder.Title}}{{with .Film.Folder.Year}} ({{.}}){{end}}. La fiche en ligne est cherchée avec le titre et l’année ci-dessus.</p>
+<p class="mosaune-fenetre-pied"><button type="submit" class="mosaune-bouton mosaune-bouton-principal">Enregistrer</button></p>
+</form>
+{{- if .Film.Custom}}
+<form method="post" action="{{.Base}}{{.Film.ID}}/retablir">
+<input type="hidden" name="revision" value="{{.Revision}}">
+<p><button type="submit" class="mosaune-bouton">Revenir aux informations du dossier</button></p>
+</form>
+{{- end}}
+</div>
 {{- template "fin" .Shell}}`)

@@ -87,6 +87,8 @@ func TestHomeOffersThemes(t *testing.T) {
 		`data-mosaune-mode-choix="sombre"`,
 		`<script src="/noyau/apparence.js"></script>`,
 		`<a href="/" data-icone="accueil" aria-current="page">Accueil</a>`,
+		// The side bar button works only with apparence.js, which shows it.
+		`<button type="button" class="mosaune-barre-bascule" data-icone="barre-reduire" data-mosaune-barre-bascule aria-label="Réduire la barre latérale" title="Réduire la barre latérale" hidden></button>`,
 	} {
 		if !strings.Contains(body, want) {
 			t.Fatalf("missing %s in\n%s", want, body)

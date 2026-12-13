@@ -9,7 +9,7 @@ L’interface est une coquille commune (barre latérale, contenu) dont toute l�
 | `internal/core/web/theme.css` | Mise en page commune et valeurs de repli des jetons. Aucune couleur fixée. |
 | `internal/core/web/themes/<id>.css` | Un thème. Première ligne : `/* Thème : <nom affiché> */`. |
 | `internal/core/web/icones/*.svg` | Icônes par défaut, reprises de [MingCute](https://github.com/Richard9394/MingCute) (licence Apache 2.0, texte dans `icones/LICENCE-MingCute.txt`). |
-| `internal/core/web/apparence.js` | Choix du thème et du mode clair ou sombre, propre au navigateur. |
+| `internal/core/web/apparence.js` | Choix du thème, du mode clair ou sombre et de la barre réduite, propres au navigateur. |
 | `internal/extension/shell.go` | Coquille HTML partagée par le noyau et les extensions. |
 
 Les thèmes sont chargés dans la couche CSS `mosaune-themes`, après les valeurs de repli (`mosaune-repli`). Le thème par défaut (`terre`) utilise le sélecteur `:root`. Les autres utilisent `:root[data-mosaune-theme="<id>"]`. Un nom de thème inconnu laisse donc s’appliquer le thème par défaut.
@@ -31,10 +31,11 @@ Chaque couleur peut être donnée pour les deux modes avec `light-dark(clair, so
 |---|---|
 | Polices | `--mosaune-police`, `--mosaune-police-titres`, `--mosaune-titres-graisse`, `--mosaune-titres-casse` |
 | Couleurs | `--mosaune-fond`, `--mosaune-surface`, `--mosaune-surface-2`, `--mosaune-texte`, `--mosaune-texte-doux`, `--mosaune-bordure`, `--mosaune-accent`, `--mosaune-sur-accent`, `--mosaune-second`, `--mosaune-lien`, `--mosaune-focus`, `--mosaune-alerte` |
-| Barre latérale | `--mosaune-barre-fond`, `--mosaune-barre-texte`, `--mosaune-barre-survol`, `--mosaune-barre-actif`, `--mosaune-barre-actif-texte`, `--mosaune-barre-largeur`, `--mosaune-barre-rayon` |
+| Barre latérale | `--mosaune-barre-fond`, `--mosaune-barre-texte`, `--mosaune-barre-survol`, `--mosaune-barre-actif`, `--mosaune-barre-actif-texte`, `--mosaune-barre-largeur`, `--mosaune-barre-largeur-reduite`, `--mosaune-barre-rayon` |
+| Fenêtres | `--mosaune-voile` (derrière une fenêtre ouverte) |
 | Formes | `--mosaune-rayon`, `--mosaune-rayon-bouton`, `--mosaune-rayon-carte`, `--mosaune-rayon-affiche`, `--mosaune-espace`, `--mosaune-marge`, `--mosaune-ombre`, `--mosaune-affiche-largeur`, `--mosaune-portrait-taille` ; facultatifs : `--mosaune-rayon-lecture`, `--mosaune-rayon-portrait` (rond par défaut), `--mosaune-fond-opacite` (image de fond d’une fiche) |
 | Jaquettes sans affiche | `--mosaune-jaquette-0` à `--mosaune-jaquette-5`, `--mosaune-jaquette-texte` |
-| Icônes | `--mosaune-icone-rubrique` (générique), `-accueil`, `-films`, `-series`, `-musique`, `-reglages`, `-lecture`, `-note`, `-lien`, `-retour` |
+| Icônes | `--mosaune-icone-rubrique` (générique), `-accueil`, `-films`, `-series`, `-musique`, `-reglages`, `-lecture`, `-note`, `-lien`, `-retour`, `-modifier`, `-fermer`, `-present`, `-barre-reduire`, `-barre-ouvrir` |
 | Logo | `--mosaune-logo` : fond CSS (par exemple `url(…) center / cover`) qui remplace la marque dessinée |
 | Lecteur vidéo | `--mosaune-video-*`, `--lecteur-*` : voir [lecteur.md](lecteur.md) |
 
@@ -44,12 +45,13 @@ Une icône est une image utilisée comme masque : elle prend la couleur du texte
 
 Les extensions composent leurs pages avec la coquille (`extension.Page`, `extension.NewShell`) et ces classes. Elles ne fixent aucune couleur.
 
-- Coquille : `mosaune-barre`, `mosaune-contenu`, `mosaune-entete`, `mosaune-fil` (lien de retour).
+- Coquille : `mosaune-barre`, `mosaune-barre-bascule`, `mosaune-contenu`, `mosaune-entete`, `mosaune-fil` (lien de retour). Le bouton en haut de la barre la réduit aux icônes (`data-mosaune-barre="reduite"` sur `<html>`, choix gardé par le navigateur) ; sur petit écran, la barre reste en haut et le bouton est caché.
+- Fenêtres : `mosaune-fenetre` sur un élément `popover` (ouvert par un bouton `popovertarget`, sans script), `mosaune-fenetre-tete`, `mosaune-fermer`, `mosaune-formulaire`, `mosaune-fenetre-pied`.
 - Blocs : `mosaune-bloc`, `mosaune-panneau`, `mosaune-colonnes`, `mosaune-alerte`, `mosaune-discret`.
 - Commandes : `mosaune-bouton`, `mosaune-bouton-principal`, `mosaune-choix`.
 - Listes : `mosaune-liste`, `mosaune-infos` (liste de définitions), `mosaune-tuiles` / `mosaune-tuile`.
-- Bibliothèque : `mosaune-grille`, `mosaune-carte`, `mosaune-carte-titre`, `mosaune-carte-annee`, `mosaune-jaquette` (`data-teinte="0"` à `"5"`), `mosaune-fiche` (avec `mosaune-fiche-fond`, `mosaune-fiche-affiche`, `mosaune-fiche-corps`, `mosaune-fiche-sous-titre`, `mosaune-fiche-meta`), `mosaune-rond-lecture` (bouton rond nommé par `aria-label`), `mosaune-affiche-lecture`, `mosaune-note`, `mosaune-resume`, `mosaune-actions`, `mosaune-details`, `mosaune-source`.
-- Rangées : `mosaune-section`, `mosaune-rangee` (liste défilante), `mosaune-personne`, `mosaune-portrait`, `mosaune-personne-nom`, `mosaune-personne-role`.
+- Bibliothèque : `mosaune-grille`, `mosaune-carte`, `mosaune-carte-titre`, `mosaune-carte-annee`, `mosaune-jaquette` (`data-teinte="0"` à `"5"`), `mosaune-fiche` (avec `mosaune-fiche-fond`, `mosaune-fiche-affiche`, `mosaune-fiche-corps`, `mosaune-fiche-sous-titre`, `mosaune-fiche-meta`), `mosaune-rond-lecture` (bouton rond nommé par `aria-label`), `mosaune-rond-action` (bouton rond secondaire), `mosaune-affiche-lecture`, `mosaune-note` et `mosaune-note-source`, `mosaune-fiche-avis`, `mosaune-resume`, `mosaune-actions`, `mosaune-details`, `mosaune-source`.
+- Rangées : `mosaune-section`, `mosaune-rangee` (liste défilante), `mosaune-personne`, `mosaune-portrait`, `mosaune-personne-nom`, `mosaune-personne-role` ; `mosaune-rangee-affiches` (rangée de jaquettes), `mosaune-suggestion` (`data-present` ou `data-absent`), `mosaune-suggestion-etat`.
 - Accessibilité : `mosaune-invisible` (texte lu mais non affiché).
 - Icônes : attribut `data-icone="<nom>"` sur un lien ou un bouton.
 

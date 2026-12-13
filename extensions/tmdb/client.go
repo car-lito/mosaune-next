@@ -22,10 +22,11 @@ const (
 )
 
 const (
-	maxJSON  = 2 << 20 // a details answer is a few tens of KiB
-	maxImage = 4 << 20
-	maxCast  = 12                    // people shown in the cast row
-	minGap   = 50 * time.Millisecond // TMDB allows about 50 requests per second
+	maxJSON        = 2 << 20 // a details answer is a few tens of KiB
+	maxImage       = 4 << 20
+	maxCast        = 12                    // people shown in the cast row
+	maxSuggestions = 12                    // films suggested under the details
+	minGap         = 50 * time.Millisecond // TMDB allows about 50 requests per second
 )
 
 // Key is a TMDB credential: an API key (v3, 32 hexadecimal characters) or a
@@ -202,6 +203,23 @@ type Details struct {
 			Job  string `json:"job"`
 		} `json:"crew"`
 	} `json:"credits"`
+	// Films suggested by TMDB: its recommendations, or the similar films
+	// when it has none. trim keeps them in Recommendations only.
+	Recommendations struct {
+		Results []Suggestion `json:"results"`
+	} `json:"recommendations"`
+	Similar *struct {
+		Results []Suggestion `json:"results"`
+	} `json:"similar,omitempty"`
+}
+
+// Suggestion is a film suggested next to another one.
+type Suggestion struct {
+	ID            int    `json:"id"`
+	Title         string `json:"title"`
+	OriginalTitle string `json:"original_title"`
+	ReleaseDate   string `json:"release_date"`
+	PosterPath    string `json:"poster_path"`
 }
 
 // find looks a film up by title and year and returns its details.
@@ -221,7 +239,7 @@ func (c *client) find(ctx context.Context, key Key, title string, year int) (Det
 		return Details{}, errNotFound
 	}
 	var d Details
-	err := c.get(ctx, key, fmt.Sprintf("/3/movie/%d", id), url.Values{"language": {language}, "append_to_response": {"credits"}}, &d)
+	err := c.get(ctx, key, fmt.Sprintf("/3/movie/%d", id), url.Values{"language": {language}, "append_to_response": {"credits,recommendations,similar"}}, &d)
 	if err != nil {
 		return Details{}, err
 	}
@@ -260,6 +278,23 @@ func trim(d *Details) {
 	for i := range d.Credits.Cast {
 		d.Credits.Cast[i].ProfilePath = imagePath(d.Credits.Cast[i].ProfilePath)
 	}
+	suggested := d.Recommendations.Results
+	if len(suggested) == 0 && d.Similar != nil {
+		suggested = d.Similar.Results
+	}
+	d.Similar = nil
+	kept := []Suggestion{}
+	for _, s := range suggested {
+		if s.ID <= 0 || s.ID == d.ID || strings.TrimSpace(s.Title) == "" {
+			continue
+		}
+		s.PosterPath = imagePath(s.PosterPath)
+		kept = append(kept, s)
+		if len(kept) == maxSuggestions {
+			break
+		}
+	}
+	d.Recommendations.Results = kept
 }
 
 // imagePath keeps an image name only if it has the expected form.
