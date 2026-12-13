@@ -182,6 +182,102 @@ func TestImageAsksEachIllustrator(t *testing.T) {
 	}
 }
 
+// An illustrator is held only during its own call: removing one not being
+// asked does not wait, removing the one being asked waits for its answer.
+func TestImageHoldsOnlyTheIllustratorAsked(t *testing.T) {
+	started, release := make(chan struct{}), make(chan struct{})
+	var secondCalled atomic.Bool
+	exts := open(t,
+		probe{id: "rayon", items: films(extension.Item{ID: "a", Title: "Orbite"})},
+		probe{id: "premier", image: func(context.Context, extension.Entry) string {
+			close(started)
+			<-release
+			return "/affiche"
+		}},
+		probe{id: "second", image: func(context.Context, extension.Entry) string { secondCalled.Store(true); return "/autre" }},
+	)
+	got := make(chan string, 1)
+	go func() { got <- exts.Image(context.Background(), "rayon/a") }()
+	<-started
+	done := make(chan error, 1)
+	go func() { done <- exts.Remove("second") }()
+	select {
+	case err := <-done:
+		if err != nil {
+			t.Fatal(err)
+		}
+	case <-time.After(2 * time.Second):
+		close(release)
+		t.Fatal("the removal of an illustrator not asked waited for the first one")
+	}
+	go func() { done <- exts.Remove("premier") }()
+	select {
+	case <-done:
+		t.Fatal("the illustrator was removed during its call")
+	case <-time.After(100 * time.Millisecond):
+	}
+	close(release)
+	if err := <-done; err != nil {
+		t.Fatal(err)
+	}
+	if img := <-got; img != "" {
+		t.Fatal("answer kept from an illustrator removed during its call:", img)
+	}
+	if secondCalled.Load() {
+		t.Fatal("removed illustrator asked")
+	}
+}
+
+// The version of an entry stays while the entry stays in the index, even if
+// republished; an entry that leaves and comes back identical, including by
+// a reinstallation, gets another one.
+func TestEntryVersionFollowsPresence(t *testing.T) {
+	var kept extension.Catalog
+	item := extension.Item{ID: "a", Title: "Orbite"}
+	exts := open(t, shelf{id: "rayon", items: films(item), kept: &kept})
+	first, _ := exts.Entry("rayon/a")
+	kept.Publish(films(item, extension.Item{ID: "b", Title: "Autre"}))
+	if e, _ := exts.Entry("rayon/a"); e.Version != first.Version {
+		t.Fatal("version changed by an identical republication")
+	}
+	kept.Publish(films(extension.Item{ID: "b", Title: "Autre"}))
+	kept.Publish(films(item))
+	back, _ := exts.Entry("rayon/a")
+	if back.Version == first.Version {
+		t.Fatal("same version after leaving the index")
+	}
+	if err := exts.CommitEntry(first.Ref, first.Version, func() error { t.Fatal("old version committed"); return nil }); err != extension.ErrEntryChanged {
+		t.Fatal(err)
+	}
+	if err := exts.CommitEntry(back.Ref, back.Version, func() error { return nil }); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// Removing and reinstalling the extension makes the entries new as well;
+// an entry read afterwards is committed.
+func TestEntryAcrossInstallations(t *testing.T) {
+	exts := open(t, probe{id: "films", items: []extension.Item{{ID: "a", Kind: "film", Title: "Orbite"}}})
+	first, _ := exts.Entry("films/a")
+	if err := exts.Remove("films"); err != nil {
+		t.Fatal(err)
+	}
+	if err := exts.Install("films", time.Now()); err != nil {
+		t.Fatal(err)
+	}
+	called := false
+	if err := exts.CommitEntry(first.Ref, first.Version, func() error { called = true; return nil }); err != extension.ErrEntryChanged || called {
+		t.Fatal("old version accepted after removal and reinstallation", err)
+	}
+	fresh, ok := exts.Entry("films/a")
+	if !ok || fresh.Version == first.Version {
+		t.Fatal(fresh, ok)
+	}
+	if err := exts.CommitEntry(fresh.Ref, fresh.Version, func() error { called = true; return nil }); err != nil || !called {
+		t.Fatal(err, called)
+	}
+}
+
 // An entry is committed only at the version read, and the index waits for
 // the commit.
 func TestCommitEntry(t *testing.T) {

@@ -1,6 +1,8 @@
 package core
 
 import (
+	"crypto/rand"
+	"encoding/hex"
 	"hash/fnv"
 	"sort"
 	"strconv"
@@ -24,18 +26,27 @@ type catalog struct {
 	byRef  map[string]indexed
 	byKind map[string][]extension.Entry // sorted by title
 	all    []indexed                    // sorted by title
+	boot   string                       // random, chosen at the start of the process
+	seq    uint64                       // presences given so far
 }
 
 // indexed is an entry with the folded forms the search compares.
 type indexed struct {
 	extension.Entry
-	title string   // folded title
-	words []string // folded words of the title and of the other titles
-	sort  string   // sort key of the title
+	title    string   // folded title
+	words    []string // folded words of the title and of the other titles
+	sort     string   // sort key of the title
+	content  string   // sum of the fields of the item
+	presence string   // kept while the item stays in the index
 }
 
 func newCatalog() *catalog {
-	return &catalog{byExt: map[string][]indexed{}, byRef: map[string]indexed{}, byKind: map[string][]extension.Entry{}}
+	var b [6]byte
+	if _, err := rand.Read(b[:]); err != nil {
+		panic(err) // crypto/rand does not fail on supported systems
+	}
+	return &catalog{byExt: map[string][]indexed{}, byRef: map[string]indexed{}, byKind: map[string][]extension.Entry{},
+		boot: hex.EncodeToString(b[:]) + "-"}
 }
 
 // publisher is the Catalog given to one start of one extension.
@@ -59,7 +70,7 @@ func (p *publisher) Publish(items []extension.Item) {
 		}
 		seen[it.ID] = true
 		it.Other = append([]string(nil), it.Other...)
-		e := indexed{Entry: extension.Entry{Item: it, Ref: p.ext + "/" + it.ID, Href: sectionHref(p.ext, it.Path), Version: itemVersion(it)}}
+		e := indexed{Entry: extension.Entry{Item: it, Ref: p.ext + "/" + it.ID, Href: sectionHref(p.ext, it.Path)}, content: itemVersion(it)}
 		e.title = extension.Fold(it.Title)
 		e.sort = sortKey(it.Title)
 		words := strings.Fields(e.title)
@@ -76,8 +87,25 @@ func (p *publisher) Publish(items []extension.Item) {
 	if p.closed {
 		return
 	}
+	for i := range list {
+		list[i].presence = p.c.presenceOf(list[i].Ref)
+		list[i].Version = list[i].presence + "." + list[i].content
+	}
 	p.c.byExt[p.ext] = list
 	p.c.rebuild()
+}
+
+// presenceOf is called with the write lock held, before rebuild: an item
+// still in the index keeps its presence; one that appears, or comes back
+// after leaving the index (republished without it, its extension removed or
+// reinstalled), gets a new one. The start of the process is part of it, so
+// that a version read before a restart is never taken for a later one.
+func (c *catalog) presenceOf(ref string) string {
+	if old, ok := c.byRef[ref]; ok {
+		return old.presence
+	}
+	c.seq++
+	return c.boot + strconv.FormatUint(c.seq, 36)
 }
 
 // itemVersion sums up what an item says: it changes with any of its fields.

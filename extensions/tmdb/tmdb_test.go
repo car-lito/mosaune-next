@@ -1079,6 +1079,73 @@ func TestKeyRemovedDuringLookup(t *testing.T) {
 	}
 }
 
+// #10: a successful answer of TMDB whose key changes just after it arrives
+// is dropped: the page shows neither its fiche nor its choices, and keeps
+// nothing. A fiche saved before the change is still shown, after a restart
+// too.
+func TestAnswerStaleOnArrival(t *testing.T) {
+	f := newFake(t)
+	data := t.TempDir()
+	lib := library()
+	run := start(t, f, data, lib)
+	setKey(t, run, goodV3)
+	t.Cleanup(func() { afterAnswer = nil })
+	changeOnAnswer := func(key string) {
+		var once sync.Once
+		afterAnswer = func() { once.Do(func() { setKey(t, run, key) }) }
+	}
+	saved := filepath.Join(data, detailsDir, detailsName(43))
+
+	// Nothing saved yet.
+	changeOnAnswer(goodToken)
+	_, body := fiche(t, run, "reference=43")
+	if strings.Contains(body, `data-mosaune-place="titre"`) || !strings.Contains(body, "clé TMDB a changé") {
+		t.Fatal(body)
+	}
+	if _, err := os.Stat(saved); !os.IsNotExist(err) {
+		t.Fatal("answer of the old key kept", err)
+	}
+
+	// Saved with the key of the time, then due for an update.
+	afterAnswer = nil
+	fiche(t, run, "reference=43")
+	raw, err := os.ReadFile(saved)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var c cached
+	if err := json.Unmarshal(raw, &c); err != nil {
+		t.Fatal(err)
+	}
+	c.Fetched = time.Now().Add(-2 * foundTTL).UTC()
+	old, _ := json.Marshal(c)
+	if err := os.WriteFile(saved, old, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	changeOnAnswer(goodV3)
+	_, body = fiche(t, run, "reference=43")
+	has(t, body, `<div data-mosaune-place="titre">Suite d&#39;essai</div>`, "mise à jour impossible : la clé TMDB a changé")
+	if now, _ := os.ReadFile(saved); string(now) != string(old) {
+		t.Fatal("saved fiche replaced by the answer of the old key")
+	}
+
+	// The choices of the Correspondance tab.
+	changeOnAnswer(goodToken)
+	_, body, _ = do(t, run, "GET", "/films/correspondances?element=films%2Fa&titre=essai", nil)
+	if strings.Contains(body, `name="id"`) || !strings.Contains(body, "clé TMDB a changé") {
+		t.Fatal(body)
+	}
+
+	// Without a key, after a restart, the saved fiche is still shown.
+	afterAnswer = nil
+	if code, _, _ := do(t, run, "POST", "/cle/retirer", url.Values{"revision": {currentRevision(t, run)}}); code != 303 {
+		t.Fatal(code)
+	}
+	run = start(t, f, data, lib)
+	_, body = fiche(t, run, "reference=43")
+	has(t, body, `<div data-mosaune-place="titre">Suite d&#39;essai</div>`)
+}
+
 // #10: the answers kept for the search belong to their key: after a change,
 // the same words call TMDB again with the new key, and an answer arriving
 // after the change is neither returned nor kept.

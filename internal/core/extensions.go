@@ -581,19 +581,49 @@ func (e *Extensions) hold(ctx context.Context, want func(extension.Running) bool
 		if in == nil || !want(in.run) {
 			continue
 		}
-		in.requests.Add(1)
-		c, cancel := context.WithCancel(ctx)
-		stop := context.AfterFunc(in.ctx, cancel)
-		var once sync.Once
-		out = append(out, held{id: id, run: in.run, ctx: c, in: in, end: func() {
-			once.Do(func() {
-				stop()
-				cancel()
-				in.requests.Done()
-			})
-		}})
+		out = append(out, take(ctx, id, in))
 	}
 	return out
+}
+
+// holdOne takes one extension if it is still running and wanted.
+func (e *Extensions) holdOne(ctx context.Context, id string, want func(extension.Running) bool) (held, bool) {
+	e.mu.RLock()
+	defer e.mu.RUnlock()
+	in := e.running[id]
+	if in == nil || !want(in.run) {
+		return held{}, false
+	}
+	return take(ctx, id, in), true
+}
+
+// wanted lists, in the order of this image, the running extensions that
+// want reports, without taking them.
+func (e *Extensions) wanted(want func(extension.Running) bool) []string {
+	e.mu.RLock()
+	defer e.mu.RUnlock()
+	var out []string
+	for _, id := range e.order {
+		if in := e.running[id]; in != nil && want(in.run) {
+			out = append(out, id)
+		}
+	}
+	return out
+}
+
+// take is called with e.mu held.
+func take(ctx context.Context, id string, in *instance) held {
+	in.requests.Add(1)
+	c, cancel := context.WithCancel(ctx)
+	stop := context.AfterFunc(in.ctx, cancel)
+	var once sync.Once
+	return held{id: id, run: in.run, ctx: c, in: in, end: func() {
+		once.Do(func() {
+			stop()
+			cancel()
+			in.requests.Done()
+		})
+	}}
 }
 
 func isIllustrator(r extension.Running) bool { _, ok := r.(extension.Illustrator); return ok }
@@ -605,24 +635,26 @@ func (e *Extensions) CommitEntry(ref, version string, commit func() error) error
 }
 
 // Image implements extension.Services: the first image an Illustrator gives
-// for the item, asking them in turn until one has one.
+// for the item, asking them in turn until one has one. Each one is taken just
+// before its call and released when it returns: removing an illustrator not
+// being asked never waits, and one removed between two turns is skipped.
 func (e *Extensions) Image(ctx context.Context, ref string) string {
 	entry, ok := e.catalog.entry(ref)
 	if !ok {
 		return ""
 	}
-	list := e.hold(ctx, isIllustrator)
-	defer func() {
-		for _, h := range list {
-			h.release()
+	for _, id := range e.wanted(isIllustrator) {
+		if ctx.Err() != nil {
+			return ""
 		}
-	}()
-	for _, h := range list {
-		if h.ctx.Err() != nil {
+		h, ok := e.holdOne(ctx, id, isIllustrator)
+		if !ok {
 			continue
 		}
 		img := h.run.(extension.Illustrator).Image(h.ctx, entry)
-		if img != "" && safePath(img) && h.ctx.Err() == nil {
+		valid := img != "" && safePath(img) && h.ctx.Err() == nil
+		h.release()
+		if valid {
 			return img
 		}
 	}

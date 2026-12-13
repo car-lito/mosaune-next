@@ -46,6 +46,16 @@ func (r *running) keyHeld(rev int, write func()) bool {
 	return true
 }
 
+// afterAnswer is set only by the tests: it runs between a successful answer
+// of TMDB and the check of its key, to change the key at that moment.
+var afterAnswer func()
+
+func answered() {
+	if afterAnswer != nil {
+		afterAnswer()
+	}
+}
+
 // newKeySession replaces the key context; the caller holds mu for writing.
 func (r *running) newKeySession() {
 	if r.keyStop != nil {

@@ -61,25 +61,24 @@ func (r *running) readCache(name string) (cached, bool) {
 // saveCache keeps an answer obtained with the key of this revision, unless
 // the key has changed or been removed since: a lookup started before the
 // change is not applied after it. The check holds until the file is written.
-func (r *running) saveCache(revision int, dir, name string, raw []byte) {
-	r.mu.RLock()
-	defer r.mu.RUnlock()
-	if revision >= 0 && r.saved.Revision != revision {
-		return
-	}
-	folder := filepath.Join(r.env.Data, dir)
-	if err := os.MkdirAll(folder, 0o700); err != nil {
-		r.env.Log.Printf("cache : %v", err)
-		return
-	}
-	if _, err := os.Stat(filepath.Join(folder, name)); errors.Is(err, os.ErrNotExist) {
-		if entries, err := os.ReadDir(folder); err == nil && len(entries) >= maxCached {
-			return // full: shown this time, not kept
+// It returns false when the key has changed: the answer must not be shown
+// either. A full cache or a write error still lets it be shown.
+func (r *running) saveCache(revision int, dir, name string, raw []byte) bool {
+	return r.keyHeld(revision, func() {
+		folder := filepath.Join(r.env.Data, dir)
+		if err := os.MkdirAll(folder, 0o700); err != nil {
+			r.env.Log.Printf("cache : %v", err)
+			return
 		}
-	}
-	if err := writeFile(folder, name, raw); err != nil {
-		r.env.Log.Printf("cache : %v", err)
-	}
+		if _, err := os.Stat(filepath.Join(folder, name)); errors.Is(err, os.ErrNotExist) {
+			if entries, err := os.ReadDir(folder); err == nil && len(entries) >= maxCached {
+				return // full: shown this time, not kept
+			}
+		}
+		if err := writeFile(folder, name, raw); err != nil {
+			r.env.Log.Printf("cache : %v", err)
+		}
+	})
 }
 
 // load returns the details of a TMDB film, from the cache while fresh. An
@@ -103,22 +102,32 @@ func (r *running) load(ctx context.Context, id int) (d *Details, note string, ke
 	c, done := s.bind(ctx)
 	defer done()
 	fetched, err := r.client.details(c, *s.key, id)
-	if err != nil {
-		if ctx.Err() != nil {
-			return nil, "", -1, ctx.Err()
+	if err == nil {
+		answered()
+		// A successful answer is accepted, kept and shown only if the key
+		// is still the one of the call; otherwise it is dropped like a
+		// failed one, and the details saved before stay shown.
+		accepted := false
+		if raw, jerr := json.Marshal(cached{Format: cacheFormat, Fetched: now.UTC(), Details: &fetched}); jerr == nil {
+			accepted = r.saveCache(s.rev, detailsDir, name, raw)
+		} else {
+			accepted = r.keyHeld(s.rev, func() {})
 		}
-		if s.ctx.Err() != nil {
-			err = errKeyChanged
+		if accepted {
+			return &fetched, "", s.rev, nil
 		}
-		if ok && !errors.Is(err, errNotFound) {
-			return saved.Details, "Fiche enregistrée le " + saved.Fetched.Local().Format("02/01/2006") + " ; mise à jour impossible : " + err.Error(), -1, nil
-		}
-		return nil, "", -1, err
+		err = errKeyChanged
 	}
-	if raw, err := json.Marshal(cached{Format: cacheFormat, Fetched: now.UTC(), Details: &fetched}); err == nil {
-		r.saveCache(s.rev, detailsDir, name, raw)
+	if ctx.Err() != nil {
+		return nil, "", -1, ctx.Err()
 	}
-	return &fetched, "", s.rev, nil
+	if s.ctx.Err() != nil {
+		err = errKeyChanged
+	}
+	if ok && !errors.Is(err, errNotFound) {
+		return saved.Details, "Fiche enregistrée le " + saved.Fetched.Local().Format("02/01/2006") + " ; mise à jour impossible : " + err.Error(), -1, nil
+	}
+	return nil, "", -1, err
 }
 
 // externalBase is the form of the address given for films not in the
@@ -506,6 +515,14 @@ func (r *running) candidates(w http.ResponseWriter, req *http.Request) {
 	found, err := r.client.search(c, *s.key, title, year)
 	if req.Context().Err() != nil {
 		return
+	}
+	// A successful answer is shown only if the key is still the one of
+	// the call.
+	if err == nil {
+		answered()
+	}
+	if err == nil && !r.keyHeld(s.rev, func() {}) {
+		err = errKeyChanged
 	}
 	if err != nil {
 		if s.ctx.Err() != nil {

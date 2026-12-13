@@ -35,7 +35,9 @@ type Entry struct {
 	Ref  string // "<extension>/<item id>": stable as long as both stay
 	Href string // "/x/<extension>/<path>"
 	// Version changes whenever the item changes (title, year, other
-	// titles, page). A write decided from an entry checks it with
+	// titles, page), and when it comes back after leaving the index (even
+	// identical, after a reinstallation or a restart); it stays while the
+	// item stays. A write decided from an entry checks it with
 	// Services.CommitEntry.
 	Version string
 }
