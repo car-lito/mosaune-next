@@ -2,13 +2,13 @@ package films
 
 import (
 	"context"
-	"encoding/json"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
 	"testing"
 	"testing/fstest"
 
@@ -145,62 +145,80 @@ func TestCustomizeRefusesBadForms(t *testing.T) {
 	}
 }
 
-// The library answers which suggested films it has, by title or original
-// title, accents and punctuation aside, with the year when both know it.
-func TestPresent(t *testing.T) {
+// catalog records what Films publishes in the kernel's index.
+type catalog struct {
+	mu    sync.Mutex
+	items []extension.Item
+	calls int
+}
+
+func (c *catalog) Publish(items []extension.Item) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	c.items = items
+	c.calls++
+}
+
+func (c *catalog) find(id string) (extension.Item, bool) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	for _, it := range c.items {
+		if it.ID == id {
+			return it, true
+		}
+	}
+	return extension.Item{}, false
+}
+
+// Films publishes its films in the kernel's index, as shown: a change of
+// title is searched under both titles.
+func TestPublishesIndex(t *testing.T) {
 	media := sampleMedia()
-	run, _ := start(t, extension.Env{Media: media})
-	q := url.Values{}
-	add := func(title, original, year string) {
-		q.Add("titre", title)
-		q.Add("original", original)
-		q.Add("annee", year)
+	cat := &catalog{}
+	run, _ := start(t, extension.Env{Media: media, Catalog: cat})
+	id := idOf(t, media, "Le Mépris")
+	it, ok := cat.find(id)
+	if !ok || it.Kind != extension.KindFilm || it.Title != "Le Mépris" || it.Year != 1963 || it.Path != "fiche/"+id || it.Other != nil {
+		t.Fatal(it, ok)
 	}
-	add("Le Mépris", "", "1963")         // 0: same title
-	add("Contempt", "le mepris", "1963") // 1: original title, folded
-	add("Le Mépris", "", "1964")         // 2: other year
-	add("Blade Runner 2049", "", "")     // 3: no year asked
-	add("Inconnu", "", "2000")           // 4
-	add("Zorro", "", "1998")             // 5: the folder has no year
-	code, body := get(t, run, "/presents?"+q.Encode())
-	if code != 200 {
-		t.Fatal(code, body)
+	if !extension.ValidItemID(it.ID) {
+		t.Fatal("identifier", it.ID)
 	}
-	var out struct {
-		Films []struct {
-			Index int
-			Href  string
-		}
+	if w := post(t, run, "/fiche/"+id+"/modifier", url.Values{"revision": {"0"}, "titre": {"Contempt"}, "tri": {""}, "annee": {"1963"}}); w.Code != http.StatusSeeOther {
+		t.Fatal(w.Code)
 	}
-	if err := json.Unmarshal([]byte(body), &out); err != nil {
-		t.Fatal(err, body)
+	it, _ = cat.find(id)
+	if it.Title != "Contempt" || len(it.Other) != 1 || it.Other[0] != "Le Mépris" {
+		t.Fatal(it)
 	}
-	got := map[int]string{}
-	for _, f := range out.Films {
-		got[f.Index] = f.Href
-	}
-	mepris := "fiche/" + idOf(t, media, "Le Mépris")
-	if len(got) != 3 || got[0] != mepris || got[1] != mepris || got[3] != "fiche/"+idOf(t, media, "Blade Runner 2049") {
-		t.Fatal(body)
-	}
-	for _, bad := range []string{
-		"",
-		"titre=a&annee=1",
-		"titre=a&original=b&annee=x",
-		"titre=a&original=b&annee=1&autre=1",
-		"titre=" + url.QueryEscape(strings.Repeat("a", 201)) + "&original=&annee=",
-		strings.Repeat("titre=a&original=&annee=&", 25),
-	} {
-		if code, _ := get(t, run, "/presents?"+bad); code != http.StatusBadRequest {
-			t.Errorf("%q: %d", bad, code)
-		}
+	if sections := run.(interface{ Sections() []extension.Section }).Sections(); sections[0].Lists != extension.KindFilm {
+		t.Fatal(sections)
 	}
 }
 
-func TestMatchKey(t *testing.T) {
-	for in, want := range map[string]string{"Le Mépris": "le mepris", "  Tom & Jerry!": "tom jerry", "L’Été": "l ete", "2049": "2049", "!!": ""} {
-		if got := matchKey(in); got != want {
-			t.Errorf("%q: %q, want %q", in, got, want)
+// A film not in the library has its page, filled by the details source.
+func TestExternalPage(t *testing.T) {
+	run, _ := start(t, extension.Env{Media: sampleMedia(), Services: player{"/x/lecteur/", "/x/tmdb/"}})
+	code, body := get(t, run, "/externe/603")
+	for _, want := range []string{
+		`<script type="module" src="/x/tmdb/fiche.js"></script>`,
+		`<div id="fiche-en-ligne" data-mosaune-fiche-film data-reference="603" data-externe="./" aria-live="polite"></div>`,
+		`<a href="../" data-icone="retour">Films</a>`,
+	} {
+		if !strings.Contains(body, want) {
+			t.Fatalf("missing %s in\n%s", want, body)
 		}
+	}
+	if code != 200 || strings.Contains(body, "data-mosaune-lire") || strings.Contains(body, "popover") {
+		t.Fatal(code, body)
+	}
+	for _, p := range []string{"/externe/a%2Fb", "/externe/a.b", "/externe/" + strings.Repeat("1", 41)} {
+		if code, _ := get(t, run, p); code != 404 {
+			t.Fatal(p, code)
+		}
+	}
+	run, _ = start(t, extension.Env{Media: sampleMedia(), Services: player{}})
+	if code, body := get(t, run, "/externe/603"); code != 404 || !strings.Contains(body, "Aucune source de fiches") {
+		t.Fatal(code, body)
 	}
 }

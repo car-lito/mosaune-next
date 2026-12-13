@@ -2,8 +2,7 @@ package tmdb
 
 import (
 	"bytes"
-	"crypto/sha256"
-	"encoding/hex"
+	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -11,6 +10,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"regexp"
 	"strconv"
 	"strings"
 	"time"
@@ -28,34 +28,23 @@ const (
 	postersDir = "affiches"
 )
 
-// cached is a saved answer, found or not.
+// cached is a saved answer of TMDB for one film.
 type cached struct {
 	Format  int       `json:"format"`
 	Fetched time.Time `json:"fetched"`
-	Found   bool      `json:"found"`
-	Details *Details  `json:"details,omitempty"`
+	Details *Details  `json:"details"`
 }
 
-// cacheFormat 2 adds the backdrop and the cast photos, 3 the suggested
-// films. An older answer is still shown, but looked up again when a key
-// allows it.
-const cacheFormat = 3
+// cacheFormat 4 keeps the details by TMDB identifier, with the images and
+// the tags of the edit window. The files of the older formats, kept by
+// title, are no longer read.
+const cacheFormat = 4
 
 func (c cached) fresh(now time.Time) bool {
-	if c.Format < cacheFormat {
-		return false
-	}
-	ttl := missingTTL
-	if c.Found {
-		ttl = foundTTL
-	}
-	return now.Sub(c.Fetched) < ttl
+	return now.Sub(c.Fetched) < foundTTL
 }
 
-func cacheName(title string, year int) string {
-	h := sha256.Sum256([]byte(strings.ToLower(title) + "\x00" + strconv.Itoa(year)))
-	return hex.EncodeToString(h[:12]) + ".json"
-}
+func detailsName(id int) string { return "m" + strconv.Itoa(id) + ".json" }
 
 func (r *running) readCache(name string) (cached, bool) {
 	raw, err := os.ReadFile(filepath.Join(r.env.Data, detailsDir, name))
@@ -63,7 +52,7 @@ func (r *running) readCache(name string) (cached, bool) {
 		return cached{}, false
 	}
 	var c cached
-	if json.Unmarshal(raw, &c) != nil || c.Format < 1 || c.Format > cacheFormat || (c.Found && c.Details == nil) {
+	if json.Unmarshal(raw, &c) != nil || c.Format != cacheFormat || c.Details == nil {
 		return cached{}, false
 	}
 	return c, true
@@ -93,62 +82,133 @@ func (r *running) saveCache(revision int, dir, name string, raw []byte) {
 	}
 }
 
-// filmDetails answers fiche.js with an HTML fragment for one film.
-func (r *running) filmDetails(w http.ResponseWriter, req *http.Request) {
-	q := req.URL.Query()
-	title := strings.TrimSpace(q.Get("titre"))
-	year := 0
-	if a := q.Get("annee"); a != "" && a != "0" {
-		y, err := strconv.Atoi(a)
-		if err != nil || y < 1870 || y > 2200 {
-			r.fragment(w, http.StatusBadRequest, view{Message: "Année invalide."})
-			return
-		}
-		year = y
-	}
-	if title == "" || utf8.RuneCountInString(title) > maxTitle || !utf8.ValidString(title) {
-		r.fragment(w, http.StatusBadRequest, view{Message: "Titre invalide."})
-		return
-	}
-	name := cacheName(title, year)
+// load returns the details of a TMDB film, from the cache while fresh. An
+// older answer is still returned, with a note, when TMDB cannot be asked.
+func (r *running) load(ctx context.Context, id int) (*Details, string, error) {
+	name := detailsName(id)
 	saved, ok := r.readCache(name)
 	now := time.Now()
 	if ok && saved.fresh(now) {
-		r.fragment(w, http.StatusOK, r.view(saved))
-		return
+		return saved.Details, "", nil
 	}
 	key, revision := r.current()
 	if key == nil {
 		if ok {
-			r.fragment(w, http.StatusOK, r.view(saved))
-			return
+			return saved.Details, "", nil
 		}
-		r.fragment(w, http.StatusOK, view{Message: "Aucune clé TMDB n’est enregistrée.", Settings: true})
+		return nil, "", errNoKey
+	}
+	d, err := r.client.details(ctx, *key, id)
+	if err != nil {
+		if ctx.Err() != nil {
+			return nil, "", ctx.Err()
+		}
+		if ok && !errors.Is(err, errNotFound) {
+			return saved.Details, "Fiche enregistrée le " + saved.Fetched.Local().Format("02/01/2006") + " ; mise à jour impossible : " + err.Error(), nil
+		}
+		return nil, "", err
+	}
+	if raw, err := json.Marshal(cached{Format: cacheFormat, Fetched: now.UTC(), Details: &d}); err == nil {
+		r.saveCache(revision, detailsDir, name, raw)
+	}
+	return &d, "", nil
+}
+
+// externalBase is the form of the address given for films not in the
+// library: a page of an extension, ending with /.
+var externalBase = regexp.MustCompile(`^/x/[a-z][a-z0-9-]{0,31}/([A-Za-z0-9_-]+/)*$`)
+
+// filmDetails answers fiche.js with an HTML fragment (GET films/fiche) for
+// a film of the library (element: its Ref in the kernel's index) or for any
+// TMDB film (reference: its TMDB identifier).
+func (r *running) filmDetails(w http.ResponseWriter, req *http.Request) {
+	q := req.URL.Query()
+	externe := q.Get("externe")
+	if externe != "" && !externalBase.MatchString(externe) {
+		r.fragment(w, http.StatusBadRequest, view{Message: "Adresse invalide."})
 		return
 	}
-	d, err := r.client.find(req.Context(), *key, title, year)
+	var v view
+	switch {
+	case q.Has("element"):
+		v = r.elementView(req.Context(), q.Get("element"))
+	case q.Has("reference"):
+		id, err := strconv.Atoi(q.Get("reference"))
+		if err != nil || id <= 0 || id > maxTMDBID {
+			r.fragment(w, http.StatusNotFound, view{Message: "Film inconnu."})
+			return
+		}
+		v = r.referenceView(req.Context(), id)
+	default:
+		r.fragment(w, http.StatusBadRequest, view{Message: "Film non précisé."})
+		return
+	}
 	if req.Context().Err() != nil {
 		return
 	}
+	v.Externe = externe
+	r.fragment(w, http.StatusOK, v)
+}
+
+// elementView is the view of a film of the library.
+func (r *running) elementView(ctx context.Context, ref string) view {
+	e, ok := r.env.Services.Entry(ref)
+	if !ok || e.Kind != extension.KindFilm {
+		return view{Message: "Ce film n’est pas dans l’index de la bibliothèque."}
+	}
+	key, _ := r.current()
+	v := view{Element: e.Ref, HasKey: key != nil, SearchTitle: e.Title}
+	if e.Year != 0 {
+		v.SearchYear = strconv.Itoa(e.Year)
+	}
+	st, err := r.link(ctx, e)
+	v.Revision, v.Manual = st.Revision, st.Manual
+	if errors.Is(err, errNoKey) && st.ID > 0 {
+		// The film was matched before the key was removed: its saved
+		// details are still shown.
+		err = nil
+	}
 	switch {
-	case err == nil:
-		saved = cached{Format: cacheFormat, Fetched: now.UTC(), Found: true, Details: &d}
-	case errors.Is(err, errNotFound):
-		saved = cached{Format: cacheFormat, Fetched: now.UTC()}
-	default:
-		v := view{Message: "Fiche TMDB indisponible : " + err.Error(), Settings: errors.Is(err, errRefused)}
-		if ok {
-			// An older answer is better than nothing; say that it is.
-			v = r.view(saved)
-			v.Note = "Fiche enregistrée le " + saved.Fetched.Local().Format("02/01/2006") + " ; mise à jour impossible : " + err.Error()
+	case errors.Is(err, errNoKey):
+		v.Message, v.Settings = err.Error(), true
+		return v
+	case err != nil:
+		v.Message, v.Settings = "Recherche TMDB impossible : "+err.Error(), errors.Is(err, errRefused)
+		return v
+	case st.ID == 0:
+		v.Message = "Aucun film correspondant trouvé sur TMDB (titre et année). Choisissez-le dans Modifier, onglet Correspondance."
+		return v
+	}
+	d, note, err := r.load(ctx, st.ID)
+	if err != nil {
+		v.Message, v.Settings = "Fiche TMDB indisponible : "+err.Error(), errors.Is(err, errRefused) || errors.Is(err, errNoKey)
+		return v
+	}
+	v.Note = note
+	r.fill(&v, d, st)
+	return v
+}
+
+// referenceView is the view of any TMDB film, said to be in the library or
+// not.
+func (r *running) referenceView(ctx context.Context, id int) view {
+	d, note, err := r.load(ctx, id)
+	if err != nil {
+		v := view{Message: "Fiche TMDB indisponible : " + err.Error(), Settings: errors.Is(err, errRefused) || errors.Is(err, errNoKey)}
+		if errors.Is(err, errNotFound) {
+			v.Message = "Ce film n’existe pas sur TMDB."
 		}
-		r.fragment(w, http.StatusOK, v)
-		return
+		return v
 	}
-	if raw, err := json.Marshal(saved); err == nil {
-		r.saveCache(revision, detailsDir, name, raw)
+	v := view{Reference: true, Note: note}
+	r.fill(&v, d, filmState{ID: id})
+	byID, loose := r.library()
+	if e, ok := byID[id]; ok {
+		v.Library = &e
+	} else if e, ok := findLoose(loose, d.Title, d.OriginalTitle, v.Year); ok {
+		v.Library = &e
 	}
-	r.fragment(w, http.StatusOK, r.view(saved))
+	return v
 }
 
 // view is what the fragment shows. Image addresses are relative to the
@@ -158,6 +218,18 @@ type view struct {
 	Settings bool // link to the settings page
 	Note     string
 	Prefix   string
+	Externe  string // page of the films not in the library, "" for TMDB's site
+
+	// Element: a film of the library, with its edit tabs. Reference: any
+	// TMDB film; Library is set when the library has it.
+	Element     string
+	Reference   bool
+	Library     *extension.Entry
+	Revision    int
+	Manual      bool
+	HasKey      bool
+	SearchTitle string
+	SearchYear  string
 
 	ID            int
 	Title         string
@@ -172,7 +244,10 @@ type view struct {
 	Overview      string
 	Poster        string
 	Backdrop      string
+	Logo          string
 	Suggestions   []suggested
+	Tags          []tagGroup
+	ImageTabs     []imageTab
 }
 
 // person is one entry of the cast row.
@@ -186,22 +261,38 @@ type suggested struct {
 	Title, Original, Year string
 	Poster                string
 	Tint                  int // jacket tint of the theme when there is no poster
+	Present               bool
+	Href                  string // the film's page in the library, else Externe+ID
+}
+
+// tagGroup is a line of the Étiquettes tab.
+type tagGroup struct {
+	Name   string
+	Values []string
+}
+
+// imageTab is a tab of images to choose from.
+type imageTab struct {
+	Kind, Name, DefaultLabel string
+	Default                  bool // TMDB's own choice (no logo) is selected
+	Items                    []imageChoice
+	Wide                     bool
+}
+
+type imageChoice struct {
+	File, Thumb, Label string
+	Selected           bool
 }
 
 const maxGenres = 3
 
-func (r *running) view(c cached) view {
-	if !c.Found {
-		return view{Message: "Aucun film correspondant trouvé sur TMDB (titre et année du dossier)."}
-	}
-	d := c.Details
-	v := view{ID: d.ID, Title: d.Title, Overview: d.Overview}
+// fill sets the view from the details, with the images chosen in st.
+func (r *running) fill(v *view, d *Details, st filmState) {
+	v.ID, v.Title, v.Overview = d.ID, d.Title, d.Overview
 	if d.OriginalTitle != d.Title {
 		v.OriginalTitle = d.OriginalTitle
 	}
-	if t, err := time.Parse("2006-01-02", d.ReleaseDate); err == nil {
-		v.Year = strconv.Itoa(t.Year())
-	}
+	v.Year = yearOf(d.ReleaseDate)
 	switch {
 	case d.Runtime >= 60:
 		v.Runtime = fmt.Sprintf("%d h %02d", d.Runtime/60, d.Runtime%60)
@@ -209,16 +300,39 @@ func (r *running) view(c cached) view {
 		v.Runtime = fmt.Sprintf("%d min", d.Runtime)
 	}
 	var genres, directors []string
+	groups := map[string][]string{}
+	var all []string
 	for _, g := range d.Genres {
+		all = append(all, g.Name)
 		if len(genres) < maxGenres {
 			genres = append(genres, g.Name)
 		}
 	}
 	for _, p := range d.Credits.Crew {
-		directors = append(directors, p.Name)
+		g := crewJobs[p.Job]
+		if p.Job == "Director" {
+			directors = append(directors, p.Name)
+		}
+		if g != "" && !contains(groups[g], p.Name) {
+			groups[g] = append(groups[g], p.Name)
+		}
 	}
 	v.Genres = strings.Join(genres, ", ")
 	v.Directors = strings.Join(directors, ", ")
+	add := func(name string, values []string) {
+		if len(values) > 0 {
+			v.Tags = append(v.Tags, tagGroup{Name: name, Values: values})
+		}
+	}
+	add("Genres", all)
+	add("Réalisation", groups["Réalisation"])
+	add("Scénario", groups["Scénario"])
+	add("Production", groups["Production"])
+	add("Pays", names(d.Countries))
+	add("Studios", names(d.Companies))
+	if d.Collection != nil && d.Collection.Name != "" {
+		add("Collection", []string{d.Collection.Name})
+	}
 	for _, p := range d.Credits.Cast {
 		pp := person{Name: p.Name, Role: p.Character, Initials: initials(p.Name)}
 		if file := strings.TrimPrefix(p.ProfilePath, "/"); file != "" {
@@ -230,26 +344,94 @@ func (r *running) view(c cached) view {
 		v.Rating = strings.Replace(fmt.Sprintf("%.1f", d.VoteAverage), ".", ",", 1)
 		v.RatingLabel = fmt.Sprintf("%s sur 10 (%d votes)", v.Rating, d.VoteCount)
 	}
-	if file := strings.TrimPrefix(d.PosterPath, "/"); file != "" {
+	poster, backdrop := d.PosterPath, d.BackdropPath
+	if st.Poster != "" && offers(d, "affiche", st.Poster) {
+		poster = st.Poster
+	}
+	if st.Backdrop != "" && offers(d, "fond", st.Backdrop) {
+		backdrop = st.Backdrop
+	}
+	if file := strings.TrimPrefix(poster, "/"); file != "" {
 		v.Poster = "affiche/w342/" + file
 	}
-	if file := strings.TrimPrefix(d.BackdropPath, "/"); file != "" {
+	if file := strings.TrimPrefix(backdrop, "/"); file != "" {
 		v.Backdrop = "affiche/w780/" + file
 	}
+	if st.Logo != "" && offers(d, "logo", st.Logo) {
+		v.Logo = "affiche/w500/" + strings.TrimPrefix(st.Logo, "/")
+	}
+	if v.Element != "" {
+		v.ImageTabs = []imageTab{
+			tab("affiche", "Affiche", "Celle de TMDB", "w185", d.Images.Posters, st.Poster, false),
+			tab("fond", "Fond d’écran", "Celui de TMDB", "w300", d.Images.Backdrops, st.Backdrop, true),
+			tab("logo", "Logo", "Aucun : le titre en texte", "w300", d.Images.Logos, st.Logo, true),
+		}
+	}
+	byID, loose := r.library()
+	var present, absent []suggested
 	for _, s := range d.Recommendations.Results {
-		sv := suggested{ID: s.ID, Title: s.Title, Tint: s.ID % 6}
+		sv := suggested{ID: s.ID, Title: s.Title, Tint: s.ID % 6, Year: yearOf(s.ReleaseDate)}
 		if s.OriginalTitle != s.Title {
 			sv.Original = s.OriginalTitle
-		}
-		if t, err := time.Parse("2006-01-02", s.ReleaseDate); err == nil {
-			sv.Year = strconv.Itoa(t.Year())
 		}
 		if file := strings.TrimPrefix(s.PosterPath, "/"); file != "" {
 			sv.Poster = "affiche/w342/" + file
 		}
-		v.Suggestions = append(v.Suggestions, sv)
+		e, ok := byID[s.ID]
+		if !ok {
+			e, ok = findLoose(loose, s.Title, s.OriginalTitle, sv.Year)
+		}
+		if ok {
+			sv.Present, sv.Href = true, e.Href
+			present = append(present, sv)
+		} else {
+			absent = append(absent, sv)
+		}
 	}
-	return v
+	v.Suggestions = append(present, absent...)
+}
+
+func tab(kind, name, defaultLabel, size string, list []Image, chosen string, wide bool) imageTab {
+	t := imageTab{Kind: kind, Name: name, DefaultLabel: defaultLabel, Default: chosen == "", Wide: wide}
+	for i, im := range list {
+		label := fmt.Sprintf("%s %d", name, i+1)
+		if im.Language != "" {
+			label += " (" + im.Language + ")"
+		}
+		t.Items = append(t.Items, imageChoice{
+			File:     im.FilePath,
+			Thumb:    "affiche/" + size + "/" + strings.TrimPrefix(im.FilePath, "/"),
+			Label:    label,
+			Selected: im.FilePath == chosen,
+		})
+	}
+	return t
+}
+
+func yearOf(date string) string {
+	if t, err := time.Parse("2006-01-02", date); err == nil {
+		return strconv.Itoa(t.Year())
+	}
+	return ""
+}
+
+func names(list []named) []string {
+	var out []string
+	for _, n := range list {
+		if n.Name != "" && !contains(out, n.Name) {
+			out = append(out, n.Name)
+		}
+	}
+	return out
+}
+
+func contains(list []string, s string) bool {
+	for _, x := range list {
+		if x == s {
+			return true
+		}
+	}
+	return false
 }
 
 // initials stands in for a missing photo: first letters of the first and
@@ -276,6 +458,89 @@ func (r *running) fragment(w http.ResponseWriter, code int, v view) {
 	var buf bytes.Buffer
 	if err := fragmentTemplate.Execute(&buf, v); err != nil {
 		http.Error(w, "Fiche TMDB illisible.", http.StatusInternalServerError)
+		return
+	}
+	w.Header().Set("Content-Type", "text/html; charset=utf-8")
+	w.WriteHeader(code)
+	_, _ = w.Write(buf.Bytes())
+}
+
+// candidates answers the search of the Correspondance tab (GET
+// films/correspondances) with the TMDB films found, each with a form to
+// choose it.
+func (r *running) candidates(w http.ResponseWriter, req *http.Request) {
+	q := req.URL.Query()
+	e, ok := r.env.Services.Entry(q.Get("element"))
+	title, okTitle := cleanQuery(q.Get("titre"))
+	year := 0
+	if a := strings.TrimSpace(q.Get("annee")); a != "" {
+		y, err := strconv.Atoi(a)
+		if err != nil || len(a) != 4 || y < 1870 || y > 2200 {
+			okTitle = false
+		}
+		year = y
+	}
+	if !ok || e.Kind != extension.KindFilm || !okTitle {
+		r.results(w, http.StatusBadRequest, resultsView{Message: "Titre ou année invalide."})
+		return
+	}
+	key, _ := r.current()
+	if key == nil {
+		r.results(w, http.StatusOK, resultsView{Message: errNoKey.Error()})
+		return
+	}
+	found, err := r.client.search(req.Context(), *key, title, year)
+	if req.Context().Err() != nil {
+		return
+	}
+	if err != nil {
+		r.results(w, http.StatusOK, resultsView{Message: "Recherche TMDB impossible : " + err.Error()})
+		return
+	}
+	st, _ := r.state(e.Ref)
+	v := resultsView{Element: e.Ref, Revision: st.Revision}
+	for _, f := range found {
+		if f.ID <= 0 || f.ID > maxTMDBID || strings.TrimSpace(f.Title) == "" {
+			continue
+		}
+		c := candidate{ID: f.ID, Title: f.Title, Year: yearOf(f.ReleaseDate), Current: f.ID == st.ID}
+		if f.OriginalTitle != f.Title {
+			c.Original = f.OriginalTitle
+		}
+		if file := strings.TrimPrefix(imagePath(f.PosterPath), "/"); file != "" {
+			c.Poster = "affiche/w185/" + file
+		}
+		v.Results = append(v.Results, c)
+		if len(v.Results) == 12 {
+			break
+		}
+	}
+	if len(v.Results) == 0 {
+		v.Message = "Aucun film trouvé sur TMDB pour cette recherche."
+	}
+	r.results(w, http.StatusOK, v)
+}
+
+type resultsView struct {
+	Message  string
+	Prefix   string
+	Element  string
+	Revision int
+	Results  []candidate
+}
+
+type candidate struct {
+	ID                    int
+	Title, Original, Year string
+	Poster                string
+	Current               bool
+}
+
+func (r *running) results(w http.ResponseWriter, code int, v resultsView) {
+	v.Prefix, _ = r.env.Services.Provider(extension.FilmDetails)
+	var buf bytes.Buffer
+	if err := resultsTemplate.Execute(&buf, v); err != nil {
+		http.Error(w, "Résultats illisibles.", http.StatusInternalServerError)
 		return
 	}
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
@@ -327,8 +592,72 @@ func (r *running) poster(w http.ResponseWriter, req *http.Request) {
 var fragmentTemplate = template.Must(template.New("fragment").Funcs(template.FuncMap{
 	"attribution": func() template.HTML { return attribution },
 }).Parse(`
+{{- define "onglets"}}
+<div data-mosaune-place="onglets">
+{{- with .Tags}}
+<section class="mosaune-onglet" id="onglet-etiquettes" data-nom-onglet="Étiquettes">
+<h3 class="mosaune-onglet-titre">Étiquettes</h3>
+<dl class="mosaune-etiquettes">
+{{- range .}}
+<dt>{{.Name}}</dt><dd><ul>{{range .Values}}<li>{{.}}</li>{{end}}</ul></dd>
+{{- end}}
+</dl>
+<p class="mosaune-discret">Lues sur TMDB. Elles ne se modifient pas encore dans Mosaune.</p>
+</section>
+{{- end}}
+{{- range .ImageTabs}}
+<section class="mosaune-onglet" id="onglet-{{.Kind}}" data-nom-onglet="{{.Name}}">
+<h3 class="mosaune-onglet-titre">{{.Name}}</h3>
+{{- if .Items}}
+<form method="post" action="{{$.Prefix}}films/choix" class="mosaune-formulaire">
+<input type="hidden" name="element" value="{{$.Element}}">
+<input type="hidden" name="revision" value="{{$.Revision}}">
+<input type="hidden" name="type" value="{{.Kind}}">
+<div class="mosaune-images{{if .Wide}} mosaune-images-larges{{end}}" role="radiogroup" aria-label="{{.Name}}">
+<label class="mosaune-image-choix mosaune-image-defaut"><input type="radio" name="image" value="defaut"{{if .Default}} checked{{end}}><span>{{.DefaultLabel}}</span></label>
+{{- range .Items}}
+<label class="mosaune-image-choix"><input type="radio" name="image" value="{{.File}}"{{if .Selected}} checked{{end}}><img src="{{$.Prefix}}{{.Thumb}}" alt="{{.Label}}" loading="lazy"></label>
+{{- end}}
+</div>
+<p class="mosaune-fenetre-pied"><button type="submit" class="mosaune-bouton mosaune-bouton-principal">Enregistrer</button></p>
+</form>
+{{- else}}
+<p class="mosaune-discret">TMDB ne propose aucune image de ce type pour ce film.</p>
+{{- end}}
+</section>
+{{- end}}
+<section class="mosaune-onglet" id="onglet-correspondance" data-nom-onglet="Correspondance">
+<h3 class="mosaune-onglet-titre">Correspondance</h3>
+<p>{{if .ID}}Fiche TMDB : <strong>{{.Title}}</strong>{{with .Year}} ({{.}}){{end}}, {{if .Manual}}choisie à la main{{else}}trouvée avec le titre et l’année du film{{end}}.{{else}}Aucune fiche TMDB n’est associée à ce film.{{end}}</p>
+{{- if .HasKey}}
+<form method="get" action="{{.Prefix}}films/correspondances" class="mosaune-formulaire" data-tmdb-recherche data-mosaune-script>
+<input type="hidden" name="element" value="{{.Element}}">
+<div class="mosaune-champs-ligne">
+<p><label for="tmdb-titre">Titre</label>
+<input type="text" id="tmdb-titre" name="titre" value="{{.SearchTitle}}" required maxlength="200" autocomplete="off"></p>
+<p><label for="tmdb-annee">Année</label>
+<input type="text" id="tmdb-annee" name="annee" value="{{.SearchYear}}" inputmode="numeric" pattern="[0-9]{4}" maxlength="4" size="6" autocomplete="off"></p>
+<p class="mosaune-champs-bouton"><button type="submit" class="mosaune-bouton" data-icone="recherche">Chercher</button></p>
+</div>
+</form>
+<div data-tmdb-resultats aria-live="polite"></div>
+{{- else}}
+<p class="mosaune-discret">Une clé TMDB est nécessaire pour chercher. <a href="{{.Prefix}}">Réglages TMDB</a></p>
+{{- end}}
+{{- if .Manual}}
+<form method="post" action="{{.Prefix}}films/correspondance">
+<input type="hidden" name="element" value="{{.Element}}">
+<input type="hidden" name="revision" value="{{.Revision}}">
+<input type="hidden" name="id" value="auto">
+<p><button type="submit" class="mosaune-bouton">Revenir à la recherche automatique</button></p>
+</form>
+{{- end}}
+</section>
+</div>
+{{- end}}
 {{- if .Message}}
 <p class="mosaune-discret tmdb-message">{{.Message}}{{if .Settings}} <a href="{{.Prefix}}">Réglages TMDB</a>{{end}}</p>
+{{- if .Element}}{{template "onglets" .}}{{end}}
 {{- else}}
 {{- with .Note}}
 <p class="mosaune-discret tmdb-message">{{.}}</p>
@@ -339,7 +668,7 @@ var fragmentTemplate = template.Must(template.New("fragment").Funcs(template.Fun
 {{- with .Poster}}
 <div data-mosaune-place="affiche"><img src="{{$.Prefix}}{{.}}" alt="Affiche de {{$.Title}}" width="342" height="513"></div>
 {{- end}}
-<div data-mosaune-place="titre">{{.Title}}</div>
+<div data-mosaune-place="titre">{{if .Logo}}<img class="mosaune-fiche-logo" src="{{.Prefix}}{{.Logo}}" alt="{{.Title}}">{{else}}{{.Title}}{{end}}</div>
 {{- if or .Directors .OriginalTitle}}
 <div data-mosaune-place="sous-titre">{{with .Directors}}Réalisé par {{.}}{{end}}{{if and .Directors .OriginalTitle}} · {{end}}{{with .OriginalTitle}}<span lang="">{{.}}</span>{{end}}</div>
 {{- end}}
@@ -349,6 +678,13 @@ var fragmentTemplate = template.Must(template.New("fragment").Funcs(template.Fun
 {{- with .Genres}}<li>{{.}}</li>{{end}}
 {{- with .Rating}}<li><span class="mosaune-note" data-icone="note" title="Note des membres de TMDB : {{$.RatingLabel}}">{{.}}<span class="mosaune-note-source"><span class="mosaune-invisible">sur 10, note </span>TMDB</span></span></li>{{end}}
 </ul>
+{{- if .Reference}}
+{{- with .Library}}
+<p class="mosaune-bibliotheque" data-icone="present" data-present><span>Dans la bibliothèque : <a href="{{.Href}}">ouvrir sa fiche</a></span></p>
+{{- else}}
+<p class="mosaune-bibliotheque" data-absent>Pas dans la bibliothèque.</p>
+{{- end}}
+{{- end}}
 {{- with .Overview}}
 <p id="tmdb-resume" class="mosaune-resume">{{.}}</p>
 {{- end}}
@@ -365,14 +701,41 @@ var fragmentTemplate = template.Must(template.New("fragment").Funcs(template.Fun
 {{- with .Suggestions}}
 <section class="mosaune-section" aria-labelledby="tmdb-suggestions">
 <h2 id="tmdb-suggestions">Films suggérés</h2>
-<ul class="mosaune-rangee mosaune-rangee-affiches" data-mosaune-suggestions>
+<ul class="mosaune-rangee mosaune-rangee-affiches">
 {{- range .}}
-<li class="mosaune-suggestion" data-titre="{{.Title}}" data-original="{{.Original}}" data-annee="{{.Year}}"><a class="mosaune-carte" href="https://www.themoviedb.org/movie/{{.ID}}" target="_blank" rel="noopener noreferrer"><span class="mosaune-jaquette" data-teinte="{{.Tint}}">{{if .Poster}}<img src="{{$.Prefix}}{{.Poster}}" alt="" width="342" height="513" loading="lazy">{{else}}<span aria-hidden="true">{{.Title}}</span>{{end}}</span><span class="mosaune-carte-titre">{{.Title}}</span>{{with .Year}}<span class="mosaune-carte-annee">{{.}}</span>{{end}}<span class="mosaune-suggestion-etat" data-mosaune-etat></span></a></li>
+<li class="mosaune-suggestion"{{if .Present}} data-present{{else}} data-absent{{end}}><a class="mosaune-carte" {{if .Present}}href="{{.Href}}"{{else if $.Externe}}href="{{$.Externe}}{{.ID}}"{{else}}href="https://www.themoviedb.org/movie/{{.ID}}" target="_blank" rel="noopener noreferrer"{{end}}><span class="mosaune-jaquette" data-teinte="{{.Tint}}">{{if .Poster}}<img src="{{$.Prefix}}{{.Poster}}" alt="" width="342" height="513" loading="lazy">{{else}}<span aria-hidden="true">{{.Title}}</span>{{end}}</span><span class="mosaune-carte-titre">{{.Title}}</span>{{with .Year}}<span class="mosaune-carte-annee">{{.}}</span>{{end}}<span class="mosaune-suggestion-etat"{{if .Present}} data-icone="present"{{end}}>{{if .Present}}Dans la bibliothèque{{else}}Pas dans la bibliothèque{{end}}</span></a></li>
 {{- end}}
 </ul>
 </section>
 {{- end}}
 <p class="mosaune-source"><a href="https://www.themoviedb.org/movie/{{.ID}}" target="_blank" rel="noopener noreferrer" data-icone="lien">Voir sur TMDB</a></p>
+{{- if .Element}}{{template "onglets" .}}{{end}}
 {{- end}}
 {{attribution}}
+`))
+
+// One line per film found, each with its own form: the choice is posted
+// with the revision of the film's state when the search was made.
+var resultsTemplate = template.Must(template.New("results").Parse(`
+{{- with .Message}}
+<p class="mosaune-discret">{{.}}</p>
+{{- end}}
+{{- with .Results}}
+<ul class="mosaune-liste mosaune-candidats">
+{{- range .}}
+<li><span class="mosaune-candidat"><span class="mosaune-candidat-affiche">{{if .Poster}}<img src="{{$.Prefix}}{{.Poster}}" alt="" width="92" height="138" loading="lazy">{{end}}</span><span><strong>{{.Title}}</strong>{{with .Year}} ({{.}}){{end}}{{with .Original}}<br><span class="mosaune-discret">{{.}}</span>{{end}}</span></span>
+{{- if .Current}}
+<span class="mosaune-discret">Actuelle</span>
+{{- else}}
+<form method="post" action="{{$.Prefix}}films/correspondance">
+<input type="hidden" name="element" value="{{$.Element}}">
+<input type="hidden" name="revision" value="{{$.Revision}}">
+<input type="hidden" name="id" value="{{.ID}}">
+<button type="submit" class="mosaune-bouton">Choisir</button>
+</form>
+{{- end}}
+</li>
+{{- end}}
+</ul>
+{{- end}}
 `))

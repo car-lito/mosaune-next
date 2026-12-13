@@ -17,6 +17,45 @@ type Shell struct {
 	Nav     []NavEntry // from Services.Navigation
 	Scripts []string   // module scripts the page needs (player, details…)
 	path    string     // address of the page, to mark the current entry
+
+	// Set by the kernel's search page only: the text searched, its kind
+	// filter and the other filters, kept when the user types a new text.
+	Query string
+	Kind  string
+	Keep  []Field
+}
+
+// Field is a hidden field of a form.
+type Field struct{ Name, Value string }
+
+// SearchPath is the address of the kernel's search page.
+const SearchPath = "/recherche"
+
+// Scope is the kind of item a search from this page looks for, with the
+// title of the section that lists it.
+type Scope struct{ Kind, Title string }
+
+// Scope returns the search scope of the page: the kind listed by the
+// section holding the page, or the filter of the search shown. A page of no
+// such section searches everything (nil).
+func (s Shell) Scope() *Scope {
+	if s.path == SearchPath {
+		if s.Kind == "" {
+			return nil
+		}
+		for _, e := range s.Nav {
+			if e.Lists == s.Kind {
+				return &Scope{Kind: e.Lists, Title: e.Title}
+			}
+		}
+		return &Scope{Kind: s.Kind, Title: s.Kind}
+	}
+	for _, it := range s.Main() {
+		if it.Current && it.Lists != "" {
+			return &Scope{Kind: it.Lists, Title: it.Title}
+		}
+	}
+	return nil
 }
 
 // NewShell prepares the frame of a page answering req.
@@ -82,6 +121,7 @@ var shell = template.Must(template.New("shell").Parse(`
 <link rel="stylesheet" href="/noyau/theme.css">
 <script src="/noyau/apparence.js"></script>
 <script type="module" src="/noyau/mosaune.js"></script>
+<script type="module" src="/noyau/interface.js"></script>
 {{- range .Scripts}}
 <script type="module" src="{{.}}"></script>
 {{- end}}
@@ -91,6 +131,16 @@ var shell = template.Must(template.New("shell").Parse(`
 <nav class="mosaune-barre" aria-label="Navigation principale">
 <a class="mosaune-logo" href="/"><span class="mosaune-logo-marque" aria-hidden="true"></span>Mosaune</a>
 <button type="button" class="mosaune-barre-bascule" data-icone="barre-reduire" data-mosaune-barre-bascule aria-label="Réduire la barre latérale" title="Réduire la barre latérale" hidden></button>
+<form class="mosaune-recherche" role="search" method="get" action="/recherche">
+{{- with .Scope}}
+<input type="hidden" name="type" value="{{.Kind}}">
+{{- end}}
+{{- range .Keep}}
+<input type="hidden" name="{{.Name}}" value="{{.Value}}">
+{{- end}}
+<label class="mosaune-recherche-champ" data-icone="recherche"><span class="mosaune-invisible">Rechercher{{with .Scope}} dans {{.Title}}{{end}}</span><input type="search" name="q" value="{{.Query}}" placeholder="{{with .Scope}}Rechercher dans {{.Title}}{{else}}Rechercher{{end}}" maxlength="200" autocomplete="off" enterkeyhint="search"></label>
+</form>
+<a class="mosaune-recherche-lien" href="/recherche" data-icone="recherche" aria-label="Rechercher" title="Rechercher"></a>
 <ul class="mosaune-barre-liens">
 <li><a href="/" data-icone="accueil"{{if .Home}} aria-current="page"{{end}}>Accueil</a></li>
 {{- range .Main}}

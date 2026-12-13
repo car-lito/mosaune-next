@@ -1,11 +1,25 @@
-// Fiche TMDB dans la page d’un film. Chaque élément
-// [data-mosaune-fiche-film] (attributs data-titre et data-annee) reçoit la
-// fiche trouvée, ou un message. La page locale reste utilisable sans elle.
+// Fiche TMDB dans la page d’un film. Chaque élément [data-mosaune-fiche-film]
+// reçoit la fiche, ou un message : data-element désigne un film de la
+// bibliothèque (sa référence dans l’index du noyau), data-reference un film
+// TMDB quelconque ; data-externe est l’adresse des pages des films absents
+// de la bibliothèque. La page locale reste utilisable sans fiche.
 //
 // Le module ne s’exécute qu’une fois par document : les pages chargées sur
 // place par /noyau/mosaune.js sont traitées à l’événement « mosaune:page ».
 
 const base = new URL(".", import.meta.url);
+
+async function texteHTML(adresse) {
+  const reponse = await fetch(adresse, { credentials: "same-origin", headers: { Accept: "text/html" } });
+  if (!(reponse.headers.get("Content-Type") || "").startsWith("text/html")) throw new Error("type");
+  return reponse.text();
+}
+
+// Le fragment vient de Mosaune, déjà échappé ; DOMParser n’exécute rien.
+function noeuds(texte) {
+  const doc = new DOMParser().parseFromString(texte, "text/html");
+  return [...doc.body.childNodes].map((n) => document.adoptNode(n));
+}
 
 async function remplir(el) {
   el.dataset.mosauneFicheChargee = "";
@@ -15,13 +29,15 @@ async function remplir(el) {
   attente.textContent = "Recherche de la fiche TMDB…";
   el.replaceChildren(attente);
   const adresse = new URL("films/fiche", base);
-  adresse.searchParams.set("titre", el.dataset.titre || "");
-  if (el.dataset.annee && el.dataset.annee !== "0") adresse.searchParams.set("annee", el.dataset.annee);
+  if (el.dataset.element) adresse.searchParams.set("element", el.dataset.element);
+  else adresse.searchParams.set("reference", el.dataset.reference || "");
+  if (el.dataset.externe) {
+    const externe = new URL(el.dataset.externe, location.href);
+    if (externe.origin === location.origin) adresse.searchParams.set("externe", externe.pathname);
+  }
   let texte;
   try {
-    const reponse = await fetch(adresse, { credentials: "same-origin", headers: { Accept: "text/html" } });
-    if (!(reponse.headers.get("Content-Type") || "").startsWith("text/html")) throw new Error("type");
-    texte = await reponse.text();
+    texte = await texteHTML(adresse);
   } catch {
     texte = null;
   }
@@ -32,72 +48,46 @@ async function remplir(el) {
     el.textContent = "La fiche TMDB n’a pas pu être chargée.";
     return;
   }
-  // Le fragment vient de Mosaune, déjà échappé ; DOMParser n’exécute rien.
-  const doc = new DOMParser().parseFromString(texte, "text/html");
-  el.replaceChildren(...[...doc.body.childNodes].map((n) => document.adoptNode(n)));
+  el.replaceChildren(...noeuds(texte));
   // Les éléments data-mosaune-place donnent leur contenu aux emplacements de
-  // la page (affiche, titre…). Sans emplacement, ils sont simplement retirés.
+  // la page (affiche, titre, onglets…). Sans emplacement, ils sont retirés.
   for (const morceau of el.querySelectorAll("[data-mosaune-place]")) {
     const nom = morceau.dataset.mosaunePlace;
     const place = PLACES.has(nom) ? document.querySelector(`[data-mosaune-fiche-${nom}]`) : null;
     if (place) place.replaceChildren(...morceau.childNodes);
     morceau.remove();
   }
-  const rangee = el.querySelector("[data-mosaune-suggestions]");
-  if (rangee && el.dataset.bibliotheque) await bibliotheque(el, rangee);
+  // Page d’un film hors bibliothèque : son titre vient de la fiche.
+  const titre = document.querySelector("[data-mosaune-fiche-titre]");
+  if (el.dataset.reference && titre && titre.textContent.trim()) document.title = titre.textContent.trim();
 }
 
-// Les films suggérés déjà dans la bibliothèque mènent à leur fiche et
-// passent en tête ; les autres restent des liens vers TMDB. Sans réponse
-// de la bibliothèque, rien n’est indiqué plutôt qu’un état deviné.
-async function bibliotheque(el, rangee) {
-  const films = [...rangee.querySelectorAll(":scope > .mosaune-suggestion")];
-  if (films.length === 0) return;
-  const adresse = new URL(el.dataset.bibliotheque, location.href);
+// Onglet Correspondance : la recherche affiche ses résultats sur place,
+// chacun avec son formulaire de choix.
+document.addEventListener("submit", async (ev) => {
+  const form = ev.target;
+  if (!(form instanceof HTMLFormElement) || !form.hasAttribute("data-tmdb-recherche")) return;
+  ev.preventDefault();
+  const cible = form.parentElement?.querySelector("[data-tmdb-resultats]");
+  if (!cible) return;
+  const adresse = new URL(form.action, location.href);
   if (adresse.origin !== location.origin) return;
-  for (const li of films) {
-    adresse.searchParams.append("titre", li.dataset.titre || "");
-    adresse.searchParams.append("original", li.dataset.original || "");
-    adresse.searchParams.append("annee", li.dataset.annee || "");
-  }
-  let trouves;
+  adresse.search = new URLSearchParams(new FormData(form)).toString();
+  cible.setAttribute("aria-busy", "true");
+  cible.textContent = "Recherche sur TMDB…";
+  let texte;
   try {
-    const reponse = await fetch(adresse, { credentials: "same-origin", headers: { Accept: "application/json" } });
-    if (!reponse.ok) return;
-    const donnees = await reponse.json();
-    if (!Array.isArray(donnees.films)) return;
-    trouves = new Map();
-    for (const f of donnees.films) {
-      if (Number.isInteger(f.index) && typeof f.href === "string") trouves.set(f.index, new URL(f.href, adresse));
-    }
+    texte = await texteHTML(adresse);
   } catch {
-    return;
+    texte = null;
   }
-  if (!rangee.isConnected) return;
-  const presents = [];
-  films.forEach((li, i) => {
-    const lien = li.querySelector("a");
-    const etat = li.querySelector("[data-mosaune-etat]");
-    const local = trouves.get(i);
-    if (local && local.origin === location.origin && lien) {
-      lien.href = local.href;
-      lien.removeAttribute("target");
-      lien.removeAttribute("rel");
-      li.dataset.present = "";
-      if (etat) {
-        etat.dataset.icone = "present";
-        etat.textContent = "Dans la bibliothèque";
-      }
-      presents.push(li);
-    } else {
-      li.dataset.absent = "";
-      if (etat) etat.textContent = "Pas dans la bibliothèque";
-    }
-  });
-  rangee.prepend(...presents);
-}
+  if (!cible.isConnected) return;
+  cible.removeAttribute("aria-busy");
+  if (texte === null) cible.textContent = "La recherche n’a pas abouti.";
+  else cible.replaceChildren(...noeuds(texte));
+});
 
-const PLACES = new Set(["fond", "affiche", "titre", "sous-titre", "meta"]);
+const PLACES = new Set(["fond", "affiche", "titre", "sous-titre", "meta", "onglets"]);
 
 function tout() {
   for (const el of document.querySelectorAll("[data-mosaune-fiche-film]:not([data-mosaune-fiche-chargee])")) remplir(el);

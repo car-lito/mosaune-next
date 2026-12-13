@@ -13,31 +13,46 @@ This product uses the TMDB API but is not endorsed or certified by TMDB. La ment
 - Formulaires : champs attendus seulement, un champ vide ne retire pas la clé (bouton « Retirer la clé » à part), et chaque page porte un numéro de révision. Une page affichée avant un changement de clé est refusée (« La clé a changé… »).
 - Il n’y a pas encore de comptes : toute personne qui atteint le port peut remplacer ou retirer la clé, comme elle peut installer une extension.
 
-## Recherche et fiches
+## Correspondances et fiches
 
-- La recherche utilise le titre et l’année affichés par Films : ceux du nom du dossier, ou ceux corrigés par l’utilisateur avec le bouton « Modifier » de la fiche. Le premier résultat de TMDB **de la même année** est retenu ; une autre année n’est pas prise pour le bon film. Sans année, le premier résultat est retenu.
-- Langue : français (`fr-FR`).
-- Les réponses sont gardées dans le volume : 30 jours pour une fiche trouvée, 1 jour pour « aucun film correspondant ». Une erreur (TMDB injoignable, clé refusée, pause demandée) est affichée et jamais gardée. Si une fiche plus ancienne existe, elle reste affichée avec la date et la raison de l’échec.
-- Une recherche commencée avant un changement ou un retrait de la clé n’enregistre pas son résultat.
+- Chaque film de la bibliothèque (élément de l’[index du noyau](recherche.md)) est associé à **un film TMDB**, par son identifiant. Ces correspondances sont gardées dans `films.json`, avec les images choisies.
+- Correspondance automatique : le titre et l’année affichés par Films (ceux du dossier, ou ceux corrigés avec « Modifier »). Le premier résultat de TMDB **de la même année** est retenu ; une autre année n’est pas prise pour le bon film. Sans année, le premier résultat est retenu. Un film dont le titre ou l’année change est cherché de nouveau.
+- Correspondance à la main : onglet « Correspondance » de la fenêtre « Modifier ». Elle n’est plus jamais remplacée par la recherche automatique, jusqu’à « Revenir à la recherche automatique ». Changer de film TMDB oublie les images choisies pour l’ancien.
+- **Recherche en arrière-plan** : avec une clé, l’extension trouve peu à peu la correspondance de tous les films (une recherche toutes les 0,4 s au plus, un passage toutes les 3 minutes pour les nouveaux films), sans attendre qu’on ouvre leur page. Elle s’arrête quand on retire l’extension.
+- Langue : français (`fr-FR`) ; images en français, en anglais et sans texte.
+- Les fiches sont gardées par identifiant TMDB (`fiches/m<id>.json`) 30 jours ; « aucun film correspondant » est gardé 1 jour. Une erreur (TMDB injoignable, clé refusée, pause demandée) est affichée et jamais gardée. Si une fiche plus ancienne existe, elle reste affichée avec la date et la raison de l’échec. Les fiches des versions précédentes, gardées par titre, ne sont plus lues.
+- Une fiche demandée avant un changement ou un retrait de la clé n’est pas enregistrée.
 - Retirer la clé garde les fiches déjà enregistrées ; aucune nouvelle demande n’est faite sans clé.
 - Les images (affiches, fonds, portraits) passent par Mosaune (`/x/tmdb/affiche/…`) : les pages n’acceptent aucune image d’un autre site. Elles sont gardées dans le volume ; seules des images JPEG ou PNG reconnues par leur contenu sont servies.
 - Seuls `api.themoviedb.org` et `image.tmdb.org` sont appelés, en HTTPS, sans suivre de redirection, avec des réponses de taille bornée et au plus une demande toutes les 50 ms.
 
 ## Dans la page d’un film
 
-Films ajoute `<div data-mosaune-fiche-film data-titre="…" data-annee="…" data-bibliotheque="…">` et charge `fiche.js` quand un fournisseur de `fiche-film` est installé. Le script demande le fragment de fiche à l’extension et l’insère sans exécuter de code. Il fonctionne aussi pendant la navigation sur place avec le bandeau du lecteur.
+Films ajoute `<div data-mosaune-fiche-film data-element="films/…" data-externe="…">` et charge `fiche.js` quand un fournisseur de `fiche-film` est installé (contrat dans `extension.FilmDetails`). Le script demande le fragment de fiche à l’extension et l’insère sans exécuter de code. Il fonctionne aussi pendant la navigation sur place avec le bandeau du lecteur.
 
 - **Note** : la note des membres de TMDB, sur 10, suivie de l’étiquette « TMDB » qui en donne la source.
-- **Liens vers TMDB** : ils s’ouvrent dans un nouvel onglet (`target="_blank" rel="noopener noreferrer"`), Mosaune reste ouvert.
-- **Films suggérés** : les recommandations de TMDB pour ce film, ou ses films similaires quand il n’en a pas (12 au plus, fiche au format 3). Le script demande ensuite à la bibliothèque (adresse `data-bibliotheque`, contrat dans `extension.FilmDetails`) lesquels elle possède. Films compare le titre ou le titre original, sans casse, accents ni ponctuation, et l’année quand les deux la connaissent. Les films présents passent en tête, marqués « Dans la bibliothèque », et mènent à leur fiche. Les autres sont atténués, marqués « Pas dans la bibliothèque », et mènent à TMDB. Sans réponse de la bibliothèque, aucun état n’est affiché.
+- **Liens vers le site de TMDB** (« Voir sur TMDB ») : ils s’ouvrent dans un nouvel onglet (`target="_blank" rel="noopener noreferrer"`), Mosaune reste ouvert.
+- **Films suggérés** : les recommandations de TMDB pour ce film, ou ses films similaires quand il n’en a pas (12 au plus). Un film suggéré est dans la bibliothèque quand un film de l’index a **le même identifiant TMDB** ; pour les films dont la correspondance n’est pas encore connue, le titre ou le titre original est comparé (sans casse, accents ni ponctuation), avec l’année quand les deux la connaissent. Les films présents passent en tête, marqués « Dans la bibliothèque », et mènent à leur fiche. Les autres sont atténués, marqués « Pas dans la bibliothèque », et mènent à une **page de Mosaune** pour ce film (`/x/films/externe/<id TMDB>`) : même mise en page, sans lecture, avec ses propres suggestions. Cette page dit aussi quand le film est finalement dans la bibliothèque.
+- Les rangées (distribution, suggestions) n’ont plus de barre de défilement : flèches au survol, glissement au doigt.
+
+## Fenêtre « Modifier »
+
+Films y place ses onglets « Général » (titre, tri, année) et « Info » (fichier). TMDB ajoute les siens entre les deux :
+
+- **Étiquettes** : genres, réalisation, scénario, production, pays, studios, collection, lus sur TMDB. Ils ne se modifient pas encore.
+- **Affiche**, **Fond d’écran**, **Logo** : les images que TMDB propose pour ce film (30 au plus de chaque, JPEG ou PNG). Un choix s’enregistre avec la révision du film : un formulaire affiché avant un autre changement est refusé. « Celle de TMDB » revient au choix de TMDB ; pour le logo, « Aucun » garde le titre en texte. Une image que TMDB ne propose pas pour ce film est refusée.
+- **Correspondance** : film TMDB actuel, recherche par titre et année, et bouton « Choisir » pour chaque résultat.
+
+Après un choix, le navigateur revient sur la fiche avec un message fixe (`?etat=enregistre`, ou `?probleme=conflit` / `echec`).
 
 ## Essais
 
-- `go test ./extensions/tmdb` : formulaire de clé (champs inconnus, vide, forme, refus par TMDB, révision périmée, retrait, clé jamais réaffichée, permissions du fichier), fiches (choix par année, contenu échappé, cache, absence d’appel sans clé, erreurs non gardées), recherche interrompue par le retrait de la clé, affiches (noms refusés, contenu non image), erreurs réseau sans clé ni adresse. Toutes les réponses viennent d’un faux TMDB local : aucune vraie clé n’est utilisée.
+- `go test ./extensions/tmdb` : formulaire de clé (champs inconnus, vide, forme, refus par TMDB, révision périmée, retrait, clé jamais réaffichée, permissions du fichier), fiches (choix par année, contenu échappé, cache, absence d’appel sans clé, erreurs non gardées), présence des films suggérés par identifiant puis par titre, page d’un film hors bibliothèque, choix d’images (révision, image non proposée, champs), correspondance à la main et retour à l’automatique, recherche en arrière-plan, fiche interrompue par le retrait de la clé, affiches (noms refusés, contenu non image), erreurs réseau sans clé ni adresse. Toutes les réponses viennent d’un faux TMDB local : aucune vraie clé n’est utilisée.
 - `scripts/test-films.sh` : sur l’image Docker, installation et retrait de TMDB sans clé, emplacement de la fiche, certificats racine présents dans l’image.
 
 ## Pas encore fait
 
-- Choisir directement un autre résultat TMDB pour un film mal reconnu. En attendant, corriger son titre ou son année avec « Modifier » relance la recherche.
-- Choisir l’affiche ou l’image de fond parmi celles de TMDB.
+- Modifier les étiquettes ; « Art carré » (TMDB n’en fournit pas) ; réglages avancés par film.
+- Envoyer sa propre image (fichier ou adresse).
+- Affiches dans la liste des films et dans les résultats de recherche.
 - Séries (capacité séparée, à venir avec l’extension Séries).

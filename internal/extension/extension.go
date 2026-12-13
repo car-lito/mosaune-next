@@ -56,16 +56,21 @@ const VideoPlayer = "lecteur-video"
 // FilmDetails is the capability of an online source of film details (TMDB).
 // Films works without it. Its provider serves fiche.js under its prefix. A
 // page that loads that module script gets, in every element carrying the
-// attribute data-mosaune-fiche-film, the details found for:
+// attribute data-mosaune-fiche-film, the details of the film named by one
+// of:
 //
-//	data-titre  the title of the film, as shown (folder or user's change)
-//	data-annee  its year, when known (0 or absent otherwise)
-//	data-bibliotheque  optional, same origin: where to ask which suggested
-//	            films are in the library. GET with the parameters titre,
-//	            original and annee repeated in the same order (at most 24
-//	            films); the answer is JSON {"films":[{"index":n,"href":a}]},
-//	            href being the address of the film's page relative to the
-//	            one asked. Without it, suggestions show no library state.
+//	data-element    the Ref of a film of the kernel's index (KindFilm): the
+//	                source matches it by its title and year, or keeps the
+//	                match the user chose
+//	data-reference  the source's own identifier of a film, for a film that
+//	                is not in the library
+//
+// and, optionally:
+//
+//	data-externe    same origin: the address of the page showing a film not
+//	                in the library, to which the source's identifier is
+//	                added. The suggested films of the library lead to their
+//	                page in the index, the others there.
 //
 // The element shows a message when the source has no key, finds nothing or
 // cannot be reached: the local detail page stays usable as it is. The page
@@ -73,9 +78,15 @@ const VideoPlayer = "lecteur-video"
 //
 //	data-mosaune-fiche-affiche     the jacket: the poster
 //	data-mosaune-fiche-fond        empty block behind the page: a backdrop image
-//	data-mosaune-fiche-titre       the title read from the folder
+//	data-mosaune-fiche-titre       the title read from the folder (or a logo)
 //	data-mosaune-fiche-sous-titre  empty line under the title: direction, original title
 //	data-mosaune-fiche-meta        list of short facts: year, length, genres, rating
+//	data-mosaune-fiche-onglets     place, in the tabs of the edit window, for
+//	                               the source's tabs (.mosaune-onglet)
+//
+// The forms of those tabs send the browser back to the film's page with
+// ?etat=enregistre, or ?probleme=conflit (shown before another change) or
+// ?probleme=echec; the page shows a fixed message for each.
 const FilmDetails = "fiche-film"
 
 // StaticFiles serves the page files of the kernel or of an extension. The
@@ -125,6 +136,9 @@ type Env struct {
 	// Services finds the providers of capabilities at the time of a
 	// request. Never nil.
 	Services Services
+	// Catalog receives the items this extension adds to the kernel's
+	// index. Never nil; it may be called from Start.
+	Catalog Catalog
 }
 
 // Services is the kernel's directory of capabilities.
@@ -135,6 +149,11 @@ type Services interface {
 	// Navigation returns the sections of the running extensions, in the
 	// order of the side bar. Pages pass it to the shell (see Shell).
 	Navigation() []NavEntry
+	// Library lists the items of the kernel's index of one kind, sorted by
+	// title. The slice is shared: read it, never change it.
+	Library(kind string) []Entry
+	// Entry finds an item of the index by its Ref.
+	Entry(ref string) (Entry, bool)
 }
 
 // Section is an entry the extension adds to the side bar and the home page.
@@ -148,6 +167,10 @@ type Section struct {
 	// Kind is SectionMain (default) for a section of the library, or
 	// SectionSettings for a settings page, listed apart.
 	Kind string `json:",omitempty"`
+	// Lists is the kind of item of the index this section shows (KindFilm…):
+	// a search started from its pages is limited to it, and the search
+	// filters name that kind after the section.
+	Lists string `json:",omitempty"`
 }
 
 // Kinds of sections.
@@ -162,6 +185,7 @@ type NavEntry struct {
 	Href  string // "/x/<id>/<path>"
 	Icon  string
 	Kind  string
+	Lists string
 }
 
 // Running is a started extension. The kernel serves its pages under

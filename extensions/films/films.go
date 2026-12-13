@@ -19,6 +19,7 @@ import (
 	"os"
 	"path"
 	"path/filepath"
+	"regexp"
 	"strings"
 	"sync"
 	"time"
@@ -26,7 +27,10 @@ import (
 	"mosaune/internal/extension"
 )
 
-const indexFile = "index.json"
+const (
+	indexFile = "index.json"
+	extID     = "films"
+)
 
 type films struct{ limits Limits }
 
@@ -35,7 +39,7 @@ func New() extension.Extension { return films{limits: defaultLimits} }
 
 func (films) Manifest() extension.Manifest {
 	return extension.Manifest{
-		ID:      "films",
+		ID:      extID,
 		Name:    "Films",
 		Summary: "Rubrique Films : classement, indexation des fichiers vidéo du dossier médias, fiches et lecture.",
 		// The player is a separate extension, shared with Séries.
@@ -75,7 +79,7 @@ func (f films) Start(env extension.Env) (extension.Running, error) {
 	r.mux.HandleFunc("POST /fiche/{id}/modifier", r.customize)
 	r.mux.HandleFunc("POST /fiche/{id}/retablir", r.restore)
 	r.mux.HandleFunc("GET /fichier/{id}", r.file)
-	r.mux.HandleFunc("GET /presents", r.present)
+	r.mux.HandleFunc("GET /externe/{ref}", r.external)
 	r.mux.HandleFunc("POST /reindex", r.reindex)
 	r.index(context.Background())
 	return r, nil
@@ -136,15 +140,25 @@ func (r *running) set(list []Film, scanned time.Time, problem string) {
 	r.mu.Unlock()
 }
 
-// refresh rebuilds the list as shown. The caller holds the write lock.
+// refresh rebuilds the list as shown and publishes it in the kernel's
+// index. The caller holds the write lock, so that publications keep the
+// order of the changes.
 func (r *running) refresh() {
 	out := make([]shown, len(r.films))
+	items := make([]extension.Item, len(r.films))
 	for i, f := range r.films {
 		c, ok := r.custom.Films[f.ID]
 		out[i] = apply(f, c, ok)
+		items[i] = extension.Item{ID: f.ID, Kind: extension.KindFilm, Title: out[i].Title, Year: out[i].Year, Path: "fiche/" + f.ID}
+		if out[i].Custom && out[i].Folder.Title != out[i].Title {
+			items[i].Other = []string{out[i].Folder.Title}
+		}
 	}
 	sortShown(out)
 	r.shown = out
+	if r.env.Catalog != nil {
+		r.env.Catalog.Publish(items)
+	}
 }
 
 // film returns a film as shown, with the revision of its changes.
@@ -201,7 +215,7 @@ func writeFile(dir, name string, raw []byte) error {
 }
 
 func (r *running) Sections() []extension.Section {
-	return []extension.Section{{Title: "Films", Path: "", Icon: "films"}}
+	return []extension.Section{{Title: "Films", Path: "", Icon: "films", Lists: extension.KindFilm}}
 }
 
 func (r *running) ServeHTTP(w http.ResponseWriter, req *http.Request) { r.mux.ServeHTTP(w, req) }
@@ -231,14 +245,24 @@ func (r *running) list(w http.ResponseWriter, req *http.Request) {
 	_ = listTemplate.Execute(w, data)
 }
 
-// Fixed messages after a change: nothing typed by the user is echoed.
-var detailMessages = map[string]string{
-	"modifie": "Modifications enregistrées.",
-	"retabli": "Informations du dossier rétablies.",
-}
+// Fixed messages after a change: nothing typed by the user is echoed. The
+// provider of details sends the browser back with enregistre, or with a
+// problem (extension.FilmDetails).
+var (
+	detailMessages = map[string]string{
+		"modifie":    "Modifications enregistrées.",
+		"retabli":    "Informations du dossier rétablies.",
+		"enregistre": "Choix enregistré.",
+	}
+	detailProblems = map[string]string{
+		"conflit": "Ce choix a changé depuis l’affichage de cette page. Rechargez-la et recommencez.",
+		"echec":   "Le choix n’a pas pu être enregistré.",
+	}
+)
 
 func (r *running) detail(w http.ResponseWriter, req *http.Request) {
-	r.renderDetail(w, req, req.PathValue("id"), http.StatusOK, detailMessages[req.URL.Query().Get("etat")], "")
+	q := req.URL.Query()
+	r.renderDetail(w, req, req.PathValue("id"), http.StatusOK, detailMessages[q.Get("etat")], detailProblems[q.Get("probleme")])
 }
 
 // detailProblem shows the page of a film again with the reason of a refusal.
@@ -264,7 +288,8 @@ func (r *running) renderDetail(w http.ResponseWriter, req *http.Request, id stri
 		Player   string // prefix of the video player, "" without one
 		Details  string // prefix of the online details source, "" without one
 		Type     string
-	}{Film: film, Revision: revision, Message: message, Problem: problem, Size: formatSize(film.Size), Modified: formatTime(film.Modified), Type: mimeType(film.Path)}
+		Ref      string // the film in the kernel's index
+	}{Ref: extID + "/" + id, Film: film, Revision: revision, Message: message, Problem: problem, Size: formatSize(film.Size), Modified: formatTime(film.Modified), Type: mimeType(film.Path)}
 	// The page is also shown at the address of its forms (…/modifier):
 	// its links are written from the film's own address.
 	if strings.HasSuffix(req.URL.Path, "/modifier") || strings.HasSuffix(req.URL.Path, "/retablir") {
@@ -289,6 +314,39 @@ func (r *running) renderDetail(w http.ResponseWriter, req *http.Request, id stri
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
 	w.WriteHeader(code)
 	_ = detailTemplate.Execute(w, data)
+}
+
+// externalRef is the form of a film identifier of the details source.
+var externalRef = regexp.MustCompile(`^[A-Za-z0-9_-]{1,40}$`)
+
+// external shows a film that is not in the library, as the details source
+// knows it (GET externe/{ref}): suggested films lead there. The source fills
+// the page and says when the film is in the library after all.
+func (r *running) external(w http.ResponseWriter, req *http.Request) {
+	ref := req.PathValue("ref")
+	if !externalRef.MatchString(ref) {
+		http.NotFound(w, req)
+		return
+	}
+	data := struct {
+		Shell   extension.Shell
+		Ref     string
+		Tint    int
+		Details string
+	}{Ref: ref, Tint: teinte(ref)}
+	var scripts []string
+	if r.env.Services != nil {
+		if p, ok := r.env.Services.Provider(extension.FilmDetails); ok {
+			data.Details = p
+			scripts = append(scripts, p+"fiche.js")
+		}
+	}
+	data.Shell = extension.NewShell(req, r.env.Services, "Film", scripts...)
+	w.Header().Set("Content-Type", "text/html; charset=utf-8")
+	if data.Details == "" {
+		w.WriteHeader(http.StatusNotFound)
+	}
+	_ = externalTemplate.Execute(w, data)
 }
 
 // file serves a film for the player, with HTTP ranges so that the browser
@@ -448,27 +506,18 @@ var detailTemplate = extension.Page("detail", funcs, `
 <button type="button" class="mosaune-rond-action" data-icone="modifier" popovertarget="modifier" aria-label="Modifier les informations" title="Modifier"></button>
 </div>
 {{- if .Details}}
-<div id="fiche-en-ligne" data-mosaune-fiche-film data-titre="{{.Film.Title}}" data-annee="{{.Film.Year}}" data-bibliotheque="{{.Base}}../presents" aria-live="polite"></div>
+<div id="fiche-en-ligne" data-mosaune-fiche-film data-element="{{.Ref}}" data-externe="{{.Base}}../externe/" aria-live="polite"></div>
 {{- end}}
-<details class="mosaune-details">
-<summary>Fichier</summary>
-<dl class="mosaune-infos">
-{{- if .Film.Custom}}
-<dt>Dossier</dt><dd>{{.Film.Folder.Title}}{{with .Film.Folder.Year}} ({{.}}){{end}}</dd>
-{{- end}}
-<dt>Année</dt><dd id="year">{{if .Film.Year}}{{.Film.Year}}{{else}}inconnue{{end}}</dd>
-<dt>Fichier</dt><dd><code id="path">{{.Film.Path}}</code></dd>
-<dt>Taille</dt><dd>{{.Size}}</dd>
-<dt>Modifié le</dt><dd>{{.Modified}}</dd>
-</dl>
-</details>
 </div>
 </article>
-<div id="modifier" class="mosaune-fenetre" popover aria-labelledby="modifier-titre">
+<div id="modifier" class="mosaune-fenetre mosaune-fenetre-large" popover aria-labelledby="modifier-titre">
 <div class="mosaune-fenetre-tete">
-<h2 id="modifier-titre">Modifier le film</h2>
+<h2 id="modifier-titre" data-icone="modifier">Modifier {{.Film.Title}}</h2>
 <button type="button" class="mosaune-fermer" data-icone="fermer" popovertarget="modifier" popovertargetaction="hide" aria-label="Fermer"></button>
 </div>
+<div class="mosaune-onglets">
+<section class="mosaune-onglet" id="onglet-general" data-nom-onglet="Général">
+<h3 class="mosaune-onglet-titre">Général</h3>
 <form method="post" action="{{.Base}}{{.Film.ID}}/modifier" class="mosaune-formulaire">
 <input type="hidden" name="revision" value="{{.Revision}}">
 <p><label for="modifier-titre-champ">Titre</label>
@@ -479,7 +528,7 @@ var detailTemplate = extension.Page("detail", funcs, `
 <p><label for="modifier-annee">Année</label>
 <input type="text" id="modifier-annee" name="annee" value="{{with .Film.Year}}{{.}}{{end}}" inputmode="numeric" pattern="[0-9]{4}" maxlength="4" size="6" autocomplete="off" aria-describedby="modifier-annee-aide">
 <small id="modifier-annee-aide" class="mosaune-discret">Vide : année inconnue.</small></p>
-<p class="mosaune-discret">Lu dans le dossier : {{.Film.Folder.Title}}{{with .Film.Folder.Year}} ({{.}}){{end}}. La fiche en ligne est cherchée avec le titre et l’année ci-dessus.</p>
+<p class="mosaune-discret">Lu dans le dossier : {{.Film.Folder.Title}}{{with .Film.Folder.Year}} ({{.}}){{end}}.{{if .Details}} Tant qu’aucune correspondance n’est choisie, la fiche en ligne est cherchée avec le titre et l’année ci-dessus.{{end}}</p>
 <p class="mosaune-fenetre-pied"><button type="submit" class="mosaune-bouton mosaune-bouton-principal">Enregistrer</button></p>
 </form>
 {{- if .Film.Custom}}
@@ -488,5 +537,44 @@ var detailTemplate = extension.Page("detail", funcs, `
 <p><button type="submit" class="mosaune-bouton">Revenir aux informations du dossier</button></p>
 </form>
 {{- end}}
+</section>
+<div class="mosaune-onglets-place" data-mosaune-fiche-onglets></div>
+<section class="mosaune-onglet" id="onglet-info" data-nom-onglet="Info">
+<h3 class="mosaune-onglet-titre">Info</h3>
+<dl class="mosaune-infos">
+{{- if .Film.Custom}}
+<dt>Dossier</dt><dd>{{.Film.Folder.Title}}{{with .Film.Folder.Year}} ({{.}}){{end}}</dd>
+{{- end}}
+<dt>Année</dt><dd id="year">{{if .Film.Year}}{{.Film.Year}}{{else}}inconnue{{end}}</dd>
+<dt>Fichier</dt><dd><code id="path">{{.Film.Path}}</code></dd>
+<dt>Type</dt><dd>{{.Type}}</dd>
+<dt>Taille</dt><dd>{{.Size}}</dd>
+<dt>Modifié le</dt><dd>{{.Modified}}</dd>
+</dl>
+<p class="mosaune-discret">Le fichier n’est jamais modifié : les changements sont gardés par Mosaune.</p>
+</section>
 </div>
+</div>{{- template "fin" .Shell}}`)
+
+// A film not in the library: the same page without file, player or edit
+// window. Its links are relative to externe/.
+var externalTemplate = extension.Page("external", funcs, `
+{{- template "debut" .Shell}}
+<article class="mosaune-fiche">
+<div class="mosaune-fiche-fond" data-mosaune-fiche-fond aria-hidden="true"></div>
+<p class="mosaune-fil"><a href="../" data-icone="retour">Films</a></p>
+<div class="mosaune-fiche-affiche">
+<span class="mosaune-jaquette" data-teinte="{{.Tint}}" data-mosaune-fiche-affiche></span>
+</div>
+<div class="mosaune-fiche-corps">
+<h1 id="title" data-mosaune-fiche-titre>Film</h1>
+<p class="mosaune-fiche-sous-titre" data-mosaune-fiche-sous-titre></p>
+<ul class="mosaune-fiche-meta" data-mosaune-fiche-meta></ul>
+{{- if .Details}}
+<div id="fiche-en-ligne" data-mosaune-fiche-film data-reference="{{.Ref}}" data-externe="./" aria-live="polite"></div>
+{{- else}}
+<p class="mosaune-panneau">Aucune source de fiches n’est installée : ce film ne peut pas être affiché.</p>
+{{- end}}
+</div>
+</article>
 {{- template "fin" .Shell}}`)

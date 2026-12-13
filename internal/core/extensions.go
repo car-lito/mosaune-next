@@ -55,6 +55,10 @@ type Extensions struct {
 	// fileProblem is set when extensions.json cannot be read: the file is
 	// then never rewritten, and install and removal are refused.
 	fileProblem string
+
+	// catalog is the index of what the server holds, written by the
+	// running extensions.
+	catalog *catalog
 }
 
 // ExtensionState is one line of the home page and of /api/extensions.
@@ -85,6 +89,7 @@ func OpenExtensions(dataDir string, media fs.FS, available []extension.Extension
 		running:   map[string]*instance{},
 		retiring:  map[string]bool{},
 		problems:  map[string]string{},
+		catalog:   newCatalog(),
 	}
 	for _, ext := range available {
 		m := ext.Manifest()
@@ -193,17 +198,20 @@ func (e *Extensions) start(ext extension.Extension) error {
 	if err := os.MkdirAll(dir, 0o700); err != nil {
 		return fmt.Errorf("dossier de l’extension : %s", describe(err))
 	}
+	pub := &publisher{c: e.catalog, ext: id}
 	run, err := ext.Start(extension.Env{
 		Data:     dir,
 		Media:    e.media,
 		Log:      log.New(log.Writer(), id+" : ", log.Flags()),
 		Services: e,
+		Catalog:  pub,
 	})
 	if err != nil {
+		e.catalog.withdraw(pub)
 		return err
 	}
 	ctx, cancel := context.WithCancel(context.Background())
-	e.running[id] = &instance{run: run, ctx: ctx, cancel: cancel}
+	e.running[id] = &instance{run: run, ctx: ctx, cancel: cancel, pub: pub}
 	delete(e.problems, id)
 	return nil
 }
@@ -214,6 +222,7 @@ type instance struct {
 	ctx      context.Context // cancelled when this start is stopped
 	cancel   context.CancelFunc
 	requests sync.WaitGroup
+	pub      *publisher // its items in the index
 }
 
 // stop is called by whoever removed the instance from Extensions.running,
@@ -469,6 +478,10 @@ func (e *Extensions) detach(id string) ([]leavingExtension, error) {
 	e.installed = next
 	for i := range out {
 		out[i].in = e.running[out[i].id]
+		if out[i].in != nil {
+			// Its items leave the index now, with its pages.
+			e.catalog.withdraw(out[i].in.pub)
+		}
 		delete(e.running, out[i].id)
 		delete(e.problems, out[i].id)
 		e.retiring[out[i].id] = true
@@ -532,11 +545,20 @@ func (e *Extensions) Navigation() []extension.NavEntry {
 			continue
 		}
 		for _, sec := range in.run.Sections() {
-			out = append(out, extension.NavEntry{Title: sec.Title, Href: sectionHref(id, sec.Path), Icon: sec.Icon, Kind: sec.Kind})
+			out = append(out, extension.NavEntry{Title: sec.Title, Href: sectionHref(id, sec.Path), Icon: sec.Icon, Kind: sec.Kind, Lists: sec.Lists})
 		}
 	}
 	return out
 }
+
+// Library implements extension.Services.
+func (e *Extensions) Library(kind string) []extension.Entry { return e.catalog.library(kind) }
+
+// Entry implements extension.Services.
+func (e *Extensions) Entry(ref string) (extension.Entry, bool) { return e.catalog.entry(ref) }
+
+// search lists the items of the index matching q.
+func (e *Extensions) search(q query) []extension.Entry { return e.catalog.search(q) }
 
 // FileProblem reports an unreadable installed list.
 func (e *Extensions) FileProblem() string {
@@ -580,6 +602,9 @@ func (e *Extensions) Close() {
 	e.mu.Lock()
 	stopping := e.running
 	e.running = map[string]*instance{}
+	for _, in := range stopping {
+		e.catalog.withdraw(in.pub)
+	}
 	e.mu.Unlock()
 	for id, in := range stopping {
 		in.stop(id)

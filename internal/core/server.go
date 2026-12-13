@@ -32,6 +32,7 @@ type Server struct {
 func (s *Server) Handler() http.Handler {
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /{$}", s.page)
+	mux.HandleFunc("GET "+extension.SearchPath, s.searchPage)
 	mux.HandleFunc("GET /api/version", s.versionJSON)
 	mux.HandleFunc("GET /api/extensions", s.extensionsJSON)
 	mux.HandleFunc("GET /healthz", func(w http.ResponseWriter, _ *http.Request) {

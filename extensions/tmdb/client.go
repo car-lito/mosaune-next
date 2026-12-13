@@ -19,6 +19,8 @@ const (
 	apiBase   = "https://api.themoviedb.org"
 	imageBase = "https://image.tmdb.org"
 	language  = "fr-FR"
+	// Images in French, in English, and without text.
+	imageLanguages = "fr,en,null"
 )
 
 const (
@@ -26,6 +28,8 @@ const (
 	maxImage       = 4 << 20
 	maxCast        = 12                    // people shown in the cast row
 	maxSuggestions = 12                    // films suggested under the details
+	maxImages      = 30                    // images of each kind offered in the edit window
+	maxCrew        = 6                     // people kept for each job
 	minGap         = 50 * time.Millisecond // TMDB allows about 50 requests per second
 )
 
@@ -172,9 +176,11 @@ func (c *client) check(ctx context.Context, key Key) error {
 }
 
 type searchResult struct {
-	ID          int    `json:"id"`
-	Title       string `json:"title"`
-	ReleaseDate string `json:"release_date"`
+	ID            int    `json:"id"`
+	Title         string `json:"title"`
+	OriginalTitle string `json:"original_title"`
+	ReleaseDate   string `json:"release_date"`
+	PosterPath    string `json:"poster_path"`
 }
 
 // Details is what the detail page shows.
@@ -189,10 +195,11 @@ type Details struct {
 	BackdropPath  string  `json:"backdrop_path"`
 	VoteAverage   float64 `json:"vote_average"`
 	VoteCount     int     `json:"vote_count"`
-	Genres        []struct {
-		Name string `json:"name"`
-	} `json:"genres"`
-	Credits struct {
+	Genres        []named `json:"genres"`
+	Countries     []named `json:"production_countries"`
+	Companies     []named `json:"production_companies"`
+	Collection    *named  `json:"belongs_to_collection"`
+	Credits       struct {
 		Cast []struct {
 			Name        string `json:"name"`
 			Character   string `json:"character"`
@@ -211,6 +218,25 @@ type Details struct {
 	Similar *struct {
 		Results []Suggestion `json:"results"`
 	} `json:"similar,omitempty"`
+	// Images offered for the edit window, in TMDB's order (best rated
+	// first), French, English and textless ones.
+	Images struct {
+		Posters   []Image `json:"posters"`
+		Backdrops []Image `json:"backdrops"`
+		Logos     []Image `json:"logos"`
+	} `json:"images"`
+}
+
+type named struct {
+	Name string `json:"name"`
+}
+
+// Image is one image TMDB offers for a film.
+type Image struct {
+	FilePath string `json:"file_path"`
+	Language string `json:"iso_639_1"`
+	Width    int    `json:"width"`
+	Height   int    `json:"height"`
 }
 
 // Suggestion is a film suggested next to another one.
@@ -222,8 +248,8 @@ type Suggestion struct {
 	PosterPath    string `json:"poster_path"`
 }
 
-// find looks a film up by title and year and returns its details.
-func (c *client) find(ctx context.Context, key Key, title string, year int) (Details, error) {
+// search lists the films TMDB finds for a title, of that year when known.
+func (c *client) search(ctx context.Context, key Key, title string, year int) ([]searchResult, error) {
 	params := url.Values{"query": {title}, "language": {language}, "include_adult": {"false"}}
 	if year > 0 {
 		params.Set("year", fmt.Sprint(year))
@@ -232,16 +258,37 @@ func (c *client) find(ctx context.Context, key Key, title string, year int) (Det
 		Results []searchResult `json:"results"`
 	}
 	if err := c.get(ctx, key, "/3/search/movie", params, &found); err != nil {
-		return Details{}, err
+		return nil, err
 	}
-	id, ok := choose(found.Results, year)
-	if !ok {
-		return Details{}, errNotFound
-	}
-	var d Details
-	err := c.get(ctx, key, fmt.Sprintf("/3/movie/%d", id), url.Values{"language": {language}, "append_to_response": {"credits,recommendations,similar"}}, &d)
+	return found.Results, nil
+}
+
+// match finds the TMDB film of a title and year.
+func (c *client) match(ctx context.Context, key Key, title string, year int) (int, error) {
+	results, err := c.search(ctx, key, title, year)
 	if err != nil {
+		return 0, err
+	}
+	id, ok := choose(results, year)
+	if !ok {
+		return 0, errNotFound
+	}
+	return id, nil
+}
+
+// details fetches what the page shows of one film.
+func (c *client) details(ctx context.Context, key Key, id int) (Details, error) {
+	var d Details
+	params := url.Values{
+		"language":               {language},
+		"append_to_response":     {"credits,recommendations,similar,images"},
+		"include_image_language": {imageLanguages},
+	}
+	if err := c.get(ctx, key, fmt.Sprintf("/3/movie/%d", id), params, &d); err != nil {
 		return Details{}, err
+	}
+	if d.ID != id {
+		return Details{}, errors.New("Réponse TMDB inattendue.")
 	}
 	trim(&d)
 	return d, nil
@@ -267,12 +314,17 @@ func trim(d *Details) {
 		d.Credits.Cast = d.Credits.Cast[:maxCast]
 	}
 	crew := d.Credits.Crew[:0]
+	jobs := map[string]int{}
 	for _, p := range d.Credits.Crew {
-		if p.Job == "Director" {
+		if crewJobs[p.Job] != "" && jobs[p.Job] < maxCrew {
+			jobs[p.Job]++
 			crew = append(crew, p)
 		}
 	}
 	d.Credits.Crew = crew
+	d.Images.Posters = images(d.Images.Posters)
+	d.Images.Backdrops = images(d.Images.Backdrops)
+	d.Images.Logos = images(d.Images.Logos)
 	d.PosterPath = imagePath(d.PosterPath)
 	d.BackdropPath = imagePath(d.BackdropPath)
 	for i := range d.Credits.Cast {
@@ -297,6 +349,29 @@ func trim(d *Details) {
 	d.Recommendations.Results = kept
 }
 
+// crewJobs are the jobs kept, with their group in the edit window.
+var crewJobs = map[string]string{
+	"Director":   "Réalisation",
+	"Screenplay": "Scénario",
+	"Writer":     "Scénario",
+	"Producer":   "Production",
+}
+
+// images keeps the images whose name has the expected form (no SVG).
+func images(list []Image) []Image {
+	kept := []Image{}
+	for _, im := range list {
+		if imagePath(im.FilePath) == "" {
+			continue
+		}
+		kept = append(kept, im)
+		if len(kept) == maxImages {
+			break
+		}
+	}
+	return kept
+}
+
 // imagePath keeps an image name only if it has the expected form.
 func imagePath(p string) string {
 	if !posterFile.MatchString(strings.TrimPrefix(p, "/")) {
@@ -309,7 +384,7 @@ func imagePath(p string) string {
 // same names and sizes on TMDB's image server.
 var (
 	posterFile  = regexp.MustCompile(`^[A-Za-z0-9_-]{1,64}\.(jpg|png)$`)
-	posterSizes = map[string]bool{"w185": true, "w342": true, "w500": true, "w780": true}
+	posterSizes = map[string]bool{"w185": true, "w300": true, "w342": true, "w500": true, "w780": true}
 )
 
 // poster downloads a poster image. Images need no key.

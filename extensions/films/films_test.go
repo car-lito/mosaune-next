@@ -183,8 +183,11 @@ func (p player) Provider(c string) (string, bool) {
 }
 
 func (player) Navigation() []extension.NavEntry {
-	return []extension.NavEntry{{Title: "Films", Href: "/x/films/", Icon: "films"}}
+	return []extension.NavEntry{{Title: "Films", Href: "/x/films/", Icon: "films", Lists: extension.KindFilm}}
 }
+
+func (player) Library(string) []extension.Entry     { return nil }
+func (player) Entry(string) (extension.Entry, bool) { return extension.Entry{}, false }
 
 // The online details appear only with a provider; the local page is the
 // same with or without it.
@@ -201,7 +204,9 @@ func TestOnlineDetails(t *testing.T) {
 	_, body := get(t, run, "/fiche/"+id)
 	for _, want := range []string{
 		`<script type="module" src="/x/tmdb/fiche.js"></script>`,
-		`<div id="fiche-en-ligne" data-mosaune-fiche-film data-titre="Tom &amp; Jerry" data-annee="2024" data-bibliotheque="../presents" aria-live="polite"></div>`,
+		`<div id="fiche-en-ligne" data-mosaune-fiche-film data-element="films/` + id + `" data-externe="../externe/" aria-live="polite"></div>`,
+		`<div class="mosaune-onglets-place" data-mosaune-fiche-onglets></div>`,
+		`<section class="mosaune-onglet" id="onglet-info" data-nom-onglet="Info">`,
 		`<dd id="year">2024</dd>`,
 	} {
 		if !strings.Contains(body, want) {

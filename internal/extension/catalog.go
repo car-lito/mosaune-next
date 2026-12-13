@@ -1,0 +1,81 @@
+package extension
+
+import (
+	"regexp"
+	"strings"
+	"unicode"
+)
+
+// The kernel keeps an index of what the server holds: the search reads it,
+// and so do the extensions that need to know what is in the library (a
+// details source marking the suggested films already there). Each extension
+// publishes its own items; they leave the index when it is removed.
+
+// Kinds of items. A section declares the kind it lists (Section.Lists): a
+// search started from its pages is limited to that kind.
+const KindFilm = "film"
+
+// Item is one thing of the library, as an extension publishes it.
+type Item struct {
+	ID    string // stable within the extension: letters, digits, _ and -, at most 64
+	Kind  string // KindFilm…
+	Title string // as shown
+	Year  int    // 0 when unknown
+	// Other titles the search also finds, for example the title read from
+	// the folder when the user changed it.
+	Other []string
+	// Path of the item's page, relative to /x/<id>/.
+	Path string
+}
+
+// Entry is an item of the index with its full addresses.
+type Entry struct {
+	Item
+	Ref  string // "<extension>/<item id>": stable as long as both stay
+	Href string // "/x/<extension>/<path>"
+}
+
+// Catalog is the part of the index an extension writes.
+type Catalog interface {
+	// Publish replaces every item of the calling extension. Items with an
+	// invalid identifier or kind, without title, or repeated, are left out.
+	// Once the extension is removed, calls change nothing.
+	Publish(items []Item)
+}
+
+var itemID = regexp.MustCompile(`^[A-Za-z0-9_-]{1,64}$`)
+
+// ValidItemID reports whether id can identify an item.
+func ValidItemID(id string) bool { return itemID.MatchString(id) }
+
+// Accented Latin letters folded for comparisons, without an extra
+// dependency.
+var unaccent = strings.NewReplacer(
+	"à", "a", "â", "a", "ä", "a", "á", "a", "ã", "a", "å", "a", "æ", "ae",
+	"ç", "c", "é", "e", "è", "e", "ê", "e", "ë", "e",
+	"î", "i", "ï", "i", "í", "i", "ì", "i", "ñ", "n",
+	"ô", "o", "ö", "o", "ó", "o", "ò", "o", "õ", "o", "ø", "o", "œ", "oe",
+	"ù", "u", "û", "u", "ü", "u", "ú", "u", "ÿ", "y", "ß", "ss",
+)
+
+// Fold is the form under which titles are compared: no case, no accents,
+// letters and digits only, words separated by one space: "Fast & Furious"
+// folds to "fast furious".
+func Fold(s string) string {
+	s = unaccent.Replace(strings.ToLower(s))
+	var b strings.Builder
+	space := false
+	for _, c := range s {
+		switch {
+		case unicode.IsLetter(c) || unicode.IsDigit(c):
+			if space && b.Len() > 0 {
+				b.WriteByte(' ')
+			}
+			b.WriteRune(c)
+			space = false
+		default:
+			space = true
+		}
+	}
+	return b.String()
+}

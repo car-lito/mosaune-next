@@ -2,6 +2,8 @@
 // marqués data-mosaune-persistant (le lecteur vidéo et son bandeau).
 //
 // Sans élément persistant, liens et formulaires fonctionnent normalement.
+// Un formulaire marqué data-mosaune-script est traité par un script de la
+// page : la navigation le laisse.
 // Avec un élément persistant, les pages de Mosaune sont chargées sur place :
 // le corps de la page est remplacé, l’élément persistant reste, et
 // l’événement « mosaune:page » est émis sur document.
@@ -33,7 +35,7 @@ document.addEventListener("click", (ev) => {
 
 document.addEventListener("submit", (ev) => {
   const form = ev.target;
-  if (!actif() || ev.defaultPrevented || !(form instanceof HTMLFormElement)) return;
+  if (!actif() || ev.defaultPrevented || !(form instanceof HTMLFormElement) || form.hasAttribute("data-mosaune-script")) return;
   const bouton = ev.submitter;
   const cible = (bouton && bouton.getAttribute("formtarget")) || form.target;
   if (cible && cible !== "_self") return;

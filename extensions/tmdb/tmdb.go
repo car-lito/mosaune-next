@@ -6,6 +6,7 @@
 package tmdb
 
 import (
+	"context"
 	"embed"
 	"encoding/json"
 	"errors"
@@ -16,6 +17,7 @@ import (
 	"path/filepath"
 	"strconv"
 	"sync"
+	"time"
 
 	"mosaune/internal/extension"
 )
@@ -27,16 +29,21 @@ var embedded embed.FS
 
 var webFiles, _ = fs.Sub(embedded, "web")
 
-type tmdb struct{ newClient func() *client }
+type tmdb struct {
+	newClient func() *client
+	// resolveEvery spaces the passes that match the films of the library
+	// with TMDB in the background; 0 turns them off (tests).
+	resolveEvery time.Duration
+}
 
 // New returns the TMDB extension.
-func New() extension.Extension { return tmdb{newClient: newClient} }
+func New() extension.Extension { return tmdb{newClient: newClient, resolveEvery: 3 * time.Minute} }
 
 func (tmdb) Manifest() extension.Manifest {
 	return extension.Manifest{
 		ID:       "tmdb",
 		Name:     "TMDB",
-		Summary:  "Fiches de films complétées par TMDB (résumé, affiche, distribution), avec votre propre clé. Les films restent consultables sans elle.",
+		Summary:  "Fiches de films complétées par TMDB (résumé, affiche, distribution, films suggérés), avec votre propre clé. Les films restent consultables sans elle.",
 		Provides: []string{extension.FilmDetails},
 	}
 }
@@ -58,6 +65,14 @@ type running struct {
 	// result only if the key it used is still the current one.
 	mu    sync.RWMutex
 	saved savedKey
+
+	// fmu protects the state of the films of the library (films.json).
+	fmu   sync.RWMutex
+	films map[string]filmState
+	dirty bool // changes not written yet
+
+	stop context.CancelFunc
+	wg   sync.WaitGroup
 }
 
 func (t tmdb) Start(env extension.Env) (extension.Running, error) {
@@ -67,12 +82,24 @@ func (t tmdb) Start(env extension.Env) (extension.Running, error) {
 		return nil, err
 	}
 	r.saved = saved
+	if r.films, err = r.loadFilms(); err != nil {
+		return nil, err
+	}
 	r.mux.HandleFunc("GET /{$}", r.settings)
 	r.mux.HandleFunc("POST /cle", r.setKey)
 	r.mux.HandleFunc("POST /cle/retirer", r.removeKey)
 	r.mux.HandleFunc("GET /films/fiche", r.filmDetails)
+	r.mux.HandleFunc("GET /films/correspondances", r.candidates)
+	r.mux.HandleFunc("POST /films/correspondance", r.rematch)
+	r.mux.HandleFunc("POST /films/choix", r.chooseImage)
 	r.mux.HandleFunc("GET /affiche/{size}/{file}", r.poster)
 	r.mux.Handle("GET /fiche.js", extension.StaticFiles(webFiles))
+	ctx, stop := context.WithCancel(context.Background())
+	r.stop = stop
+	if t.resolveEvery > 0 {
+		r.wg.Add(1)
+		go r.resolve(ctx, t.resolveEvery)
+	}
 	return r, nil
 }
 
@@ -82,9 +109,16 @@ func (r *running) Sections() []extension.Section {
 	return []extension.Section{{Title: "TMDB", Path: "", Icon: "reglages", Kind: extension.SectionSettings}}
 }
 
-// Close has nothing to stop: every call to TMDB belongs to a request, which
-// the kernel cancels and waits for before calling Close.
-func (r *running) Close() error { return nil }
+// Close stops the background matching and waits for it; the calls made
+// for requests are cancelled and awaited by the kernel before Close.
+func (r *running) Close() error {
+	r.stop()
+	r.wg.Wait()
+	r.fmu.Lock()
+	r.flush()
+	r.fmu.Unlock()
+	return nil
+}
 
 func (r *running) loadKey() (savedKey, error) {
 	raw, err := os.ReadFile(filepath.Join(r.env.Data, keyFile))
@@ -319,6 +353,7 @@ var settingsTemplate = extension.Page("settings", template.FuncMap{
 </section>
 <section>
 <p>TMDB complète la fiche de chaque film : résumé, affiche, genres, réalisation, distribution. Il faut une clé personnelle, gratuite, créée dans les réglages d’un compte TMDB (« API »). Mosaune accepte la clé API ou le jeton d’accès en lecture.</p>
+<p>Avec une clé, Mosaune cherche peu à peu, en arrière-plan, la fiche TMDB de chaque film de la bibliothèque : les films suggérés savent ainsi lesquels sont déjà là.</p>
 <p>La clé reste dans le volume de Mosaune, n’est jamais réaffichée et part avec l’extension si on la retire. Seuls api.themoviedb.org et image.tmdb.org sont appelés.</p>
 {{attribution}}
 </section>

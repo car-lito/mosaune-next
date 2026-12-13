@@ -35,7 +35,7 @@ Chaque couleur peut être donnée pour les deux modes avec `light-dark(clair, so
 | Fenêtres | `--mosaune-voile` (derrière une fenêtre ouverte) |
 | Formes | `--mosaune-rayon`, `--mosaune-rayon-bouton`, `--mosaune-rayon-carte`, `--mosaune-rayon-affiche`, `--mosaune-espace`, `--mosaune-marge`, `--mosaune-ombre`, `--mosaune-affiche-largeur`, `--mosaune-portrait-taille` ; facultatifs : `--mosaune-rayon-lecture`, `--mosaune-rayon-portrait` (rond par défaut), `--mosaune-fond-opacite` (image de fond d’une fiche) |
 | Jaquettes sans affiche | `--mosaune-jaquette-0` à `--mosaune-jaquette-5`, `--mosaune-jaquette-texte` |
-| Icônes | `--mosaune-icone-rubrique` (générique), `-accueil`, `-films`, `-series`, `-musique`, `-reglages`, `-lecture`, `-note`, `-lien`, `-retour`, `-modifier`, `-fermer`, `-present`, `-barre-reduire`, `-barre-ouvrir` |
+| Icônes | `--mosaune-icone-rubrique` (générique), `-accueil`, `-films`, `-series`, `-musique`, `-reglages`, `-lecture`, `-note`, `-lien`, `-retour`, `-modifier`, `-fermer`, `-present`, `-barre-reduire`, `-barre-ouvrir`, `-recherche`, `-filtre`, `-ajouter`, `-gauche`, `-droite` |
 | Logo | `--mosaune-logo` : fond CSS (par exemple `url(…) center / cover`) qui remplace la marque dessinée |
 | Lecteur vidéo | `--mosaune-video-*`, `--lecteur-*` : voir [lecteur.md](lecteur.md) |
 
@@ -46,16 +46,19 @@ Une icône est une image utilisée comme masque : elle prend la couleur du texte
 Les extensions composent leurs pages avec la coquille (`extension.Page`, `extension.NewShell`) et ces classes. Elles ne fixent aucune couleur.
 
 - Coquille : `mosaune-barre`, `mosaune-barre-bascule`, `mosaune-contenu`, `mosaune-entete`, `mosaune-fil` (lien de retour). Le bouton en haut de la barre la réduit aux icônes (`data-mosaune-barre="reduite"` sur `<html>`, choix gardé par le navigateur) ; sur petit écran, la barre reste en haut et le bouton est caché.
-- Fenêtres : `mosaune-fenetre` sur un élément `popover` (ouvert par un bouton `popovertarget`, sans script), `mosaune-fenetre-tete`, `mosaune-fermer`, `mosaune-formulaire`, `mosaune-fenetre-pied`.
+- Recherche : `mosaune-recherche` (formulaire de la barre), `mosaune-recherche-champ`, `mosaune-recherche-lien` (icône montrée quand la barre est réduite) ; sur la page de recherche, `mosaune-filtres` et `mosaune-filtre` (filtre actif, ou bouton `mosaune-filtre-ajout`). Voir [recherche.md](recherche.md).
+- Fenêtres : `mosaune-fenetre` sur un élément `popover` (ouvert par un bouton `popovertarget`, sans script), `mosaune-fenetre-tete`, `mosaune-fermer`, `mosaune-formulaire`, `mosaune-fenetre-pied`, `mosaune-champs-ligne` (champs côte à côte). Grande fenêtre : `mosaune-fenetre-large`.
+- Onglets : `mosaune-onglets` contenant des `mosaune-onglet` (attribut `data-nom-onglet` : le nom de l’onglet ; titre `mosaune-onglet-titre`). `/noyau/interface.js` en fait des onglets, liste à gauche ; sans script, les panneaux se suivent. Un panneau ajouté plus tard (par une autre extension) devient un onglet de plus.
+- Choix d’images : `mosaune-images` (`mosaune-images-larges` pour les fonds et logos), `mosaune-image-choix` (étiquette d’un bouton radio), `mosaune-image-defaut` ; étiquettes : `mosaune-etiquettes` ; correspondances : `mosaune-candidat`, `mosaune-candidat-affiche`.
 - Blocs : `mosaune-bloc`, `mosaune-panneau`, `mosaune-colonnes`, `mosaune-alerte`, `mosaune-discret`.
 - Commandes : `mosaune-bouton`, `mosaune-bouton-principal`, `mosaune-choix`.
 - Listes : `mosaune-liste`, `mosaune-infos` (liste de définitions), `mosaune-tuiles` / `mosaune-tuile`.
 - Bibliothèque : `mosaune-grille`, `mosaune-carte`, `mosaune-carte-titre`, `mosaune-carte-annee`, `mosaune-jaquette` (`data-teinte="0"` à `"5"`), `mosaune-fiche` (avec `mosaune-fiche-fond`, `mosaune-fiche-affiche`, `mosaune-fiche-corps`, `mosaune-fiche-sous-titre`, `mosaune-fiche-meta`), `mosaune-rond-lecture` (bouton rond nommé par `aria-label`), `mosaune-rond-action` (bouton rond secondaire), `mosaune-affiche-lecture`, `mosaune-note` et `mosaune-note-source`, `mosaune-fiche-avis`, `mosaune-resume`, `mosaune-actions`, `mosaune-details`, `mosaune-source`.
-- Rangées : `mosaune-section`, `mosaune-rangee` (liste défilante), `mosaune-personne`, `mosaune-portrait`, `mosaune-personne-nom`, `mosaune-personne-role` ; `mosaune-rangee-affiches` (rangée de jaquettes), `mosaune-suggestion` (`data-present` ou `data-absent`), `mosaune-suggestion-etat`.
+- Rangées : `mosaune-section`, `mosaune-rangee` (liste défilante sans barre de défilement : `/noyau/interface.js` l’entoure d’un `mosaune-rangee-cadre` avec deux flèches `mosaune-rangee-fleche`, montrées au survol), `mosaune-personne`, `mosaune-portrait`, `mosaune-personne-nom`, `mosaune-personne-role` ; `mosaune-rangee-affiches` (rangée de jaquettes), `mosaune-suggestion` (`data-present` ou `data-absent`), `mosaune-suggestion-etat` ; `mosaune-fiche-logo` (logo à la place du titre), `mosaune-bibliotheque` (film hors bibliothèque : dit s’il y est).
 - Accessibilité : `mosaune-invisible` (texte lu mais non affiché).
 - Icônes : attribut `data-icone="<nom>"` sur un lien ou un bouton.
 
-Une rubrique déclare son icône et son groupe dans `extension.Section` : `Icon` (nom d’icône du thème) et `Kind` (`SectionSettings` pour un réglage, listé à part).
+Une rubrique déclare son icône et son groupe dans `extension.Section` : `Icon` (nom d’icône du thème), `Kind` (`SectionSettings` pour un réglage, listé à part) et `Lists` (type d’élément de l’index qu’elle montre : la recherche lancée depuis ses pages s’y limite).
 
 ## Polices
 

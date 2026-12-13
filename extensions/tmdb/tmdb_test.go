@@ -1,6 +1,7 @@
 package tmdb
 
 import (
+	"context"
 	"encoding/json"
 	"io"
 	"log"
@@ -32,8 +33,9 @@ var jpeg = []byte("\xff\xd8\xff\xe0fausse-affiche")
 type fakeTMDB struct {
 	*httptest.Server
 	searches atomic.Int32
+	movies   atomic.Int32
 	images   atomic.Int32
-	// hold, when set, blocks searches until it is closed.
+	// hold, when set, blocks the next call until it is closed.
 	mu   sync.Mutex
 	hold chan struct{}
 	seen chan struct{}
@@ -45,6 +47,21 @@ func newFake(t *testing.T) *fakeTMDB {
 	t.Cleanup(f.Close)
 	return f
 }
+
+const film42 = `{"id":42,"title":"Film d'essai","original_title":"Test Film","release_date":"2026-03-04","runtime":112,
+"overview":"Un résumé <script>alert(1)</script>","poster_path":"/affiche.jpg","backdrop_path":"/fond.jpg","vote_average":7.44,"vote_count":120,
+"genres":[{"name":"Drame"},{"name":"Comédie"},{"name":"Policier"},{"name":"Histoire"}],
+"production_countries":[{"name":"France"}],"production_companies":[{"name":"Studio fictif"}],"belongs_to_collection":{"name":"Saga d'essai"},
+"credits":{"cast":[{"name":"Actrice Un","character":"Rôle","profile_path":"/portrait.jpg"},{"name":"Acteur Deux","character":"","profile_path":"/../cle.json"}],
+"crew":[{"name":"Réalisatrice","job":"Director"},{"name":"Monteur","job":"Editor"},{"name":"Scénariste","job":"Screenplay"},{"name":"Productrice","job":"Producer"}]},
+"recommendations":{"results":[{"id":44,"title":"Sans affiche","original_title":"Sans affiche","poster_path":"/../cle.json"},
+{"id":42,"title":"Film d'essai"},{"id":43,"title":"Suite d'essai","original_title":"Test Sequel","release_date":"2028-01-01","poster_path":"/suite.jpg"},
+{"id":46,"title":"Homonyme","release_date":"2001-01-01"}]},
+"similar":{"results":[{"id":45,"title":"Similaire"}]},
+"images":{"posters":[{"file_path":"/affiche.jpg","iso_639_1":"fr"},{"file_path":"/affiche-2.jpg","iso_639_1":"en"},{"file_path":"/x.svg"}],
+"backdrops":[{"file_path":"/fond.jpg"},{"file_path":"/fond-2.jpg"}],"logos":[{"file_path":"/logo.png","iso_639_1":"fr"},{"file_path":"/logo.svg"}]}}`
+
+const film43 = `{"id":43,"title":"Suite d'essai","original_title":"Test Sequel","release_date":"2028-01-01","poster_path":"/suite.jpg"}`
 
 func (f *fakeTMDB) serve(w http.ResponseWriter, r *http.Request) {
 	if strings.HasPrefix(r.URL.Path, "/t/p/") {
@@ -66,11 +83,7 @@ func (f *fakeTMDB) serve(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	q := r.URL.Query()
-	switch r.URL.Path {
-	case "/3/authentication":
-		_, _ = w.Write([]byte(`{"success":true}`))
-	case "/3/search/movie":
-		f.searches.Add(1)
+	if r.URL.Path != "/3/authentication" {
 		f.mu.Lock()
 		hold, seen := f.hold, f.seen
 		f.mu.Unlock()
@@ -78,58 +91,130 @@ func (f *fakeTMDB) serve(w http.ResponseWriter, r *http.Request) {
 			close(seen)
 			<-hold
 		}
-		if q.Get("language") != "fr-FR" {
-			http.Error(w, "langue", 400)
-			return
-		}
+	}
+	if q.Get("language") != "fr-FR" && r.URL.Path != "/3/authentication" {
+		http.Error(w, "langue", 400)
+		return
+	}
+	switch r.URL.Path {
+	case "/3/authentication":
+		_, _ = w.Write([]byte(`{"success":true}`))
+	case "/3/search/movie":
+		f.searches.Add(1)
 		switch q.Get("query") {
 		case "Film d'essai":
 			_, _ = w.Write([]byte(`{"results":[{"id":7,"title":"Autre","release_date":"2025-05-01"},{"id":42,"title":"Film d'essai","release_date":"2026-03-04"}]}`))
+		case "Ma suite":
+			_, _ = w.Write([]byte(`{"results":[{"id":43,"title":"Suite d'essai","release_date":"2028-01-01"}]}`))
+		case "essai":
+			_, _ = w.Write([]byte(`{"results":[{"id":42,"title":"Film d'essai","original_title":"Test Film","release_date":"2026-03-04","poster_path":"/affiche.jpg"},{"id":43,"title":"Suite d'essai","release_date":"2028-01-01","poster_path":"/../x.jpg"},{"id":0,"title":"Sans identifiant"}]}`))
 		case "Panne":
 			http.Error(w, "panne", http.StatusInternalServerError)
 		default:
 			_, _ = w.Write([]byte(`{"results":[]}`))
 		}
-	case "/3/movie/42":
-		if q.Get("append_to_response") != "credits,recommendations,similar" {
-			http.Error(w, "credits", 400)
+	case "/3/movie/42", "/3/movie/43":
+		f.movies.Add(1)
+		if q.Get("append_to_response") != "credits,recommendations,similar,images" || q.Get("include_image_language") != "fr,en,null" {
+			http.Error(w, "paramètres", 400)
 			return
 		}
-		_, _ = w.Write([]byte(`{"id":42,"title":"Film d'essai","original_title":"Test Film","release_date":"2026-03-04","runtime":112,
-"overview":"Un résumé <script>alert(1)</script>","poster_path":"/affiche.jpg","backdrop_path":"/fond.jpg","vote_average":7.44,"vote_count":120,
-"genres":[{"name":"Drame"},{"name":"Comédie"}],
-"credits":{"cast":[{"name":"Actrice Un","character":"Rôle","profile_path":"/portrait.jpg"},{"name":"Acteur Deux","character":"","profile_path":"/../cle.json"}],
-"crew":[{"name":"Réalisatrice","job":"Director"},{"name":"Monteur","job":"Editor"}]},
-"recommendations":{"results":[{"id":43,"title":"Suite d'essai","original_title":"Test Sequel","release_date":"2028-01-01","poster_path":"/suite.jpg"},
-{"id":42,"title":"Film d'essai"},{"id":44,"title":"Sans affiche","original_title":"Sans affiche","poster_path":"/../cle.json"}]},
-"similar":{"results":[{"id":45,"title":"Similaire"}]}}`))
+		if r.URL.Path == "/3/movie/42" {
+			_, _ = w.Write([]byte(film42))
+		} else {
+			_, _ = w.Write([]byte(film43))
+		}
 	default:
 		http.NotFound(w, r)
 	}
 }
 
-type services struct{}
+// services stands for the kernel: the details provider and a small index.
+type services struct {
+	mu      sync.Mutex
+	entries []extension.Entry
+}
 
-func (services) Provider(c string) (string, bool) {
+func (*services) Provider(c string) (string, bool) {
 	if c == extension.FilmDetails {
 		return "/x/tmdb/", true
 	}
 	return "", false
 }
 
-func (services) Navigation() []extension.NavEntry { return nil }
+func (*services) Navigation() []extension.NavEntry { return nil }
 
-func start(t *testing.T, f *fakeTMDB, data string) *running {
+func (s *services) Library(kind string) []extension.Entry {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	var out []extension.Entry
+	for _, e := range s.entries {
+		if e.Kind == kind {
+			out = append(out, e)
+		}
+	}
+	return out
+}
+
+func (s *services) Entry(ref string) (extension.Entry, bool) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	for _, e := range s.entries {
+		if e.Ref == ref {
+			return e, true
+		}
+	}
+	return extension.Entry{}, false
+}
+
+// add puts a film in the index, or replaces it.
+func (s *services) add(id, title string, year int) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	e := extension.Entry{Item: extension.Item{ID: id, Kind: extension.KindFilm, Title: title, Year: year, Path: "fiche/" + id}, Ref: "films/" + id, Href: "/x/films/fiche/" + id}
+	for i := range s.entries {
+		if s.entries[i].Ref == e.Ref {
+			s.entries[i] = e
+			return
+		}
+	}
+	s.entries = append(s.entries, e)
+}
+
+func (s *services) remove(id string) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	for i := range s.entries {
+		if s.entries[i].Ref == "films/"+id {
+			s.entries = append(s.entries[:i], s.entries[i+1:]...)
+			return
+		}
+	}
+}
+
+func library() *services {
+	s := &services{}
+	s.add("a", "Film d'essai", 2026)
+	s.add("b", "Ma suite", 2028)
+	return s
+}
+
+func start(t *testing.T, f *fakeTMDB, data string, svc ...*services) *running {
 	t.Helper()
 	ext := tmdb{newClient: func() *client {
 		c := newClient()
 		c.api, c.images = f.URL, f.URL
 		return c
 	}}
-	run, err := ext.Start(extension.Env{Data: data, Log: log.New(io.Discard, "", 0), Services: services{}})
+	s := &services{}
+	if len(svc) > 0 {
+		s = svc[0]
+	}
+	run, err := ext.Start(extension.Env{Data: data, Log: log.New(io.Discard, "", 0), Services: s})
 	if err != nil {
 		t.Fatal(err)
 	}
+	t.Cleanup(func() { _ = run.Close() })
 	return run.(*running)
 }
 
@@ -287,42 +372,63 @@ func setKey(t *testing.T, run *running, key string) {
 	}
 }
 
-func details(t *testing.T, run *running, title, year string) (int, string) {
+func fiche(t *testing.T, run *running, query string) (int, string) {
 	t.Helper()
-	q := url.Values{"titre": {title}}
-	if year != "" {
-		q.Set("annee", year)
-	}
-	code, body, h := do(t, run, "GET", "/films/fiche?"+q.Encode(), nil)
+	code, body, h := do(t, run, "GET", "/films/fiche?"+query, nil)
 	if !strings.HasPrefix(h.Get("Content-Type"), "text/html") {
 		t.Fatal(h)
 	}
 	return code, body
 }
 
+const externe = "&externe=%2Fx%2Ffilms%2Fexterne%2F"
+
+// element asks the details of a film of the library, as its page does.
+func element(t *testing.T, run *running, ref string) string {
+	t.Helper()
+	code, body := fiche(t, run, "element="+url.QueryEscape(ref)+externe)
+	if code != 200 {
+		t.Fatal(code, body)
+	}
+	return body
+}
+
+func has(t *testing.T, body string, wants ...string) {
+	t.Helper()
+	for _, want := range wants {
+		if !strings.Contains(body, want) {
+			t.Fatalf("missing %s in\n%s", want, body)
+		}
+	}
+}
+
 func TestFilmDetails(t *testing.T) {
 	f := newFake(t)
 	data := t.TempDir()
-	run := start(t, f, data)
+	lib := library()
+	run := start(t, f, data, lib)
 
-	// Without a key: a message and the way to the settings, no call.
-	if code, body := details(t, run, "Film d'essai", "2026"); code != 200 || !strings.Contains(body, "Aucune clé TMDB") || !strings.Contains(body, `<a href="/x/tmdb/">Réglages TMDB</a>`) {
-		t.Fatal(code, body)
-	}
+	// Without a key: a message and the way to the settings, no call. The
+	// Correspondance tab is there, and says why it cannot search.
+	has(t, element(t, run, "films/a"), "Aucune clé TMDB", `<a href="/x/tmdb/">Réglages TMDB</a>`, `data-nom-onglet="Correspondance"`, "Une clé TMDB est nécessaire pour chercher.")
 	if f.searches.Load() != 0 {
 		t.Fatal("TMDB called without a key")
 	}
 
 	setKey(t, run, goodV3)
-	code, body := details(t, run, "Film d'essai", "2026")
-	for _, want := range []string{
+	// "Ma suite" is matched first: TMDB knows it as "Suite d'essai".
+	has(t, element(t, run, "films/b"), `<div data-mosaune-place="titre">Suite d&#39;essai</div>`)
+	body := element(t, run, "films/a")
+	has(t, body,
 		`<div data-mosaune-place="titre">Film d&#39;essai</div>`,
 		`<div data-mosaune-place="sous-titre">Réalisé par Réalisatrice · <span lang="">Test Film</span></div>`,
-		`<ul data-mosaune-place="meta"><li>2026</li><li>1 h 52</li><li>Drame, Comédie</li><li><span class="mosaune-note" data-icone="note" title="Note des membres de TMDB : 7,4 sur 10 (120 votes)">7,4<span class="mosaune-note-source"><span class="mosaune-invisible">sur 10, note </span>TMDB</span></span></li>`,
-		// Suggestions: the film itself and a bad image name are left out;
-		// they open TMDB in a new tab until the library says otherwise.
-		`<li class="mosaune-suggestion" data-titre="Suite d&#39;essai" data-original="Test Sequel" data-annee="2028"><a class="mosaune-carte" href="https://www.themoviedb.org/movie/43" target="_blank" rel="noopener noreferrer"><span class="mosaune-jaquette" data-teinte="1"><img src="/x/tmdb/affiche/w342/suite.jpg" alt="" width="342" height="513" loading="lazy"></span>`,
-		`<li class="mosaune-suggestion" data-titre="Sans affiche" data-original="" data-annee=""><a class="mosaune-carte" href="https://www.themoviedb.org/movie/44" target="_blank" rel="noopener noreferrer"><span class="mosaune-jaquette" data-teinte="2"><span aria-hidden="true">Sans affiche</span></span>`,
+		`<ul data-mosaune-place="meta"><li>2026</li><li>1 h 52</li><li>Drame, Comédie, Policier</li><li><span class="mosaune-note" data-icone="note" title="Note des membres de TMDB : 7,4 sur 10 (120 votes)">7,4<span class="mosaune-note-source"><span class="mosaune-invisible">sur 10, note </span>TMDB</span></span></li>`,
+		// In the library by its TMDB identifier, whatever its title: first,
+		// with its page.
+		`<li class="mosaune-suggestion" data-present><a class="mosaune-carte" href="/x/films/fiche/b"><span class="mosaune-jaquette" data-teinte="1"><img src="/x/tmdb/affiche/w342/suite.jpg" alt="" width="342" height="513" loading="lazy"></span><span class="mosaune-carte-titre">Suite d&#39;essai</span><span class="mosaune-carte-annee">2028</span><span class="mosaune-suggestion-etat" data-icone="present">Dans la bibliothèque</span></a></li>`,
+		// Not in the library: the page of Mosaune for films not there. A bad
+		// image name is left out.
+		`<li class="mosaune-suggestion" data-absent><a class="mosaune-carte" href="/x/films/externe/44"><span class="mosaune-jaquette" data-teinte="2"><span aria-hidden="true">Sans affiche</span></span><span class="mosaune-carte-titre">Sans affiche</span><span class="mosaune-suggestion-etat">Pas dans la bibliothèque</span></a></li>`,
 		`<p id="tmdb-resume" class="mosaune-resume">Un résumé &lt;script&gt;alert(1)&lt;/script&gt;</p>`,
 		`<div data-mosaune-place="affiche"><img src="/x/tmdb/affiche/w342/affiche.jpg" alt="Affiche de Film d&#39;essai" width="342" height="513"></div>`,
 		`<div data-mosaune-place="fond"><img src="/x/tmdb/affiche/w780/fond.jpg" alt=""></div>`,
@@ -330,62 +436,306 @@ func TestFilmDetails(t *testing.T) {
 		`<span class="mosaune-portrait"><span aria-hidden="true">AD</span></span><span class="mosaune-personne-nom">Acteur Deux</span></li>`,
 		`<a href="https://www.themoviedb.org/movie/42" target="_blank" rel="noopener noreferrer" data-icone="lien">`,
 		`not endorsed or certified by TMDB`,
-	} {
-		if !strings.Contains(body, want) {
-			t.Fatalf("missing %s in\n%s", want, body)
+		// The tabs of the edit window.
+		`<div data-mosaune-place="onglets">`,
+		`<dt>Genres</dt><dd><ul><li>Drame</li><li>Comédie</li><li>Policier</li><li>Histoire</li></ul></dd>`,
+		`<dt>Scénario</dt><dd><ul><li>Scénariste</li></ul></dd>`,
+		`<dt>Production</dt><dd><ul><li>Productrice</li></ul></dd>`,
+		`<dt>Pays</dt><dd><ul><li>France</li></ul></dd>`,
+		`<dt>Collection</dt><dd><ul><li>Saga d&#39;essai</li></ul></dd>`,
+		`<input type="radio" name="image" value="defaut" checked><span>Celle de TMDB</span>`,
+		`<input type="radio" name="image" value="/affiche-2.jpg"><img src="/x/tmdb/affiche/w185/affiche-2.jpg" alt="Affiche 2 (en)" loading="lazy">`,
+		`<input type="radio" name="image" value="/fond-2.jpg"><img src="/x/tmdb/affiche/w300/fond-2.jpg"`,
+		`<input type="radio" name="image" value="/logo.png"><img src="/x/tmdb/affiche/w300/logo.png" alt="Logo 1 (fr)" loading="lazy">`,
+		`trouvée avec le titre et l’année du film`,
+		`name="titre" value="Film d&#39;essai"`,
+		`name="annee" value="2026"`,
+		`data-tmdb-recherche data-mosaune-script`,
+		// A plain name: an attribute starting with "on" would be escaped
+		// as a script.
+		`<section class="mosaune-onglet" id="onglet-fond" data-nom-onglet="Fond d’écran">`,
+	)
+	if strings.Index(body, "fiche/b") > strings.Index(body, "externe/44") {
+		t.Fatal("films of the library not first")
+	}
+	for _, not := range []string{"Monteur", "<script>", "cle.json", "Similaire", ".svg", "href=\"/x/films/externe/42\""} {
+		if strings.Contains(body, not) {
+			t.Fatalf("%s in\n%s", not, body)
 		}
 	}
-	if code != 200 || strings.Contains(body, "Monteur") || strings.Contains(body, "<script>") || strings.Contains(body, "cle.json") || strings.Contains(body, "Similaire") || strings.Count(body, `class="mosaune-suggestion"`) != 2 {
-		t.Fatal(code, body)
-	}
-
-	// The answer is kept: the second visit calls nothing.
-	_, again := details(t, run, "Film d'essai", "2026")
-	if again != body || f.searches.Load() != 1 {
-		t.Fatal("not cached", f.searches.Load())
-	}
-	// A year that differs is not a match; "not found" is kept too.
-	if _, body := details(t, run, "Film d'essai", "2019"); !strings.Contains(body, "Aucun film correspondant") {
+	// 2001 is not the year of the film of the library: absent.
+	if strings.Count(body, `class="mosaune-suggestion"`) != 3 || !strings.Contains(body, `href="/x/films/externe/46"`) {
 		t.Fatal(body)
 	}
-	details(t, run, "Film d'essai", "2019")
-	if f.searches.Load() != 2 {
-		t.Fatal("not-found not cached", f.searches.Load())
+
+	// The match and the answer are kept: the second visit calls nothing.
+	if again := element(t, run, "films/a"); again != body || f.searches.Load() != 2 || f.movies.Load() != 2 {
+		t.Fatal("not cached", f.searches.Load(), f.movies.Load())
+	}
+	// Without the address of the pages of films not in the library, those
+	// open TMDB in a new tab.
+	_, body = fiche(t, run, "element=films%2Fa")
+	has(t, body, `href="https://www.themoviedb.org/movie/44" target="_blank" rel="noopener noreferrer"`)
+
+	// A film whose year changes is searched again; a year that differs is
+	// not a match, and "not found" is kept.
+	lib.add("a", "Film d'essai", 2019)
+	has(t, element(t, run, "films/a"), "Aucun film correspondant", `data-nom-onglet="Correspondance"`)
+	element(t, run, "films/a")
+	if f.searches.Load() != 3 {
+		t.Fatal("not-found not kept", f.searches.Load())
 	}
 	// An error is shown, never kept.
+	lib.add("p", "Panne", 0)
 	for range 2 {
-		if _, body := details(t, run, "Panne", ""); !strings.Contains(body, "Fiche TMDB indisponible : TMDB a répondu 500.") {
-			t.Fatal(body)
-		}
+		has(t, element(t, run, "films/p"), "Recherche TMDB impossible : TMDB a répondu 500.")
 	}
-	if f.searches.Load() != 4 {
-		t.Fatal("error cached", f.searches.Load())
+	if f.searches.Load() != 5 {
+		t.Fatal("error kept", f.searches.Load())
 	}
-	for _, q := range []string{"titre=", "titre=x&annee=12", "titre=x&annee=abc", "titre=" + strings.Repeat("a", 201)} {
-		if code, _, _ := do(t, run, "GET", "/films/fiche?"+q, nil); code != 400 {
+	has(t, element(t, run, "films/inconnu"), "pas dans l’index")
+	for q, want := range map[string]int{
+		"":              400,
+		"reference=abc": 404,
+		"reference=0":   404,
+		"element=films%2Fa&externe=https%3A%2F%2Fexemple.org%2F": 400,
+		"element=films%2Fa&externe=%2Fx%2Ffilms%2F..%2F":         400,
+		"element=films%2Fa&externe=%2F%2Fexemple.org%2F":         400,
+	} {
+		if code, _ := fiche(t, run, q); code != want {
 			t.Fatal(q, code)
 		}
 	}
 
 	// Removing the key keeps what was saved, and calls nothing new.
-	code, _, _ = do(t, run, "POST", "/cle/retirer", url.Values{"revision": {currentRevision(t, run)}})
-	if code != 303 {
+	if code, _, _ := do(t, run, "POST", "/cle/retirer", url.Values{"revision": {currentRevision(t, run)}}); code != 303 {
 		t.Fatal(code)
 	}
-	if _, body := details(t, run, "Film d'essai", "2026"); !strings.Contains(body, "Test Film") {
-		t.Fatal(body)
+	has(t, element(t, run, "films/b"), "Suite d&#39;essai")
+	if f.searches.Load() != 5 || f.movies.Load() != 2 {
+		t.Fatal("called without a key", f.searches.Load(), f.movies.Load())
 	}
-	if _, body := details(t, run, "Autre film", ""); !strings.Contains(body, "Aucune clé TMDB") || f.searches.Load() != 4 {
-		t.Fatal(body)
+}
+
+// A film that is not in the library has its page too, which says when the
+// library has it after all.
+func TestReference(t *testing.T) {
+	f := newFake(t)
+	lib := library()
+	run := start(t, f, t.TempDir(), lib)
+	setKey(t, run, goodV3)
+	element(t, run, "films/b")
+
+	code, body := fiche(t, run, "reference=43"+externe)
+	has(t, body, `<p class="mosaune-bibliotheque" data-icone="present" data-present><span>Dans la bibliothèque : <a href="/x/films/fiche/b">ouvrir sa fiche</a></span></p>`, `<div data-mosaune-place="titre">Suite d&#39;essai</div>`)
+	if code != 200 || strings.Contains(body, "data-onglet") {
+		t.Fatal(code, body)
+	}
+	// Not matched yet: compared by title and year.
+	_, body = fiche(t, run, "reference=42"+externe)
+	has(t, body, `<a href="/x/films/fiche/a">ouvrir sa fiche</a>`)
+	lib.remove("a")
+	_, body = fiche(t, run, "reference=42"+externe)
+	has(t, body, `<p class="mosaune-bibliotheque" data-absent>Pas dans la bibliothèque.</p>`)
+	_, body = fiche(t, run, "reference=99")
+	has(t, body, "Ce film n’existe pas sur TMDB.")
+}
+
+func revisionOf(t *testing.T, body string) string {
+	t.Helper()
+	m := revision.FindStringSubmatch(body)
+	if m == nil {
+		t.Fatal("no revision in", body)
+	}
+	return m[1]
+}
+
+func post(t *testing.T, run *running, target string, form url.Values) (int, string) {
+	t.Helper()
+	code, body, h := do(t, run, "POST", target, form)
+	if code == 303 {
+		return code, h.Get("Location")
+	}
+	return code, body
+}
+
+// Images chosen in the edit window: only those TMDB offers for the matched
+// film, with the revision the form was shown with.
+func TestChooseImage(t *testing.T) {
+	f := newFake(t)
+	data := t.TempDir()
+	lib := library()
+	run := start(t, f, data, lib)
+	setKey(t, run, goodV3)
+	rev := revisionOf(t, element(t, run, "films/a"))
+	form := func(rev, kind, image string) url.Values {
+		return url.Values{"element": {"films/a"}, "revision": {rev}, "type": {kind}, "image": {image}}
+	}
+
+	if code, loc := post(t, run, "/films/choix", form(rev, "affiche", "/affiche-2.jpg")); code != 303 || loc != "/x/films/fiche/a?etat=enregistre" {
+		t.Fatal(code, loc)
+	}
+	has(t, element(t, run, "films/a"), `<div data-mosaune-place="affiche"><img src="/x/tmdb/affiche/w342/affiche-2.jpg"`, `value="/affiche-2.jpg" checked>`)
+	// The page shown before is stale.
+	if _, loc := post(t, run, "/films/choix", form(rev, "fond", "/fond-2.jpg")); loc != "/x/films/fiche/a?probleme=conflit" {
+		t.Fatal(loc)
+	}
+	rev = revisionOf(t, element(t, run, "films/a"))
+	if _, loc := post(t, run, "/films/choix", form(rev, "logo", "/logo.png")); loc != "/x/films/fiche/a?etat=enregistre" {
+		t.Fatal(loc)
+	}
+	body := element(t, run, "films/a")
+	has(t, body, `<div data-mosaune-place="titre"><img class="mosaune-fiche-logo" src="/x/tmdb/affiche/w500/logo.png" alt="Film d&#39;essai"></div>`)
+	rev = revisionOf(t, body)
+	// An image TMDB does not offer for this film changes nothing.
+	if _, loc := post(t, run, "/films/choix", form(rev, "fond", "/autre.jpg")); loc != "/x/films/fiche/a?probleme=echec" {
+		t.Fatal(loc)
+	}
+	if _, loc := post(t, run, "/films/choix", form(rev, "affiche", "defaut")); loc != "/x/films/fiche/a?etat=enregistre" {
+		t.Fatal(loc)
+	}
+	has(t, element(t, run, "films/a"), `<img src="/x/tmdb/affiche/w342/affiche.jpg"`, `value="defaut" checked><span>Celle de TMDB</span>`)
+
+	for name, v := range map[string]url.Values{
+		"type":     form(rev, "jaquette", "/affiche.jpg"),
+		"chemin":   form(rev, "affiche", "../cle.json"),
+		"vide":     form(rev, "affiche", ""),
+		"révision": form("x", "affiche", "defaut"),
+		"inconnu":  {"element": {"films/zz"}, "revision": {"0"}, "type": {"affiche"}, "image": {"defaut"}},
+		"champ":    {"element": {"films/a"}, "revision": {rev}, "type": {"affiche"}, "image": {"defaut"}, "autre": {"x"}},
+		"manquant": {"element": {"films/a"}, "revision": {rev}, "type": {"affiche"}},
+		"doublon":  {"element": {"films/a"}, "revision": {rev, rev}, "type": {"affiche"}, "image": {"defaut"}},
+	} {
+		if code, _ := post(t, run, "/films/choix", v); code != 400 {
+			t.Fatal(name, code)
+		}
+	}
+	if code, _ := post(t, run, "/films/choix?image=defaut", form(rev, "affiche", "defaut")); code != 400 {
+		t.Fatal("query accepted", code)
+	}
+	// Kept across a restart.
+	run = start(t, f, data, lib)
+	has(t, element(t, run, "films/a"), `class="mosaune-fiche-logo"`)
+	// A film that left the index cannot be changed.
+	lib.remove("a")
+	if code, _ := post(t, run, "/films/choix", form(rev, "affiche", "defaut")); code != 400 {
+		t.Fatal(code)
+	}
+}
+
+// The Correspondance tab: TMDB's results, each with its form; a film chosen
+// by hand is never searched again, until the user goes back to the search.
+func TestRematch(t *testing.T) {
+	f := newFake(t)
+	lib := library()
+	run := start(t, f, t.TempDir(), lib)
+	setKey(t, run, goodV3)
+	rev := revisionOf(t, element(t, run, "films/a"))
+
+	code, body, _ := do(t, run, "GET", "/films/correspondances?element=films%2Fa&titre=essai", nil)
+	has(t, body,
+		`<img src="/x/tmdb/affiche/w185/affiche.jpg" alt="" width="92" height="138" loading="lazy"></span><span><strong>Film d&#39;essai</strong> (2026)<br><span class="mosaune-discret">Test Film</span></span></span>
+<span class="mosaune-discret">Actuelle</span>`,
+		`<input type="hidden" name="revision" value="`+rev+`">
+<input type="hidden" name="id" value="43">`,
+		`<span class="mosaune-candidat-affiche"></span><span><strong>Suite d&#39;essai</strong> (2028)</span>`,
+	)
+	if code != 200 || strings.Contains(body, "Sans identifiant") || strings.Contains(body, "x.jpg") {
+		t.Fatal(code, body)
+	}
+	for _, q := range []string{"element=films%2Fa&titre=", "element=films%2Fa&titre=essai&annee=12", "element=films%2Fzz&titre=essai"} {
+		if code, _, _ := do(t, run, "GET", "/films/correspondances?"+q, nil); code != 400 {
+			t.Fatal(q, code)
+		}
+	}
+
+	// A chosen poster goes with the film it was chosen for.
+	if _, loc := post(t, run, "/films/choix", url.Values{"element": {"films/a"}, "revision": {rev}, "type": {"affiche"}, "image": {"/affiche-2.jpg"}}); !strings.HasSuffix(loc, "etat=enregistre") {
+		t.Fatal(loc)
+	}
+	rev = revisionOf(t, element(t, run, "films/a"))
+	if _, loc := post(t, run, "/films/correspondance", url.Values{"element": {"films/a"}, "revision": {rev}, "id": {"43"}}); loc != "/x/films/fiche/a?etat=enregistre" {
+		t.Fatal(loc)
+	}
+	searches := f.searches.Load()
+	lib.add("a", "Titre changé", 2026)
+	body = element(t, run, "films/a")
+	has(t, body, `<div data-mosaune-place="titre">Suite d&#39;essai</div>`, "choisie à la main", "Revenir à la recherche automatique", `<img src="/x/tmdb/affiche/w342/suite.jpg"`)
+	if f.searches.Load() != searches {
+		t.Fatal("searched again")
+	}
+	rev = revisionOf(t, body)
+	for _, id := range []string{"abc", "0", "-3", "4294967296"} {
+		if code, _ := post(t, run, "/films/correspondance", url.Values{"element": {"films/a"}, "revision": {rev}, "id": {id}}); code != 400 {
+			t.Fatal(id, code)
+		}
+	}
+	// A film TMDB does not have is refused.
+	if _, loc := post(t, run, "/films/correspondance", url.Values{"element": {"films/a"}, "revision": {rev}, "id": {"99"}}); loc != "/x/films/fiche/a?probleme=echec" {
+		t.Fatal(loc)
+	}
+	if _, loc := post(t, run, "/films/correspondance", url.Values{"element": {"films/a"}, "revision": {rev}, "id": {"auto"}}); loc != "/x/films/fiche/a?etat=enregistre" {
+		t.Fatal(loc)
+	}
+	lib.add("a", "Film d'essai", 2026)
+	has(t, element(t, run, "films/a"), `<div data-mosaune-place="titre">Film d&#39;essai</div>`, "trouvée avec le titre")
+	// Going back to the search once more is stale: nothing chosen by hand.
+	if _, loc := post(t, run, "/films/correspondance", url.Values{"element": {"films/a"}, "revision": {rev}, "id": {"auto"}}); loc != "/x/films/fiche/a?probleme=conflit" {
+		t.Fatal(loc)
+	}
+}
+
+// The background matching finds the TMDB film of every film of the library,
+// once, so that suggestions know the library without each page being seen.
+func TestResolvePass(t *testing.T) {
+	gap := resolveGap
+	resolveGap = 0
+	t.Cleanup(func() { resolveGap = gap })
+	f := newFake(t)
+	data := t.TempDir()
+	lib := library()
+	lib.add("c", "Inconnu", 2000)
+	run := start(t, f, data, lib)
+	run.resolvePass(context.Background())
+	if f.searches.Load() != 0 {
+		t.Fatal("searched without a key")
+	}
+	setKey(t, run, goodV3)
+	run.resolvePass(context.Background())
+	run.resolvePass(context.Background())
+	if f.searches.Load() != 3 || f.movies.Load() != 0 {
+		t.Fatal(f.searches.Load(), f.movies.Load())
+	}
+	for ref, id := range map[string]int{"films/a": 42, "films/b": 43, "films/c": 0} {
+		if st, ok := run.state(ref); !ok || st.ID != id {
+			t.Fatal(ref, st)
+		}
+	}
+	raw, err := os.ReadFile(filepath.Join(data, filmsFile))
+	var saved savedFilms
+	if err != nil || json.Unmarshal(raw, &saved) != nil || len(saved.Films) != 3 {
+		t.Fatal(err, string(raw))
+	}
+	// A cancelled pass stops at once.
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	lib.add("d", "Film d'essai", 2026)
+	run.resolvePass(ctx)
+	if f.searches.Load() != 3 {
+		t.Fatal("cancelled pass searched")
 	}
 }
 
 // A lookup started with a key that is removed meanwhile is not saved.
 func TestLookupAfterKeyRemovalIsNotSaved(t *testing.T) {
+	gap := resolveGap
+	resolveGap = 0
+	t.Cleanup(func() { resolveGap = gap })
 	f := newFake(t)
 	data := t.TempDir()
-	run := start(t, f, data)
+	run := start(t, f, data, library())
 	setKey(t, run, goodToken)
+	run.resolvePass(context.Background())
 
 	f.mu.Lock()
 	f.hold, f.seen = make(chan struct{}), make(chan struct{})
@@ -393,10 +743,13 @@ func TestLookupAfterKeyRemovalIsNotSaved(t *testing.T) {
 	f.mu.Unlock()
 	done := make(chan string)
 	go func() {
-		_, body, _ := do(t, run, "GET", "/films/fiche?titre=Film+d%27essai&annee=2026", nil)
+		_, body, _ := do(t, run, "GET", "/films/fiche?element=films%2Fa", nil)
 		done <- body
 	}()
 	<-seen
+	f.mu.Lock()
+	f.hold = nil
+	f.mu.Unlock()
 	if code, _, _ := do(t, run, "POST", "/cle/retirer", url.Values{"revision": {currentRevision(t, run)}}); code != 303 {
 		t.Fatal(code)
 	}
@@ -404,6 +757,28 @@ func TestLookupAfterKeyRemovalIsNotSaved(t *testing.T) {
 	<-done
 	if entries, _ := os.ReadDir(filepath.Join(data, detailsDir)); len(entries) != 0 {
 		t.Fatal("saved after the key was removed", entries)
+	}
+}
+
+func TestFindLoose(t *testing.T) {
+	loose := []extension.Entry{
+		{Item: extension.Item{Title: "Mon titre", Year: 2020, Other: []string{"Fast X"}}, Ref: "films/1"},
+		{Item: extension.Item{Title: "Sans année"}, Ref: "films/2"},
+	}
+	for _, c := range []struct {
+		title, original, year string
+		ref                   string
+	}{
+		{"Fast & Furious X", "Fast X", "2020", "films/1"},
+		{"FAST X", "", "", "films/1"},
+		{"Fast X", "", "2023", ""},
+		{"Sans annee", "", "1999", "films/2"},
+		{"", "", "", ""},
+	} {
+		e, ok := findLoose(loose, c.title, c.original, c.year)
+		if ok != (c.ref != "") || e.Ref != c.ref {
+			t.Errorf("%+v: %v %v", c, e.Ref, ok)
+		}
 	}
 }
 
@@ -436,15 +811,14 @@ func TestPoster(t *testing.T) {
 // A network failure never shows the key, even a v3 key sent in the address.
 func TestErrorsHideKey(t *testing.T) {
 	f := newFake(t)
-	run := start(t, f, t.TempDir())
+	run := start(t, f, t.TempDir(), library())
 	setKey(t, run, goodV3)
 	f.Close()
-	_, body := details(t, run, "Film d'essai", "2026")
+	body := element(t, run, "films/a")
 	if !strings.Contains(body, "TMDB ne répond pas.") || strings.Contains(body, goodV3) || strings.Contains(body, "127.0.0.1") {
 		t.Fatal(body)
 	}
 }
-
 func TestManifestAndScript(t *testing.T) {
 	m := New().Manifest()
 	if m.ID != "tmdb" || len(m.Provides) != 1 || m.Provides[0] != extension.FilmDetails || len(m.Needs) != 0 {
@@ -454,28 +828,6 @@ func TestManifestAndScript(t *testing.T) {
 	code, body, h := do(t, run, "GET", "/fiche.js", nil)
 	if code != 200 || !strings.HasPrefix(h.Get("Content-Type"), "text/javascript") || !strings.Contains(body, "data-mosaune-fiche-film") || strings.Contains(body, "innerHTML") {
 		t.Fatal(code, h)
-	}
-}
-
-// An answer saved before cast photos existed is shown without a key, and
-// looked up again once a key allows it.
-func TestOldCacheFormat(t *testing.T) {
-	f := newFake(t)
-	data := t.TempDir()
-	run := start(t, f, data)
-	old := `{"format":1,"fetched":"2026-01-01T00:00:00Z","found":true,"details":{"id":42,"title":"Ancienne fiche","credits":{"cast":[{"name":"Actrice Un"}]}}}`
-	if err := os.MkdirAll(filepath.Join(data, detailsDir), 0o700); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(filepath.Join(data, detailsDir, cacheName("Film d'essai", 2026)), []byte(old), 0o600); err != nil {
-		t.Fatal(err)
-	}
-	if _, body := details(t, run, "Film d'essai", "2026"); !strings.Contains(body, "Ancienne fiche") || f.searches.Load() != 0 {
-		t.Fatal(f.searches.Load(), body)
-	}
-	setKey(t, run, goodV3)
-	if _, body := details(t, run, "Film d'essai", "2026"); !strings.Contains(body, "portrait.jpg") || f.searches.Load() != 1 {
-		t.Fatal(f.searches.Load(), body)
 	}
 }
 
