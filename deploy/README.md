@@ -35,6 +35,19 @@ sudo chmod 700 <dossier-de-données>
 
 Le fichier `instance.json` reste lisible par toutes les versions. Plus tard, quand Mosaune aura une vraie base de données, le retour arrière devra être vérifié séparément pour chaque changement de format.
 
+## Version 0.11.0 : liste de recherche unifiée, homonymes TMDB
+
+Passer à `0.11.0`. Même volume. Retour arrière possible vers `0.10.0` sans rien perdre : aucun format de données ne change.
+
+1. **Version.** L’accueil affiche `0.11.0` ; « Démarrage précédent » donne `0.10.0`. Films et TMDB sont toujours installés et en marche.
+2. **Sources cochées.** Depuis la page Films, ouvrir le filtre de recherche : TMDB est coché (remplace le point 4 de la 0.10.0). Depuis l’accueil, toutes les sources restent cochées.
+3. **Une seule liste.** Taper le titre d’un film de la bibliothèque : il apparaît en premier, avec une petite coche près du titre, sans sections « Bibliothèque » ni « Sur TMDB ». Les autres résultats rappellent « TMDB » sous le titre.
+4. **Un film, une ligne.** Chercher un film associé à TMDB dont le titre local diffère (par exemple « Fast X ») : une seule ligne, avec le titre et l’affiche de la bibliothèque, qui ouvre sa fiche.
+5. **Défilement.** Avec beaucoup de résultats : pas de barre visible ; la molette, le doigt et les flèches du clavier font défiler.
+6. **Fiche d’un film hors bibliothèque.** Ouvrir un résultat TMDB sans coche : la page dit « Pas dans la bibliothèque. », ou signale sans lien un film de même titre pas encore associé.
+
+À rapporter : un film en double dans la liste, une coche sur un film absent, un écran blanc, une recherche plus lente qu’en 0.10.0.
+
 ## Version 0.10.0 : correctifs de revue, crédits TMDB
 
 Passer à `0.10.0`. Même volume. Retour arrière possible vers `0.9.0` sans rien perdre : aucun format de données ne change.
