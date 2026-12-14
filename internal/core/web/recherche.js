@@ -64,16 +64,27 @@ function adresse(form) {
 
 // Une nouvelle saisie rend aussitôt la recherche précédente caduque, avant
 // même le départ de la suivante : sa réponse, réussie ou non, est ignorée,
-// et ses résultats encore affichés ne peuvent plus être choisis au clavier
-// (data-perimee) jusqu'à l'arrivée des nouveaux.
+// et ses résultats encore affichés deviennent inertes jusqu'à l'arrivée des
+// nouveaux : ni clic, ni clavier, ni « Voir tous les résultats » ne mènent
+// plus aux anciennes adresses. Entrée dans le champ cherche le texte actuel.
+function perimer(liste) {
+  liste.dataset.perimee = "";
+  liste.inert = true;
+  liste.setAttribute("aria-busy", "true");
+}
+
+function rafraichir(liste) {
+  delete liste.dataset.perimee;
+  liste.inert = false;
+}
+
 function invalider(p) {
   numero++;
   enCours?.abort();
   enCours = null;
   const liste = p.querySelector(".mosaune-recherche-resultats");
   if (liste.childElementCount) {
-    liste.dataset.perimee = "";
-    liste.setAttribute("aria-busy", "true");
+    perimer(liste);
   }
   activer(p, null);
 }
@@ -107,21 +118,21 @@ async function chercher(p) {
     if (moi !== numero || controle.signal.aborted || !p.isConnected) return;
     enCours = null;
     liste.removeAttribute("aria-busy");
-    delete liste.dataset.perimee;
+    rafraichir(liste);
     liste.replaceChildren(ligne("mosaune-recherche-vide", "La recherche n’a pas abouti."));
     return;
   }
   if (moi !== numero || !p.isConnected) return;
   enCours = null;
   liste.removeAttribute("aria-busy");
-  delete liste.dataset.perimee;
+  rafraichir(liste);
   afficher(p, liste, donnees);
 }
 
 function vider(p, liste) {
   liste.replaceChildren();
   liste.removeAttribute("aria-busy");
-  delete liste.dataset.perimee;
+  rafraichir(liste);
   champ(p).setAttribute("aria-expanded", "false");
   champ(p).removeAttribute("aria-activedescendant");
 }

@@ -100,13 +100,15 @@ export class Page {
     await this.envoyer("Input.dispatchKeyEvent", { type: "keyUp", key, code: key, windowsVirtualKeyCode: code });
   }
 
-  // Clic réel au centre de l’élément.
-  async cliquer(element) {
+  // Clic réel au centre de l’élément. Avec { cache: true }, le clic a lieu
+  // même si l’élément ne reçoit pas les clics (inerte) : on vérifie alors
+  // qu’il ne se passe rien.
+  async cliquer(element, { cache = false } = {}) {
     const r = await this.eval(`(() => { const e = ${element}; if (!e) return null; e.scrollIntoView({block: "nearest"}); const b = e.getBoundingClientRect();
       const x = b.left + b.width / 2, y = b.top + b.height / 2, p = document.elementFromPoint(x, y);
       return {x, y, w: b.width, cache: p && !e.contains(p) ? p.outerHTML.slice(0, 160) : ""}; })()`);
     if (!r || r.w === 0) echec(this.titre, `élément introuvable ou invisible : ${element}`);
-    if (r.cache) echec(this.titre, `élément caché par un autre : ${element} sous ${r.cache}`);
+    if (r.cache && !cache) echec(this.titre, `élément caché par un autre : ${element} sous ${r.cache}`);
     await this.envoyer("Input.dispatchMouseEvent", { type: "mouseMoved", x: r.x, y: r.y });
     await this.envoyer("Input.dispatchMouseEvent", { type: "mousePressed", x: r.x, y: r.y, button: "left", clickCount: 1 });
     await this.envoyer("Input.dispatchMouseEvent", { type: "mouseReleased", x: r.x, y: r.y, button: "left", clickCount: 1 });

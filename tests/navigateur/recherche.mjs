@@ -85,6 +85,8 @@ try {
     await page.aller(`${base}/page-recherche`);
     await page.touche("/");
     await page.jusqua(`document.activeElement?.name === "q"`, "le panneau s’ouvre au clavier");
+    // L’ouverture sélectionne encore le champ juste après (événement toggle).
+    await attendre(150);
   }
   async function remplacer(texte) {
     await page.eval(`document.querySelector('input[name="q"]').select(), true`);
@@ -112,6 +114,27 @@ try {
   await remplacer("note");
   await page.jusqua(`${titres} === "Résultat note"`, "panneau : résultats avec une note");
   page.verifier(await page.eval(`${RES}.querySelector('.mosaune-recherche-note[role="status"]')?.textContent.startsWith("Année de début invalide")`), "panneau : la note du serveur est affichée");
+
+  // Pendant l’attente d’une nouvelle saisie, les anciens liens sont inertes :
+  // un clic sur un ancien film ou l’activation au clavier de « Voir tous les
+  // résultats » ne mènent nulle part. La nouvelle réponse les remplace.
+  await remplacer("vite");
+  await page.jusqua(`${titres} === "Résultat vite" && !${RES}.inert`, "panneau : résultats de « vite »");
+  await remplacer("lent");
+  await page.jusqua(`${RES}.inert`, "panneau : anciens résultats inertes dès la saisie");
+  await page.cliquer(`${RES}.querySelector(".mosaune-resultat")`, { cache: true });
+  await attendre(250);
+  page.verifier((await page.eval(`location.pathname`)) === "/page-recherche", "panneau : un clic sur un ancien film pendant l’attente ne l’ouvre pas", await page.eval(`location.href`));
+  const tout = `${RES}.querySelector(".mosaune-resultats-tout")`;
+  page.verifier(!(await page.eval(`(${tout}.focus(), document.activeElement === ${tout})`)), "panneau : « Voir tous les résultats » ne prend pas le focus pendant l’attente");
+  await page.touche("Enter");
+  await attendre(250);
+  page.verifier((await page.eval(`location.pathname`)) === "/page-recherche", "panneau : Entrée n’active pas l’ancien lien global", await page.eval(`location.href`));
+  await page.jusqua(`${titres} === "Résultat lent" && !${RES}.inert`, "panneau : la nouvelle réponse remplace les anciens liens", LENT + 3000);
+  page.verifier(await page.eval(`${tout}.getAttribute("href") === "/recherche?q=lent"`), "panneau : « Voir tous les résultats » mène à la recherche actuelle");
+  await page.cliquer(`${RES}.querySelector(".mosaune-resultat")`);
+  await page.jusqua(`location.pathname === "/resultat/lent"`, "panneau : le nouveau résultat s’ouvre au clic");
+  await panneau();
 
   // 3. Un choix fait au clavier n’est plus ouvert par Entrée dès que la
   // saisie change : Entrée mène à la recherche complète du nouveau texte.
