@@ -592,7 +592,18 @@ func TestReference(t *testing.T) {
 	if code != 200 || strings.Contains(body, "data-onglet") {
 		t.Fatal(code, body)
 	}
-	// Not matched yet: compared by title and year.
+	// Not matched yet: a file of that title is mentioned, without a link
+	// (#19: a homonym on TMDB would open the same file).
+	_, body = fiche(t, run, "reference=42"+externe)
+	has(t, body, `<p class="mosaune-bibliotheque" data-absent>Un film de la bibliothèque porte ce titre, mais n’est pas encore associé à cette fiche.</p>`)
+	if strings.Contains(body, `href="/x/films/fiche/a"`) {
+		t.Fatal(body)
+	}
+	// Matched by the automatic choice: the link.
+	gap := resolveGap
+	resolveGap = 0
+	t.Cleanup(func() { resolveGap = gap })
+	run.resolvePass(context.Background())
 	_, body = fiche(t, run, "reference=42"+externe)
 	has(t, body, `<a href="/x/films/fiche/a">ouvrir sa fiche</a>`)
 	lib.remove("a")
@@ -1037,6 +1048,57 @@ func TestSearchHomonyms(t *testing.T) {
 	items, _ = run.Search(context.Background(), "homonyme", 8)
 	if len(items) != 2 || !items[0].InLibrary || items[0].Href != entry(t, lib, "films/a").Href || items[1].InLibrary || items[1].Href == items[0].Href {
 		t.Fatalf("%+v", items)
+	}
+}
+
+// #19, the pages: two TMDB films of the same title and year, one file of
+// that title. Before the match, neither page links to the file; once the
+// automatic choice matched it to the first, only that page does.
+func TestReferenceHomonyms(t *testing.T) {
+	gap := resolveGap
+	resolveGap = 0
+	t.Cleanup(func() { resolveGap = gap })
+	f := newFake(t)
+	films := []searchResult{
+		{ID: 101, Title: "Film homonyme", ReleaseDate: "2023-02-01"},
+		{ID: 202, Title: "Film homonyme", ReleaseDate: "2023-12-01"},
+	}
+	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		switch req.URL.Path {
+		case "/3/search/movie":
+			json.NewEncoder(w).Encode(map[string]any{"results": films})
+		case "/3/movie/101":
+			json.NewEncoder(w).Encode(films[0])
+		case "/3/movie/202":
+			json.NewEncoder(w).Encode(films[1])
+		default:
+			f.serve(w, req)
+		}
+	}))
+	t.Cleanup(upstream.Close)
+	lib := &services{}
+	lib.add("a", "Film homonyme", 2023)
+	run := start(t, f, t.TempDir(), lib)
+	run.client.api = upstream.URL
+	setKey(t, run, goodV3)
+	link := `href="` + entry(t, lib, "films/a").Href + `"`
+	for _, id := range []string{"101", "202"} {
+		code, body := fiche(t, run, "reference="+id)
+		if code != 200 || !strings.Contains(body, "pas encore associé") || strings.Contains(body, link) {
+			t.Fatalf("before the match, %s: %d %s", id, code, body)
+		}
+	}
+	run.resolvePass(context.Background())
+	if _, body := fiche(t, run, "reference=101"); !strings.Contains(body, link) {
+		t.Fatal("after the match, 101:", body)
+	}
+	if _, body := fiche(t, run, "reference=202"); strings.Contains(body, link) || strings.Contains(body, "pas encore associé") {
+		t.Fatal("after the match, 202:", body)
+	}
+	hits, err := run.Search(context.Background(), "homonyme", 8)
+	if err != nil || len(hits) != 2 || !hits[0].InLibrary || hits[1].InLibrary {
+		t.Fatal(err, hits)
 	}
 }
 

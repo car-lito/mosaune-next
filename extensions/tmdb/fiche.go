@@ -219,11 +219,15 @@ func (r *running) referenceView(ctx context.Context, id int) view {
 	}
 	v := view{Reference: true, Note: note}
 	r.fill(&v, d, filmState{ID: id})
+	// Only a confirmed match (automatic or chosen) leads to the file: a page
+	// alone cannot tell two TMDB films of the same title and year apart, and
+	// both would open the same file. A file of that title not matched yet is
+	// only mentioned.
 	byID, loose := r.library()
 	if e, ok := byID[id]; ok {
 		v.Library = &e
-	} else if e, ok := findLoose(loose, d.Title, d.OriginalTitle, v.Year); ok {
-		v.Library = &e
+	} else if _, ok := findLoose(loose, d.Title, d.OriginalTitle, v.Year); ok {
+		v.Unmatched = true
 	}
 	return v
 }
@@ -238,11 +242,13 @@ type view struct {
 	Externe  string // page of the films not in the library, "" for TMDB's site
 
 	// Element: a film of the library, with its edit tabs. Reference: any
-	// TMDB film; Library is set when the library has it.
+	// TMDB film; Library is set when a film of the library is matched to
+	// it, Unmatched when one of the same title and year is not matched yet.
 	Element     string
 	Version     string // of the entry, sent back by the forms
 	Reference   bool
 	Library     *extension.Entry
+	Unmatched   bool
 	Revision    int
 	Manual      bool
 	HasKey      bool
@@ -716,8 +722,10 @@ var fragmentTemplate = template.Must(template.New("fragment").Funcs(template.Fun
 {{- with .Rating}}<li><span class="mosaune-note" data-icone="note" title="Note des membres de TMDB : {{$.RatingLabel}}">{{.}}<span class="mosaune-note-source"><span class="mosaune-invisible">sur 10, note </span>TMDB</span></span></li>{{end}}
 </ul>
 {{- if .Reference}}
-{{- with .Library}}
-<p class="mosaune-bibliotheque" data-icone="present" data-present><span>Dans la bibliothèque : <a href="{{.Href}}">ouvrir sa fiche</a></span></p>
+{{- if .Library}}
+<p class="mosaune-bibliotheque" data-icone="present" data-present><span>Dans la bibliothèque : <a href="{{.Library.Href}}">ouvrir sa fiche</a></span></p>
+{{- else if .Unmatched}}
+<p class="mosaune-bibliotheque" data-absent>Un film de la bibliothèque porte ce titre, mais n’est pas encore associé à cette fiche.</p>
 {{- else}}
 <p class="mosaune-bibliotheque" data-absent>Pas dans la bibliothèque.</p>
 {{- end}}
