@@ -45,6 +45,9 @@
   --mosaune-lien: var(--mosaune-accent);
   --mosaune-focus: Highlight;
   --mosaune-alerte: color-mix(in srgb, var(--mosaune-accent) 14%, var(--mosaune-surface));
+  /* Plaque sombre sous un logo de tiers (crédits), qui garde ses couleurs :
+     le texte en thème clair, le fond en thème sombre. */
+  --mosaune-plaque-marque: light-dark(var(--mosaune-texte), var(--mosaune-fond));
 
   --mosaune-barre-fond: var(--mosaune-surface);
   --mosaune-barre-texte: var(--mosaune-texte);
@@ -1305,3 +1308,13 @@ html[data-mosaune-lecteur="grand"] {
 @media (prefers-reduced-motion: reduce) {
   .mosaune-notification { transition: none; translate: none; }
 }
+
+/* Crédits : le logo d’un tiers, à ses couleurs et sans déformation, plus
+   discret que la marque de Mosaune. */
+.mosaune-credits-logo {
+  display: inline-flex;
+  padding: 0.55rem 0.8rem;
+  border-radius: var(--mosaune-rayon);
+  background: var(--mosaune-plaque-marque);
+}
+.mosaune-credits-logo img { display: block; height: 1.1rem; width: auto; }

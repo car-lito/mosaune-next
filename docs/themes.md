@@ -30,7 +30,7 @@ Chaque couleur peut être donnée pour les deux modes avec `light-dark(clair, so
 | Famille | Jetons |
 |---|---|
 | Polices | `--mosaune-police`, `--mosaune-police-titres`, `--mosaune-titres-graisse`, `--mosaune-titres-casse` |
-| Couleurs | `--mosaune-fond`, `--mosaune-surface`, `--mosaune-surface-2`, `--mosaune-texte`, `--mosaune-texte-doux`, `--mosaune-bordure`, `--mosaune-accent`, `--mosaune-sur-accent`, `--mosaune-second`, `--mosaune-lien`, `--mosaune-focus`, `--mosaune-alerte` |
+| Couleurs | `--mosaune-fond`, `--mosaune-surface`, `--mosaune-surface-2`, `--mosaune-texte`, `--mosaune-texte-doux`, `--mosaune-bordure`, `--mosaune-accent`, `--mosaune-sur-accent`, `--mosaune-second`, `--mosaune-lien`, `--mosaune-focus`, `--mosaune-alerte`, `--mosaune-plaque-marque` (plaque sombre sous un logo de tiers dans les crédits) |
 | Barre latérale | `--mosaune-barre-fond`, `--mosaune-barre-texte`, `--mosaune-barre-survol`, `--mosaune-barre-actif`, `--mosaune-barre-actif-texte`, `--mosaune-barre-largeur`, `--mosaune-barre-largeur-reduite`, `--mosaune-barre-rayon` |
 | Fenêtres | `--mosaune-voile` (derrière une fenêtre ouverte) |
 | Formes | `--mosaune-rayon`, `--mosaune-rayon-bouton`, `--mosaune-rayon-carte`, `--mosaune-rayon-affiche`, `--mosaune-espace`, `--mosaune-marge`, `--mosaune-ombre`, `--mosaune-affiche-largeur`, `--mosaune-portrait-taille` ; facultatifs : `--mosaune-rayon-lecture`, `--mosaune-rayon-portrait` (rond par défaut), `--mosaune-fond-opacite` (image de fond d’une fiche) |

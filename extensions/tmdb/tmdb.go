@@ -24,7 +24,10 @@ import (
 
 const keyFile = "cle.json"
 
-//go:embed web/fiche.js
+// tmdb-logo.svg is the approved TMDB logo "Alt short (blue)", unchanged, from
+// https://www.themoviedb.org/about/logos-attribution, for the credits only.
+//
+//go:embed web/fiche.js web/tmdb-logo.svg
 var embedded embed.FS
 
 var webFiles, _ = fs.Sub(embedded, "web")
@@ -99,6 +102,7 @@ func (t tmdb) Start(env extension.Env) (extension.Running, error) {
 	r.mux.HandleFunc("POST /films/choix", r.chooseImage)
 	r.mux.HandleFunc("GET /affiche/{size}/{file}", r.poster)
 	r.mux.Handle("GET /fiche.js", extension.StaticFiles(webFiles))
+	r.mux.Handle("GET /tmdb-logo.svg", extension.StaticFiles(webFiles))
 	ctx, stop := context.WithCancel(context.Background())
 	r.stop = stop
 	if t.resolveEvery > 0 {
@@ -366,7 +370,13 @@ var settingsTemplate = extension.Page("settings", template.FuncMap{
 <p>TMDB complète la fiche de chaque film : résumé, affiche, genres, réalisation, distribution. Il faut une clé personnelle, gratuite, créée dans les réglages d’un compte TMDB (« API »). Mosaune accepte la clé API ou le jeton d’accès en lecture.</p>
 <p>Avec une clé, Mosaune cherche peu à peu, en arrière-plan, la fiche TMDB de chaque film de la bibliothèque : les films suggérés savent ainsi lesquels sont déjà là.</p>
 <p>La clé reste dans le volume de Mosaune, n’est jamais réaffichée et part avec l’extension si on la retire. Seuls api.themoviedb.org et image.tmdb.org sont appelés.</p>
-{{attribution}}
+<p>La clé gratuite de TMDB n’autorise qu’un usage non commercial, avec mention de TMDB comme source. Un usage commercial demande une licence auprès de TMDB.</p>
 </section>
 </div>
+<section id="credits" class="mosaune-section" aria-labelledby="credits-titre">
+<h2 id="credits-titre">Crédits</h2>
+<p><a class="mosaune-credits-logo" href="https://www.themoviedb.org/" target="_blank" rel="noopener noreferrer"><img src="{{.Prefix}}tmdb-logo.svg" alt="The Movie Database (TMDB)" width="137" height="18"></a></p>
+<p lang="en">This product uses the TMDB API but is not endorsed or certified by TMDB.</p>
+<p>Ce produit utilise l’API de TMDB sans être approuvé ni certifié par TMDB. Données et images des fiches : The Movie Database (TMDB).</p>
+</section>
 {{- template "fin" .Shell}}`)

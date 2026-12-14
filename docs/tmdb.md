@@ -2,7 +2,12 @@
 
 L’extension `tmdb` (`extensions/tmdb`) complète la fiche locale d’un film avec les données de TMDB : titre, titre original, date de sortie, durée, genres, réalisation, distribution avec photos, note, résumé, affiche et image de fond. Elle remplit les emplacements que la page de Films déclare (voir `extension.FilmDetails`). Elle fournit la capacité `fiche-film@2` : la version 2, depuis la 0.8.0, désigne le film par sa référence dans l’index du noyau ; un fournisseur de l’ancienne version (`fiche-film`, titre et année) n’est plus choisi. Films ne l’exige pas : sans elle, ou sans clé, la fiche locale et la lecture restent identiques.
 
-This product uses the TMDB API but is not endorsed or certified by TMDB. La mention figure sur la page de réglages et sous chaque fiche, avec un lien vers TMDB.
+## Crédits et conditions de TMDB
+
+- La page de l’extension (`/x/tmdb/`) a une section **Crédits** : le logo approuvé de TMDB, la mention demandée par TMDB et sa traduction. Le logo est « Alt short (blue) » de la page officielle [Logos & Attribution](https://www.themoviedb.org/about/logos-attribution), intégré sans modification (`extensions/tmdb/web/tmdb-logo.svg` ; son SHA-256 est celui qui figure dans le nom du fichier chez TMDB, vérifié par `TestCredits`). Il est servi par Mosaune, sans clé ni appel extérieur. Plus discret que la marque de Mosaune, il est posé sur une plaque sombre (jeton `--mosaune-plaque-marque`) pour rester lisible dans chaque thème sans changer ses couleurs.
+- Mention : « This product uses the TMDB API but is not endorsed or certified by TMDB. » Elle figure dans les crédits et, en petit, sous chaque fiche, avec un lien vers TMDB.
+- La clé gratuite de TMDB n’autorise qu’un **usage non commercial**, avec mention de TMDB comme source des données et des images. Un usage commercial demande une licence auprès de TMDB. Mosaune ne fournit aucune clé : chacun utilise la sienne, à ces conditions.
+- Le logo de TMDB reste la propriété de TMDB ; sa présence dans le dépôt sert seulement à cette attribution.
 
 ## Clé
 

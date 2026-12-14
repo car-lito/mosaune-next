@@ -2,6 +2,8 @@ package tmdb
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"fmt"
 	"io"
@@ -296,6 +298,33 @@ func TestParseKey(t *testing.T) {
 		if kind != "" && k.Value != strings.TrimSpace(in) {
 			t.Errorf("%q changed to %q", in, k.Value)
 		}
+	}
+}
+
+// #18: the credits of the extension show the approved TMDB logo, served by
+// Mosaune from the image, with the notice asked by TMDB; without a key and
+// without any call outside.
+func TestCredits(t *testing.T) {
+	f := newFake(t)
+	run := start(t, f, t.TempDir())
+	_, body, _ := do(t, run, "GET", "/", nil)
+	has(t, body,
+		`<section id="credits" class="mosaune-section" aria-labelledby="credits-titre">`,
+		`<a class="mosaune-credits-logo" href="https://www.themoviedb.org/" target="_blank" rel="noopener noreferrer"><img src="/x/tmdb/tmdb-logo.svg" alt="The Movie Database (TMDB)" width="137" height="18"></a>`,
+		`<p lang="en">This product uses the TMDB API but is not endorsed or certified by TMDB.</p>`,
+		`usage non commercial`,
+	)
+	code, logo, h := do(t, run, "GET", "/tmdb-logo.svg", nil)
+	sum := sha256.Sum256([]byte(logo))
+	// The file of TMDB, unchanged: its name there carries this sum.
+	if code != 200 || h.Get("Content-Type") != "image/svg+xml" || hex.EncodeToString(sum[:]) != "8e7b30f73a4020692ccca9c88bafe5dcb6f8a62a4c6bc55cd9ba82bb2cd95f6c" {
+		t.Fatal(code, h, hex.EncodeToString(sum[:]))
+	}
+	if strings.Contains(logo, "<script") || strings.Contains(logo, "http://www.w3.org/1999/xlink\" xlink:href") {
+		t.Fatal("logo with script or link")
+	}
+	if n := f.searches.Load() + f.movies.Load() + f.byV3.Load() + f.byToken.Load() + f.images.Load(); n != 0 {
+		t.Fatal("called TMDB:", n)
 	}
 }
 
