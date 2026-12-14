@@ -433,7 +433,10 @@ body.mosaune {
 
 /* Petits écrans : la barre passe en haut et défile en largeur. */
 @media (max-width: 47.5rem) {
-  body.mosaune { grid-template-columns: minmax(0, 1fr); }
+  /* Rangées à leur hauteur, en haut : sur une page plus courte que
+     l’écran, la barre n’est pas étirée, et le contenu ne remonte pas
+     quand la page s’allonge (#21). */
+  body.mosaune { grid-template-columns: minmax(0, 1fr); align-content: start; }
   .mosaune-barre {
     position: sticky;
     z-index: 5;
@@ -884,6 +887,10 @@ button.mosaune-rond-lecture:hover { transform: scale(1.06); }
 }
 .mosaune-rond-action::before { width: 1.3rem; height: 1.3rem; }
 .mosaune-fiche-avis { grid-column: 1 / -1; margin: 0; }
+/* Colonne de l’affiche, avec les commandes dessous : le texte de la fiche,
+   quelle que soit sa longueur, ne les déplace pas. */
+.mosaune-fiche-cote { display: flex; flex-direction: column; gap: 1rem; min-width: 0; }
+.mosaune-fiche-cote .mosaune-actions { justify-content: center; margin: 0; }
 .mosaune-actions {
   display: flex;
   flex-wrap: wrap;
@@ -1186,6 +1193,8 @@ button.mosaune-rond-lecture:hover { transform: scale(1.06); }
 @media (max-width: 40rem) {
   .mosaune-fiche { grid-template-columns: minmax(0, 1fr); }
   .mosaune .mosaune-fiche-affiche { max-width: 12rem; }
+  .mosaune-fiche-cote { align-items: flex-start; }
+  .mosaune-fiche-cote .mosaune-actions { justify-content: flex-start; }
 }
 
 /* Avis d’une demande au résultat incertain (navigation avec le bandeau). */

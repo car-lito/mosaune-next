@@ -1,5 +1,10 @@
 # Historique
 
+## Prochaine version
+
+- **Commandes sous l’affiche** (#21) : sur la fiche d’un film, Lire et Modifier sont placés sous l’affiche. Un titre ou un sous-titre long, sur plusieurs lignes, ne les déplace plus à l’arrivée de la fiche, et reste lisible en entier, sur téléphone comme sur grand écran. Le logo reprend sa taille normale (la limite à la hauteur du titre de la 0.12.0 n’est plus utile).
+- **Petits écrans** : sur une page plus courte que l’écran, la barre du haut n’est plus étirée ; le contenu ne remonte plus quand la page s’allonge.
+
 ## 0.12.0 — chargement des fiches Films
 
 Aucun format de données ne change : retour arrière possible vers la 0.11.0.

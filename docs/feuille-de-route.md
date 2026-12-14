@@ -4,7 +4,7 @@ Ce qui vient ensuite, dans l’ordre. Les versions publiées sont dans le [CHANG
 
 ## En cours
 
-- **Titre long sur petit écran** (#21) : garder Lire et Modifier en place quand la fiche arrive, avec le titre entier lisible.
+- **Titre long sur petit écran** (#21) : commandes sous l’affiche, titre entier lisible (en revue).
 
 Fait en 0.12.0 : chargement des fiches Films ([tmdb.md](tmdb.md#dans-la-page-dun-film)).
 

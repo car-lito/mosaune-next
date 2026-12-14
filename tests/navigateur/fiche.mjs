@@ -173,7 +173,7 @@ try {
   const logo = await page.eval(`(() => { const b = ${LOGO}.getBoundingClientRect(); return { l: Math.round(b.width), h: Math.round(b.height), alt: ${LOGO}.alt }; })()`);
   page.verifier(await page.eval(ferme), "grand logo : lecteur fermé");
   page.verifier(JSON.stringify(await page.eval(BOUTONS)) === JSON.stringify(avantLogo), "grand logo : Lire et Modifier n’ont pas bougé", [avantLogo, await page.eval(BOUTONS)]);
-  page.verifier(logo.h >= 30 && logo.l >= 60 && logo.alt === "Titre TMDB", `grand logo : lisible (${logo.l} × ${logo.h}), à la hauteur du titre`, logo);
+  page.verifier(logo.h >= 30 && logo.l >= 60 && logo.alt === "Titre TMDB", `grand logo : lisible (${logo.l} × ${logo.h})`, logo);
 
   await mode("lent=16000&affiche=ok");
   await page.aller(`${base}${adresse}`);
@@ -183,6 +183,25 @@ try {
   page.verifier(await page.eval(ferme), "expiration : lecteur fermé");
   page.verifier((await page.eval(ATTENTE)) === 0 && (await page.eval(SOUS)) === "", "expiration : indicateur retiré, sous-titre vide");
   page.verifier(JSON.stringify(await page.eval(BOUTONS)) === JSON.stringify(avantExpiration), "expiration : Lire et Modifier n’ont pas bougé", [avantExpiration, await page.eval(BOUTONS)]);
+  // 6. (#21) Titre et sous-titre longs, en fenêtre étroite (390 × 844) puis
+  // large, lecteur fermé : Lire et Modifier ne bougent pas, le titre et le
+  // sous-titre se lisent en entier.
+  const TITRE_LONG = "Le Seigneur des anneaux : La Communauté de l’anneau";
+  for (const [nom, taille] of [["étroite", { width: 390, height: 844, deviceScaleFactor: 1, mobile: true }], ["large", null]]) {
+    if (taille) await page.envoyer("Emulation.setDeviceMetricsOverride", taille);
+    else await page.envoyer("Emulation.clearDeviceMetricsOverride");
+    await mode("lent=1000&affiche=ok&long=1");
+    await page.aller(`${base}${adresse}`);
+    await page.jusqua(`window.__attenteVue`, `titre long, fenêtre ${nom} : indicateur visible`, 1000);
+    const avantLong = await page.eval(BOUTONS);
+    await charge();
+    await page.jusqua(`${AFFICHE}?.complete`, "affiche posée");
+    const titre = await page.eval(`(() => { const h = ${H1}, s = document.querySelector("[data-mosaune-fiche-sous-titre]");
+      return { texte: h.textContent, lignes: Math.round(h.getBoundingClientRect().height / parseFloat(getComputedStyle(h).lineHeight)), coupe: h.scrollWidth > h.clientWidth + 1 || s.scrollWidth > s.clientWidth + 1 || getComputedStyle(h).textOverflow === "ellipsis", sous: s.textContent }; })()`);
+    page.verifier(await page.eval(ferme), `titre long, fenêtre ${nom} : lecteur fermé`);
+    page.verifier(JSON.stringify(await page.eval(BOUTONS)) === JSON.stringify(avantLong), `titre long, fenêtre ${nom} : Lire et Modifier n’ont pas bougé`, [avantLong, await page.eval(BOUTONS)]);
+    page.verifier(titre.texte === TITRE_LONG && titre.sous.includes("Fellowship of the Ring") && !titre.coupe, `titre long, fenêtre ${nom} : titre (${titre.lignes} lignes) et sous-titre entiers`, titre);
+  }
   await mode("");
   console.log("Chargement de la fiche : réussi.");
 } finally {

@@ -102,7 +102,13 @@ type running struct {
 	echec   atomic.Bool
 	affiche atomic.Value
 	grand   atomic.Bool // a logo of 500 × 220 in place of the title
+	long    atomic.Bool // a long title and subtitle (#21)
 }
+
+const (
+	longTitre     = "Le Seigneur des anneaux : La Communauté de l’anneau"
+	longSousTitre = "Réalisé par Une Réalisatrice, Un Autre Réalisateur et Encore Quelqu’un · The Lord of the Rings: The Fellowship of the Ring"
+)
 
 // A logo of 500 × 220, for the test of the title's height (#20).
 const grandLogo = `<svg xmlns="http://www.w3.org/2000/svg" width="500" height="220" viewBox="0 0 500 220"><rect width="500" height="220" rx="24" fill="gray"/></svg>`
@@ -131,6 +137,7 @@ func (r *running) ServeHTTP(w http.ResponseWriter, req *http.Request) {
 		r.echec.Store(q.Get("echec") == "1")
 		r.affiche.Store(q.Get("affiche"))
 		r.grand.Store(q.Get("logo") == "grand")
+		r.long.Store(q.Get("long") == "1")
 	case req.Method == http.MethodGet && req.URL.Path == "/logo-grand.svg":
 		w.Header().Set("Content-Type", "image/svg+xml")
 		fmt.Fprint(w, grandLogo)
@@ -151,6 +158,10 @@ func (r *running) ServeHTTP(w http.ResponseWriter, req *http.Request) {
 		if r.grand.Load() {
 			titre = `<img class="mosaune-fiche-logo" src="/x/faux/logo-grand.svg" alt="Titre TMDB">`
 		}
+		sousTitre := "Réalisé par Une Réalisatrice"
+		if r.long.Load() {
+			titre, sousTitre = longTitre, longSousTitre
+		}
 		image := ""
 		switch mode, _ := r.affiche.Load().(string); mode {
 		case "ok":
@@ -165,9 +176,9 @@ func (r *running) ServeHTTP(w http.ResponseWriter, req *http.Request) {
 `, image, image)
 		}
 		fmt.Fprintf(w, `<div data-mosaune-place="titre">%s</div>
-<div data-mosaune-place="sous-titre">Réalisé par Une Réalisatrice</div>
+<div data-mosaune-place="sous-titre">%s</div>
 <ul data-mosaune-place="meta"><li data-mosaune-fait="annee">2001</li><li>1 h 52</li></ul>
-<p data-fiche-chargee>Fiche fictive.</p>`, titre)
+<p data-fiche-chargee>Fiche fictive.</p>`, titre, sousTitre)
 	default:
 		http.NotFound(w, req)
 	}

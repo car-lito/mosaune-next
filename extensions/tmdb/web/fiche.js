@@ -106,15 +106,9 @@ async function remplir(el) {
   for (const morceau of el.querySelectorAll("[data-mosaune-place]")) {
     const nom = morceau.dataset.mosaunePlace;
     const place = PLACES.has(nom) ? document.querySelector(`[data-mosaune-fiche-${nom}]`) : null;
-    // Un logo prend la hauteur qu’occupait le titre, pas plus : les boutons
-    // qui suivent ne bougent pas. La place garde cette hauteur même si le
-    // logo est moins haut, ou pas encore arrivé.
+    // Les commandes de la page sont sous l’affiche (#21) : un logo garde sa
+    // taille, la hauteur du titre ne les déplace pas.
     const logo = nom === "titre" && place ? morceau.querySelector("img.mosaune-fiche-logo") : null;
-    if (logo) {
-      const hauteur = place.getBoundingClientRect().height;
-      logo.style.maxHeight = `${hauteur}px`;
-      place.style.minHeight = `${hauteur}px`;
-    }
     if (place && nom === "affiche") {
       place.querySelectorAll("img").forEach((img) => img.remove());
       place.append(...morceau.childNodes);
