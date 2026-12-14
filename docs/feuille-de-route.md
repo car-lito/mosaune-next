@@ -4,7 +4,9 @@ Ce qui vient ensuite, dans l’ordre. Les versions publiées sont dans le [CHANG
 
 ## En cours
 
-- **Chargement des fiches Films** : page locale immédiate, indicateur d’attente du noyau placé par Films, fiche et images montrées ensemble, page utilisable si TMDB échoue. Voir [tmdb.md](tmdb.md#dans-la-page-dun-film).
+- **Titre long sur petit écran** (#21) : garder Lire et Modifier en place quand la fiche arrive, avec le titre entier lisible.
+
+Fait en 0.12.0 : chargement des fiches Films ([tmdb.md](tmdb.md#dans-la-page-dun-film)).
 
 ## Ensuite
 

@@ -35,6 +35,18 @@ sudo chmod 700 <dossier-de-données>
 
 Le fichier `instance.json` reste lisible par toutes les versions. Plus tard, quand Mosaune aura une vraie base de données, le retour arrière devra être vérifié séparément pour chaque changement de format.
 
+## Version 0.12.0 : chargement des fiches Films
+
+Passer à `0.12.0`. Même volume. Retour arrière possible vers `0.11.0` sans rien perdre : aucun format de données ne change.
+
+1. **Version.** L’accueil affiche `0.12.0` ; « Démarrage précédent » donne `0.11.0`. Films et TMDB sont toujours installés et en marche.
+2. **Fiche déjà vue.** Rouvrir la fiche d’un film déjà consultée : elle s’affiche aussitôt, sans petit trait d’attente, et Lire ne bouge pas.
+3. **Fiche jamais vue.** Ouvrir un film jamais consulté : si TMDB tarde, un petit trait discret pulse sous le titre ; Lire et le retour à Films fonctionnent pendant l’attente. La fiche et l’affiche arrivent ensemble, sans déplacer Lire ni Modifier.
+4. **Logo.** Sur un film avec un logo choisi, le logo prend la place du titre sans pousser les boutons.
+5. **Croix de recherche.** Taper un mot dans la recherche : la croix pour effacer est aux couleurs du thème, en clair comme en sombre.
+
+À rapporter : un trait d’attente qui reste affiché, un bouton qui saute, une fiche plus lente qu’en 0.11.0.
+
 ## Version 0.11.0 : liste de recherche unifiée, homonymes TMDB
 
 Passer à `0.11.0`. Même volume. Retour arrière possible vers `0.10.0` sans rien perdre : aucun format de données ne change.
