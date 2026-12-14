@@ -157,6 +157,32 @@ try {
   page.verifier(!(await page.eval(AFFICHE)) && (await page.eval(`document.querySelector("[data-mosaune-fiche-affiche]").textContent.trim()`)) === "Film d'essai", "image manquante : jaquette locale gardée");
   page.verifier((await page.eval(`document.querySelector("[data-mosaune-fiche-fond]").children.length`)) === 0, "image manquante : pas de fond");
   page.verifier((await page.eval(IMAGES_CASSEES)).length === 0 && (await page.eval(ATTENTE)) === 0 && (await page.eval(SOUS)).includes("Réalisé par"), "image manquante : fiche montrée, aucune image cassée", await page.eval(IMAGES_CASSEES));
+  // 4. et 5. (#20) Lire et Modifier ne bougent pas, lecteur fermé : quand un
+  // grand logo (500 × 220) arrive à la place du titre, et quand l’attente
+  // expire (15 s) et que le sous-titre perd son indicateur.
+  const BOUTONS = `[document.querySelector("#lire"), document.querySelector('.mosaune-actions [popovertarget="modifier"]')].map((e) => { const b = e.getBoundingClientRect(); return [Math.round(b.left * 10) / 10, Math.round(b.top * 10) / 10]; })`;
+  const LOGO = `document.querySelector("[data-mosaune-fiche-titre] img.mosaune-fiche-logo")`;
+  const ferme = `!document.querySelector("mosaune-lecteur")`;
+
+  await mode("lent=1300&affiche=ok&logo=grand");
+  await page.aller(`${base}${adresse}`);
+  await page.jusqua(`window.__attenteVue`, "grand logo : indicateur visible", 1200);
+  const avantLogo = await page.eval(BOUTONS);
+  await charge();
+  await page.jusqua(`${LOGO}?.complete && ${LOGO}.naturalWidth === 500`, "grand logo posé");
+  const logo = await page.eval(`(() => { const b = ${LOGO}.getBoundingClientRect(); return { l: Math.round(b.width), h: Math.round(b.height), alt: ${LOGO}.alt }; })()`);
+  page.verifier(await page.eval(ferme), "grand logo : lecteur fermé");
+  page.verifier(JSON.stringify(await page.eval(BOUTONS)) === JSON.stringify(avantLogo), "grand logo : Lire et Modifier n’ont pas bougé", [avantLogo, await page.eval(BOUTONS)]);
+  page.verifier(logo.h >= 30 && logo.l >= 60 && logo.alt === "Titre TMDB", `grand logo : lisible (${logo.l} × ${logo.h}), à la hauteur du titre`, logo);
+
+  await mode("lent=16000&affiche=ok");
+  await page.aller(`${base}${adresse}`);
+  await page.jusqua(`window.__attenteVue`, "expiration : indicateur visible", 2000);
+  const avantExpiration = await page.eval(BOUTONS);
+  await page.jusqua(`document.querySelector("#fiche-en-ligne").textContent.includes("n’a pas pu être chargée")`, "expiration à 15 s : message", 20000);
+  page.verifier(await page.eval(ferme), "expiration : lecteur fermé");
+  page.verifier((await page.eval(ATTENTE)) === 0 && (await page.eval(SOUS)) === "", "expiration : indicateur retiré, sous-titre vide");
+  page.verifier(JSON.stringify(await page.eval(BOUTONS)) === JSON.stringify(avantExpiration), "expiration : Lire et Modifier n’ont pas bougé", [avantExpiration, await page.eval(BOUTONS)]);
   await mode("");
   console.log("Chargement de la fiche : réussi.");
 } finally {

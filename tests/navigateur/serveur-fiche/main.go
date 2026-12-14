@@ -101,7 +101,11 @@ type running struct {
 	lent    atomic.Int64
 	echec   atomic.Bool
 	affiche atomic.Value
+	grand   atomic.Bool // a logo of 500 × 220 in place of the title
 }
+
+// A logo of 500 × 220, for the test of the title's height (#20).
+const grandLogo = `<svg xmlns="http://www.w3.org/2000/svg" width="500" height="220" viewBox="0 0 500 220"><rect width="500" height="220" rx="24" fill="gray"/></svg>`
 
 // A PNG of one pixel.
 var pixel = []byte("\x89PNG\r\n\x1a\n\x00\x00\x00\rIHDR\x00\x00\x00\x01\x00\x00\x00\x01\x08\x06\x00\x00\x00\x1f\x15\xc4\x89\x00\x00\x00\rIDATx\x9cc\xf8\xff\xff?\x00\x05\xfe\x02\xfe\xa7\x35\x81\x84\x00\x00\x00\x00IEND\xaeB`\x82")
@@ -126,6 +130,10 @@ func (r *running) ServeHTTP(w http.ResponseWriter, req *http.Request) {
 		r.lent.Store(ms)
 		r.echec.Store(q.Get("echec") == "1")
 		r.affiche.Store(q.Get("affiche"))
+		r.grand.Store(q.Get("logo") == "grand")
+	case req.Method == http.MethodGet && req.URL.Path == "/logo-grand.svg":
+		w.Header().Set("Content-Type", "image/svg+xml")
+		fmt.Fprint(w, grandLogo)
 	case req.Method == http.MethodGet && req.URL.Path == "/films/fiche":
 		select {
 		case <-time.After(time.Duration(r.lent.Load()) * time.Millisecond):
@@ -139,6 +147,9 @@ func (r *running) ServeHTTP(w http.ResponseWriter, req *http.Request) {
 		titre := "Titre TMDB"
 		if r.logo.Load() {
 			titre = `<img class="mosaune-fiche-logo" src="/x/faux/logo.png" alt="Titre TMDB">`
+		}
+		if r.grand.Load() {
+			titre = `<img class="mosaune-fiche-logo" src="/x/faux/logo-grand.svg" alt="Titre TMDB">`
 		}
 		image := ""
 		switch mode, _ := r.affiche.Load().(string); mode {

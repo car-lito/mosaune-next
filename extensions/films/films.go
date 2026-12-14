@@ -504,7 +504,7 @@ var detailTemplate = extension.Page("detail", funcs, `
 {{- end}}
 <div class="mosaune-fiche-corps">
 <h1 id="title" data-mosaune-fiche-titre{{if .Film.Custom}} data-mosaune-personnalise{{end}}>{{.Film.Title}}</h1>
-<p class="mosaune-fiche-sous-titre" data-mosaune-fiche-sous-titre>{{if .Details}}{{template "attente" "Chargement de la fiche…"}}{{end}}</p>
+<p class="mosaune-fiche-sous-titre" data-mosaune-fiche-sous-titre{{if .Details}} data-mosaune-reserve{{end}}>{{if .Details}}{{template "attente" "Chargement de la fiche…"}}{{end}}</p>
 <ul class="mosaune-fiche-meta" data-mosaune-fiche-meta>
 {{- if .Film.Custom}}<li data-mosaune-fait="annee" data-mosaune-personnalise{{if not .Film.Year}} hidden{{end}}>{{with .Film.Year}}{{.}}{{end}}</li>
 {{- else if .Film.Year}}<li data-mosaune-fait="annee">{{.Film.Year}}</li>{{end}}

@@ -836,6 +836,9 @@ button.mosaune-rond-lecture:hover { transform: scale(1.06); }
 .mosaune-fiche-corps h1 { margin-bottom: 0.4rem; font-size: clamp(2rem, 3.6vw, 3.1rem); }
 .mosaune-fiche-sous-titre { margin: 0 0 0.6rem; color: var(--mosaune-texte-doux); }
 .mosaune-fiche-sous-titre:empty { display: none; }
+/* Ligne réservée par la page pour un sous-titre attendu : elle reste, même
+   vide, pour que les boutons qui suivent ne bougent pas. */
+.mosaune-fiche-sous-titre[data-mosaune-reserve] { display: block; min-height: 1lh; }
 .mosaune-fiche-meta {
   display: flex;
   flex-wrap: wrap;
