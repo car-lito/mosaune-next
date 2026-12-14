@@ -672,10 +672,16 @@ func (e *Extensions) Sources() []extension.Source {
 	list := e.hold(context.Background(), isSearcher)
 	out := make([]extension.Source, 0, len(list))
 	for _, h := range list {
-		out = append(out, extension.Source{ID: h.id, Name: h.run.(extension.Searcher).SearchName()})
+		out = append(out, extension.Source{ID: h.id, Name: sourceName(h)})
 		h.release()
 	}
 	return out
+}
+
+// sourceName is the name a Searcher gives, made safe to show (cleanLabel);
+// its identifier when empty.
+func sourceName(h held) string {
+	return cleanLabel(h.run.(extension.Searcher).SearchName(), maxSourceName, h.id)
 }
 
 // sourceResults are the results of one Searcher.
@@ -706,7 +712,7 @@ func (e *Extensions) searchSources(ctx context.Context, ids map[string]bool, tex
 			continue
 		}
 		calls = append(calls, h)
-		out = append(out, sourceResults{Source: extension.Source{ID: h.id, Name: h.run.(extension.Searcher).SearchName()}, Problem: "pas de réponse à temps"})
+		out = append(out, sourceResults{Source: extension.Source{ID: h.id, Name: sourceName(h)}, Problem: "pas de réponse à temps"})
 	}
 	answers := make(chan answer, len(calls))
 	deadline, stop := context.WithTimeout(ctx, wait)
@@ -726,7 +732,7 @@ func (e *Extensions) searchSources(ctx context.Context, ids map[string]bool, tex
 				// Too late, or cancelled: whatever came back is not kept.
 				res.Problem = "pas de réponse à temps"
 			case err != nil:
-				res.Problem = err.Error()
+				res.Problem = cleanLabel(err.Error(), maxSourceProblem, "erreur de la source")
 			default:
 				res.Results = keepResults(found, limit)
 			}

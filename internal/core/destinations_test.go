@@ -2,8 +2,11 @@ package core
 
 import (
 	"context"
+	"errors"
 	"strings"
 	"testing"
+	"time"
+	"unicode/utf8"
 
 	"mosaune/internal/extension"
 )
@@ -26,7 +29,7 @@ func TestLocalPath(t *testing.T) {
 	for _, in := range []string{
 		"", "x/films", "//exemple.org/a", "/\\exemple.org/a", "/\t/exemple.org", "/\n/exemple.org",
 		"https://exemple.org/a", "javascript:alert(1)", "/x/../admin", "/x/./a", "/x/%2e%2e/admin",
-		"/a b", "/a\"b", "/a<b", "/a'b", "/a`b", "/a#frag", "/a b", "/a\x7fb", "/" + strings.Repeat("a", 2100),
+		"/a b", "/a\"b", "/a<b", "/a'b", "/a`b", "/a#frag", "/a\u2028b", "/a\x7fb", "/" + strings.Repeat("a", 2100),
 		"/a?b=%zz", string([]byte{'/', 0xff}),
 	} {
 		if got, ok := localPath(in); ok {
@@ -36,7 +39,7 @@ func TestLocalPath(t *testing.T) {
 }
 
 func TestExternalURL(t *testing.T) {
-	for _, in := range []string{"https://www.themoviedb.org/movie/42", "https://exemple.org:8443/a?b=c#d"} {
+	for _, in := range []string{"https://www.themoviedb.org/movie/42", "https://exemple.org:8443/a?b=c#d", "https://exemple.org:443/", "https://exemple.org:1/", "https://exemple.org:65535/"} {
 		if got, ok := externalURL(in); !ok || got != in {
 			t.Errorf("%q: %q %v", in, got, ok)
 		}
@@ -46,10 +49,69 @@ func TestExternalURL(t *testing.T) {
 		"https://exe_mple.org/", "https://-a.org/", "https://exemple.org:abc/", "https://exemple.org/a b",
 		"https://exemple.org/\x00", "https:exemple.org", "javascript://exemple.org/%0aalert(1)", "//exemple.org/",
 		"https://exemple.org\\@autre.org/", "https://" + strings.Repeat("a", 64) + ".org/",
+		// Ports a browser refuses (#13).
+		"https://exemple.org:65536/", "https://exemple.org:99999/", "https://exemple.org:0/", "https://exemple.org:/",
+		"https://exemple.org:123456/",
 	} {
 		if got, ok := externalURL(in); ok {
 			t.Errorf("%q accepted as %q", in, got)
 		}
+	}
+}
+
+func TestCleanLabel(t *testing.T) {
+	for in, want := range map[string]string{
+		"TMDB":                         "TMDB",
+		"  Ma\tsource\n\u2028X ":       "Ma source X",
+		"\x00\x1b[31m":                 "[31m",
+		string([]byte{'a', 0xff, 'b'}): "a b",
+		"":                             "repli",
+		"\n\t":                         "repli",
+		strings.Repeat("é", 70):        strings.Repeat("é", 59) + "…",
+	} {
+		if got := cleanLabel(in, 60, "repli"); got != want {
+			t.Errorf("%q: %q, want %q", in, got, want)
+		}
+	}
+}
+
+// labelled is a source whose name and error come from the test.
+type labelled struct {
+	probeRun
+	name string
+	err  error
+}
+
+func (l labelled) SearchName() string { return l.name }
+func (l labelled) Search(context.Context, string, int) ([]extension.Result, error) {
+	return nil, l.err
+}
+
+type labelledExt struct{ labelled }
+
+func (l labelledExt) Manifest() extension.Manifest {
+	return extension.Manifest{ID: l.id, Name: "Sonde " + l.id}
+}
+func (l labelledExt) Start(extension.Env) (extension.Running, error) { return l.labelled, nil }
+
+// The name and the error a source gives are bounded and without control
+// characters wherever they are shown (#13).
+func TestSourceLabelsCleaned(t *testing.T) {
+	long := strings.Repeat("panne ", 100)
+	exts := open(t,
+		labelledExt{labelled{probeRun: probeRun{id: "bavarde"}, name: "Ma\nsource\x1b" + strings.Repeat("x", 100), err: errors.New("échec\r\n" + long)}},
+		labelledExt{labelled{probeRun: probeRun{id: "muette"}, name: "\t", err: errors.New("\x00")}},
+	)
+	src := exts.Sources()
+	if len(src) != 2 || !strings.HasPrefix(src[0].Name, "Ma source x") || utf8.RuneCountInString(src[0].Name) != maxSourceName || src[1].Name != "muette" {
+		t.Fatalf("%+v", src)
+	}
+	res := exts.searchSources(context.Background(), map[string]bool{"bavarde": true, "muette": true}, "x", 5, time.Second)
+	if len(res) != 2 || !strings.HasPrefix(res[0].Problem, "échec panne") || utf8.RuneCountInString(res[0].Problem) != maxSourceProblem || strings.ContainsAny(res[0].Problem, "\r\n") {
+		t.Fatalf("%q", res[0].Problem)
+	}
+	if res[1].Problem != "erreur de la source" || res[1].Source.Name != "muette" {
+		t.Fatalf("%+v", res[1])
 	}
 }
 

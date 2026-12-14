@@ -2,6 +2,7 @@ package core
 
 import (
 	"net/url"
+	"strconv"
 	"strings"
 	"unicode"
 	"unicode/utf8"
@@ -81,11 +82,13 @@ func externalURL(s string) (string, bool) {
 		return "", false
 	}
 	if p := u.Port(); p != "" {
-		for _, c := range p {
-			if c < '0' || c > '9' {
-				return "", false
-			}
+		// Digits only, from 1 to 65535, as a browser reads it.
+		n, err := strconv.Atoi(p)
+		if err != nil || len(p) > 5 || n < 1 || n > 65535 || strings.TrimLeft(p, "0123456789") != "" {
+			return "", false
 		}
+	} else if strings.HasSuffix(u.Host, ":") {
+		return "", false
 	}
 	out := u.String()
 	if len(out) > maxAddress {
@@ -110,6 +113,33 @@ func validHost(h string) bool {
 		}
 	}
 	return true
+}
+
+// Labels a source gives about itself: its name and the text of its errors.
+const (
+	maxSourceName    = 60
+	maxSourceProblem = 300
+)
+
+// cleanLabel makes a text of a source safe to show: invalid UTF-8 and
+// control characters become spaces, spaces are collapsed, and the text is
+// cut to max characters (with "…"). An empty result gives fallback.
+func cleanLabel(s string, max int, fallback string) string {
+	s = strings.ToValidUTF8(s, " ")
+	s = strings.Map(func(r rune) rune {
+		if unicode.IsControl(r) || r == '\u2028' || r == '\u2029' || r == '\ufeff' {
+			return ' '
+		}
+		return r
+	}, s)
+	s = strings.Join(strings.Fields(s), " ")
+	if utf8.RuneCountInString(s) > max {
+		s = string([]rune(s)[:max-1]) + "…"
+	}
+	if s == "" {
+		return fallback
+	}
+	return s
 }
 
 // checkResult returns the result as shown, or false when it is left out:
