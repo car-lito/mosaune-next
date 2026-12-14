@@ -35,6 +35,21 @@ sudo chmod 700 <dossier-de-données>
 
 Le fichier `instance.json` reste lisible par toutes les versions. Plus tard, quand Mosaune aura une vraie base de données, le retour arrière devra être vérifié séparément pour chaque changement de format.
 
+## Version 0.10.0 : correctifs de revue, crédits TMDB
+
+Passer à `0.10.0`. Même volume. Retour arrière possible vers `0.9.0` sans rien perdre : aucun format de données ne change.
+
+1. **Version.** L’accueil affiche `0.10.0` ; « Démarrage précédent » donne `0.9.0`. Films et TMDB sont toujours installés et en marche.
+2. **Crédits.** Réglages TMDB : la section « Crédits » montre le logo TMDB, lisible en clair et en sombre ; il mène à themoviedb.org dans un nouvel onglet.
+3. **Titre choisi.** Sur un film modifié dans « Modifier » (titre ou année), recharger la fiche : le titre et l’année choisis restent ; le titre TMDB apparaît dessous, « Sur TMDB : … », s’il diffère.
+4. **Recherche dans Films.** Depuis la page Films, ouvrir le filtre de recherche : TMDB n’est pas coché. Le cocher : les résultats « Sur TMDB » reviennent.
+5. **Années.** Choisir une année : les films de cette année apparaissent, même s’ils n’étaient pas parmi les premiers résultats.
+6. **Frappe rapide.** Taper vite un titre, effacer, en taper un autre : seuls les résultats du dernier texte restent ; pendant l’attente, les anciens sont grisés et ne s’ouvrent pas.
+7. **Fiche.** Sur grand écran puis sur téléphone, l’image de fond de la fiche passe sous l’arrondi de la barre, sans bande vide.
+8. **Correspondance et images.** Dans « Modifier », choisir une affiche puis une correspondance : la bulle « Choix enregistré. » apparaît et le choix reste après rechargement.
+
+À rapporter : un écran blanc, un message d’erreur inattendu, une recherche plus lente qu’en 0.9.0.
+
 ## Version 0.9.0 : recherche en direct, notifications
 
 Passer à `0.9.0`. Même volume. Retour arrière possible vers `0.8.0` sans rien perdre.

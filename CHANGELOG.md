@@ -1,6 +1,8 @@
 # Historique
 
-## Prochaine version — correctifs de la revue 0.9.0
+## 0.10.0 — correctifs de la revue 0.9.0 et crédits TMDB
+
+Aucun format de données ne change : retour arrière possible vers la 0.9.0.
 
 - **Crédits TMDB** (#18) : la page de l’extension TMDB a une section Crédits avec le logo approuvé de TMDB (fichier officiel inchangé, servi par Mosaune sans appel extérieur), la mention demandée et sa traduction. Le logo reste lisible dans chaque thème (nouveau jeton `--mosaune-plaque-marque`). La documentation précise que la clé gratuite n’autorise qu’un usage non commercial.
 - **Fond des fiches** : l’image de fond passe sous les coins arrondis de la barre, quelle que soit sa largeur.
