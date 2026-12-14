@@ -30,8 +30,20 @@ type Result struct {
 	External bool
 	// Image is the path of an image served by this server, "" without.
 	Image string
-	// InLibrary: the library has it, and Href leads to its page there.
+	// InLibrary: the library has it, and Href leads to its page there. The
+	// kernel checks it against its index: a result whose Href is the page of
+	// an item of the index is shown once, as that item (its title, its
+	// image), among the items of the library; any other result is shown as
+	// not in the library, whatever InLibrary says.
 	InLibrary bool
+}
+
+// KindSearcher may be implemented by a Searcher: the kinds of items its
+// results are (KindFilm…). A search started from a section checks, among the
+// sources, those of the kind the section lists, and only them; a Searcher
+// that does not say is checked only outside the sections.
+type KindSearcher interface {
+	SearchKinds() []string
 }
 
 // Illustrator gives the image of items of the index: a details source knows
@@ -46,6 +58,19 @@ type Illustrator interface {
 type Source struct {
 	ID   string // identifier of the extension
 	Name string
+	// Kinds are the kinds of its results (KindSearcher), valid and without
+	// repeats; nil when it does not say.
+	Kinds []string
+}
+
+// Covers tells whether the source says it finds items of this kind.
+func (s Source) Covers(kind string) bool {
+	for _, k := range s.Kinds {
+		if k == kind {
+			return true
+		}
+	}
+	return false
 }
 
 // FilmPages is the capability of showing any film of the details source,

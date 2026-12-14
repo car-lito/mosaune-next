@@ -16,7 +16,9 @@ func (nav) Library(string) []Entry                         { return nil }
 func (nav) Entry(string) (Entry, bool)                     { return Entry{}, false }
 func (nav) Image(context.Context, string) string           { return "" }
 func (nav) CommitEntry(string, string, func() error) error { return ErrEntryChanged }
-func (nav) Sources() []Source                              { return []Source{{ID: "tmdb", Name: "TMDB"}} }
+func (nav) Sources() []Source {
+	return []Source{{ID: "tmdb", Name: "TMDB", Kinds: []string{KindFilm}}, {ID: "paroles", Name: "Paroles", Kinds: []string{"musique"}}, {ID: "muet", Name: "Muet"}}
+}
 
 var entries = nav{
 	{Title: "Films", Href: "/x/films/", Icon: "films", Lists: KindFilm},
@@ -98,8 +100,11 @@ func TestShellSearchPanel(t *testing.T) {
 		`placeholder="Rechercher dans Films"`,
 		`popovertarget="mosaune-recherche-menu"`,
 		`<label class="mosaune-menu-choix"><input type="checkbox" name="type" value="film" checked>Films</label>`,
-		// From a section, the search stays in the library (#16).
-		`<label class="mosaune-menu-choix"><input type="checkbox" name="source" value="tmdb">TMDB</label>`,
+		// From a section, only the sources of its kind are checked; a source
+		// that does not say its kinds is not.
+		`<label class="mosaune-menu-choix"><input type="checkbox" name="source" value="tmdb" checked>TMDB</label>`,
+		`<label class="mosaune-menu-choix"><input type="checkbox" name="source" value="paroles">Paroles</label>`,
+		`<label class="mosaune-menu-choix"><input type="checkbox" name="source" value="muet">Muet</label>`,
 		`<script type="module" src="/noyau/recherche.js"></script>`,
 		`<script type="module" src="/noyau/notifications.js"></script>`,
 	} {
@@ -109,9 +114,18 @@ func TestShellSearchPanel(t *testing.T) {
 	}
 	// Elsewhere, no scope: every kind and every source checked.
 	for _, p := range []string{"/x/films/recents", "/", "/x/tmdb/"} {
-		if body := render(t, p); !strings.Contains(body, `placeholder="Rechercher"`) || !strings.Contains(body, `value="film" checked>`) || !strings.Contains(body, `value="tmdb" checked>`) {
+		if body := render(t, p); !strings.Contains(body, `placeholder="Rechercher"`) || !strings.Contains(body, `value="film" checked>`) || !strings.Contains(body, `value="tmdb" checked>`) || !strings.Contains(body, `value="muet" checked>`) {
 			t.Fatal(p, body)
 		}
+	}
+	// In Musique, TMDB stays unchecked.
+	musique := append(nav{{Title: "Musique", Href: "/x/musique/", Icon: "musique", Lists: "musique"}}, entries...)
+	var mb bytes.Buffer
+	if err := page.Execute(&mb, NewShell(httptest.NewRequest("GET", "/x/musique/album/1", nil), musique, "Album")); err != nil {
+		t.Fatal(err)
+	}
+	if b := mb.String(); !strings.Contains(b, `value="tmdb">TMDB`) || !strings.Contains(b, `value="paroles" checked>Paroles`) || !strings.Contains(b, `value="muet">Muet`) {
+		t.Fatal(b)
 	}
 	// On the search page: the search shown.
 	s := NewShell(httptest.NewRequest("GET", "/recherche?q=x", nil), entries, "Recherche")

@@ -974,8 +974,9 @@ func TestSearchAndImages(t *testing.T) {
 	if _, err := run.Search(context.Background(), " ESSAI ", 1); err != nil || f.searches.Load() != searches+1 {
 		t.Fatal(err, f.searches.Load(), searches)
 	}
-	if run.SearchName() != "TMDB" {
-		t.Fatal(run.SearchName())
+	// Checked in the search of the Films section, not elsewhere.
+	if run.SearchName() != "TMDB" || strings.Join(run.SearchKinds(), ",") != extension.KindFilm {
+		t.Fatal(run.SearchName(), run.SearchKinds())
 	}
 	// The rows of the details go below the poster, in the "suite" slot.
 	has(t, element(t, run, "films/a"), `<div data-mosaune-place="suite">`)

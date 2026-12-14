@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"net/http"
+	"reflect"
 	"strings"
 	"testing"
 	"time"
@@ -155,6 +156,19 @@ func (onlineRun) Search(ctx context.Context, text string, limit int) ([]extensio
 		<-ctx.Done()
 		return nil, ctx.Err()
 	}
+	if text == "fast x" {
+		return []extension.Result{
+			// The film of the library, under the source's own title.
+			{Title: "Fast & Furious X", Year: 2023, Kind: extension.KindFilm, Href: "/x/rayon/fiche/b", InLibrary: true, Image: "/x/rayon/autre.jpg"},
+			// Another film with the same title as the one of the library.
+			{Title: "Fast X", Year: 1977, Kind: extension.KindFilm, Href: "/x/rayon/externe/77"},
+			{Title: "Fast X", Year: 1977, Kind: extension.KindFilm, Href: "/x/rayon/externe/77"},
+			// Said in the library, but not in the index.
+			{Title: "Prétendu", Kind: extension.KindFilm, Href: "/x/rayon/fiche/zz", InLibrary: true},
+			// In the library, found under another title only by the source.
+			{Title: "Contempt", Year: 1963, Kind: extension.KindFilm, Href: "/x/rayon/fiche/a"},
+		}, nil
+	}
 	return []extension.Result{
 		{Title: "Fast X", Year: 2023, Kind: extension.KindFilm, Href: "/x/rayon/fiche/b", InLibrary: true, Image: "/x/rayon/a.jpg"},
 		{Title: "Ailleurs", Year: 1999, Kind: extension.KindFilm, Href: "/x/rayon/externe/9"},
@@ -186,55 +200,104 @@ func searchServer(t *testing.T) http.Handler {
 func TestSearchJSON(t *testing.T) {
 	h := searchServer(t)
 	var out struct {
-		Library *group
-		Sources []group
+		results
+		Nowhere bool
 		All     string
 	}
-	read := func(q string) {
+	read := func(q string) string {
 		t.Helper()
 		w := get(t, h, "/api/recherche?"+q)
-		out.Library, out.Sources, out.All = nil, nil, ""
-		if w.Code != 200 || json.Unmarshal(w.Body.Bytes(), &out) != nil {
+		out.results, out.Nowhere, out.All = results{}, false, ""
+		if w.Code != 200 || json.Unmarshal(w.Body.Bytes(), &out) != nil || out.Items == nil {
 			t.Fatal(w.Code, w.Body.String())
 		}
+		var lines []string
+		for _, it := range out.Items {
+			l := it.Title
+			if it.InLibrary {
+				l += "✓"
+			}
+			lines = append(lines, l)
+		}
+		return strings.Join(lines, "|")
 	}
-	read("q=m%C3%A9pris")
-	if out.Library == nil || out.Library.Total != 2 || out.Library.Items[1].Title != "Le Mépris" || out.Library.Items[1].Image != "/x/rayon/affiche/a.jpg" || out.Library.Items[0].Image != "" {
-		t.Fatalf("%+v", out.Library)
+	// One list: the library first, then the source. The film the source
+	// finds in the library is shown once, as the library's; bad addresses
+	// and images of other sites are left out.
+	if got := read("q=m%C3%A9pris"); got != "Mépris de classe✓|Le Mépris✓|Fast X✓|Ailleurs|Site|Mauvaise image" || !strings.HasPrefix(out.All, "/recherche?") {
+		t.Fatal(got, out.All)
 	}
-	if len(out.Sources) != 1 || out.Sources[0].Name != "En ligne" || !strings.HasPrefix(out.All, "/recherche?") {
-		t.Fatalf("%+v %s", out.Sources, out.All)
+	if it := out.Items[1]; it.Image != "/x/rayon/affiche/a.jpg" || it.Source != "" || out.Items[0].Image != "" {
+		t.Fatalf("%+v", out.Items)
 	}
-	var titles []string
-	for _, it := range out.Sources[0].Items {
-		titles = append(titles, it.Title)
-	}
-	// Bad addresses and images of other sites are left out.
-	if got := strings.Join(titles, "|"); got != "Fast X|Ailleurs|Site|Mauvaise image" || out.Sources[0].Items[3].Image != "" || !out.Sources[0].Items[0].InLibrary {
-		t.Fatal(got, out.Sources[0].Items)
+	if it := out.Items[3]; it.Source != "En ligne" || it.Href != "/x/rayon/externe/9" || out.Items[5].Image != "" {
+		t.Fatalf("%+v", out.Items)
 	}
 	// The boxes left unchecked are not searched.
-	read("filtres=1&q=fast&source=rayon")
-	if out.Library != nil || len(out.Sources) != 1 {
-		t.Fatalf("%+v %+v", out.Library, out.Sources)
+	if got := read("filtres=1&q=fast&source=rayon"); got != "Fast X✓|Ailleurs|Site|Mauvaise image" {
+		t.Fatal(got)
 	}
-	read("filtres=1&q=fast&type=film")
-	if out.Library == nil || len(out.Sources) != 0 {
-		t.Fatalf("%+v %+v", out.Library, out.Sources)
+	if got := read("filtres=1&q=fast&type=film"); got != "Fast X✓" {
+		t.Fatal(got)
+	}
+	if got := read("filtres=1&q=fast"); got != "" || !out.Nowhere {
+		t.Fatal(got, out.Nowhere)
 	}
 	// Years also filter the source.
-	read("q=fast&de=2020")
-	if len(out.Sources[0].Items) != 1 || out.Sources[0].Items[0].Title != "Fast X" {
-		t.Fatal(out.Sources[0].Items)
+	if got := read("q=fast&de=2020"); got != "Fast X✓" {
+		t.Fatal(got)
 	}
-	read("q=panne")
-	if out.Sources[0].Problem != "source en panne" {
-		t.Fatal(out.Sources)
+	if got := read("q=panne"); got != "" || len(out.Problems) != 1 || out.Problems[0] != (problem{"En ligne", "source en panne"}) {
+		t.Fatal(got, out.Problems)
 	}
 	// No words: nothing searched.
-	read("q=")
-	if out.Library != nil || len(out.Sources) != 0 {
-		t.Fatal(out)
+	if got := read("q="); got != "" {
+		t.Fatal(got)
+	}
+}
+
+// A result of a source is the film of the library when its address is the
+// page of that film, whatever its title: it is shown once, with the title
+// and image of the library. Two films with the same title stay two lines; a
+// result said in the library but not in the index gets no check.
+func TestSearchMergesSourceIntoLibrary(t *testing.T) {
+	h := searchServer(t)
+	w := get(t, h, "/api/recherche?q=fast+x")
+	var out results
+	if w.Code != 200 || json.Unmarshal(w.Body.Bytes(), &out) != nil {
+		t.Fatal(w.Code, w.Body.String())
+	}
+	type line struct {
+		Title, Href, Image, Source string
+		Year                       int
+		In                         bool
+	}
+	var got []line
+	for _, it := range out.Items {
+		got = append(got, line{it.Title, it.Href, it.Image, it.Source, it.Year, it.InLibrary})
+	}
+	want := []line{
+		{"Fast X", "/x/rayon/fiche/b", "", "", 2023, true},
+		{"Le Mépris", "/x/rayon/fiche/a", "/x/rayon/affiche/a.jpg", "", 1963, true},
+		{"Fast X", "/x/rayon/externe/77", "", "En ligne", 1977, false},
+		{"Prétendu", "/x/rayon/fiche/zz", "", "En ligne", 0, false},
+	}
+	if !reflect.DeepEqual(got, want) {
+		t.Fatalf("got  %+v\nwant %+v", got, want)
+	}
+	// With years, a film of the library found by the source is filtered by
+	// its own year.
+	w = get(t, h, "/api/recherche?q=fast+x&de=2000")
+	out = results{}
+	_ = json.Unmarshal(w.Body.Bytes(), &out)
+	if len(out.Items) != 1 || out.Items[0].Href != "/x/rayon/fiche/b" {
+		t.Fatalf("%+v", out.Items)
+	}
+	// The page shows the same single list, with the check near the title.
+	body := get(t, h, "/recherche?q=fast+x").Body.String()
+	if strings.Count(body, `href="/x/rayon/fiche/b"`) != 1 || strings.Count(body, `class="mosaune-present"`) != 2 ||
+		strings.Contains(body, "Fast &amp; Furious X") || strings.Contains(body, "resultats-bibliotheque") || strings.Contains(body, "Sur En ligne") || strings.Contains(body, "Pas dans la bibliothèque") {
+		t.Fatal(body)
 	}
 }
 
@@ -248,11 +311,11 @@ func TestSearchPage(t *testing.T) {
 	for _, want := range []string{
 		`<h1>Recherche : « mépris »</h1>`,
 		`Dans : Films · En ligne · 1950 – 2000 · tri : titre`,
-		`<h2 id="resultats-bibliotheque">Bibliothèque <span class="mosaune-discret">1</span></h2>`,
 		`<li><a class="mosaune-carte" href="/x/rayon/fiche/a"><span class="mosaune-jaquette" data-teinte="`,
-		`<img src="/x/rayon/affiche/a.jpg" alt="" loading="lazy"></span><span class="mosaune-carte-titre">Le Mépris</span><span class="mosaune-carte-annee">1963</span></a></li>`,
-		`<h2 id="resultats-rayon">Sur En ligne <span class="mosaune-discret">1</span></h2>`, // the years filter the source
-		`<a class="mosaune-carte" href="/x/rayon/externe/9">`,
+		`<img src="/x/rayon/affiche/a.jpg" alt="" loading="lazy"></span><span class="mosaune-carte-titre">Le Mépris <span class="mosaune-present" data-icone="present" role="img" aria-label="Dans la bibliothèque" title="Dans la bibliothèque"></span></span><span class="mosaune-carte-annee">1963</span></a></li>`,
+		// The years filter the source.
+		`<li><a class="mosaune-carte" href="/x/rayon/externe/9"><span class="mosaune-jaquette" data-teinte="`,
+		`<span class="mosaune-carte-titre">Ailleurs</span><span class="mosaune-carte-annee">1999</span><span class="mosaune-carte-annee">En ligne</span></a></li>`,
 		// The panel shows the search.
 		`<input type="checkbox" name="type" value="film" checked>Films`,
 		`name="q" value="mépris"`,
@@ -264,13 +327,15 @@ func TestSearchPage(t *testing.T) {
 	}
 	body = get(t, h, "/recherche?q=fast").Body.String()
 	for _, want := range []string{
-		`<li class="mosaune-suggestion" data-present><a class="mosaune-carte" href="/x/rayon/fiche/b">`,
-		`<li class="mosaune-suggestion" data-absent><a class="mosaune-carte" href="https://exemple.org/9" target="_blank" rel="noopener noreferrer">`,
-		`Pas dans la bibliothèque`,
+		`<li><a class="mosaune-carte" href="/x/rayon/fiche/b">`,
+		`<li><a class="mosaune-carte" href="https://exemple.org/9" target="_blank" rel="noopener noreferrer">`,
 	} {
 		if !strings.Contains(body, want) {
 			t.Fatalf("missing %s in\n%s", want, body)
 		}
+	}
+	if strings.Contains(body, "bibliothèque</span>") || strings.Count(body, `href="/x/rayon/fiche/b"`) != 1 {
+		t.Fatal(body)
 	}
 	// Values that cannot be used are ignored, and said so in a notification.
 	body = get(t, h, "/recherche?q=fast&de=12&tri=hasard&type=musique&source=autre").Body.String()
@@ -282,7 +347,7 @@ func TestSearchPage(t *testing.T) {
 	if body = get(t, h, "/recherche?q="+strings.Repeat("a", 201)).Body.String(); !strings.Contains(body, "trop long") {
 		t.Fatal(body)
 	}
-	if body = get(t, h, "/recherche?q=panne").Body.String(); !strings.Contains(body, "Recherche impossible : source en panne") {
+	if body = get(t, h, "/recherche?q=panne").Body.String(); !strings.Contains(body, "En ligne : recherche impossible (source en panne).") {
 		t.Fatal(body)
 	}
 }

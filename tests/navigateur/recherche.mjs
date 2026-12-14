@@ -24,6 +24,9 @@ function delai(mot) {
 }
 
 const pageRecherche = `<!doctype html><html lang="fr"><meta charset="utf-8"><title>Essai</title>
+<link rel="stylesheet" href="/noyau/theme.css">
+<style>#mosaune-recherche-resultats { max-height: 160px; }</style>
+<body class="mosaune">
 <div id="mosaune-recherche" class="mosaune-recherche" popover aria-label="Recherche">
 <form class="mosaune-recherche-forme" role="search" method="get" action="/recherche">
 <input type="hidden" name="filtres" value="1">
@@ -46,7 +49,17 @@ const pageFiche = `<!doctype html><html lang="fr"><meta charset="utf-8"><title>C
 const fichiers = {
   "/noyau/recherche.js": "internal/core/web/recherche.js",
   "/x/tmdb/fiche.js": "extensions/tmdb/web/fiche.js",
+  "/noyau/theme.css": "internal/core/web/theme.css",
 };
+
+// « liste… » : une seule liste, la bibliothèque d’abord (cochée), puis
+// quinze résultats d’une source, de quoi faire défiler.
+function reponse(q) {
+  if (!q.startsWith("liste")) return { items: [{ title: `Résultat ${q}`, href: `/resultat/${encodeURIComponent(q)}` }] };
+  const items = [{ title: "F10 - Fast X", year: 2023, href: "/resultat/local", inLibrary: true }];
+  for (let i = 0; i < 15; i++) items.push({ title: `Fast X ${i}`, year: 2000 + i, href: `/resultat/tmdb-${i}`, source: "TMDB" });
+  return { items, problems: [{ source: "Autre", problem: "pas de réponse à temps" }] };
+}
 
 const serveur = createServer(async (req, res) => {
   const url = new URL(req.url, "http://essai");
@@ -54,7 +67,7 @@ const serveur = createServer(async (req, res) => {
     res.writeHead(code, { "Content-Type": type, "Cache-Control": "no-store" });
     res.end(corps);
   };
-  if (fichiers[url.pathname]) return envoyer(200, "text/javascript; charset=utf-8", await readFile(racine + fichiers[url.pathname]));
+  if (fichiers[url.pathname]) return envoyer(200, url.pathname.endsWith(".css") ? "text/css; charset=utf-8" : "text/javascript; charset=utf-8", await readFile(racine + fichiers[url.pathname]));
   if (url.pathname === "/page-recherche") return envoyer(200, "text/html; charset=utf-8", pageRecherche);
   if (url.pathname === "/page-fiche") return envoyer(200, "text/html; charset=utf-8", pageFiche);
   if (url.pathname === "/recherche" || url.pathname.startsWith("/resultat/")) return envoyer(200, "text/html; charset=utf-8", "<!doctype html><title>arrivée</title><p>arrivée</p>");
@@ -63,7 +76,7 @@ const serveur = createServer(async (req, res) => {
     await attendre(delai(q));
     if (q.startsWith("erreur")) return envoyer(500, "application/json", "{}");
     const notes = q.startsWith("note") ? ["Année de début invalide (quatre chiffres, de 1870 à 2200) : ignorée."] : undefined;
-    return envoyer(200, "application/json", JSON.stringify({ library: { total: 1, items: [{ title: `Résultat ${q}`, href: `/resultat/${encodeURIComponent(q)}` }] }, sources: [], all: `/recherche?q=${encodeURIComponent(q)}`, notes }));
+    return envoyer(200, "application/json", JSON.stringify({ ...reponse(q), all: `/recherche?q=${encodeURIComponent(q)}`, notes }));
   }
   if (url.pathname === "/x/tmdb/films/correspondances") {
     const t = url.searchParams.get("titre") || "";
@@ -114,6 +127,25 @@ try {
   await remplacer("note");
   await page.jusqua(`${titres} === "Résultat note"`, "panneau : résultats avec une note");
   page.verifier(await page.eval(`${RES}.querySelector('.mosaune-recherche-note[role="status"]')?.textContent.startsWith("Année de début invalide")`), "panneau : la note du serveur est affichée");
+
+  // Une seule liste, sans sections ni mention en bout de ligne : une coche
+  // près du titre d’un film présent. La barre de défilement est masquée ;
+  // la molette et les flèches du clavier font défiler.
+  await remplacer("liste");
+  await page.jusqua(`${RES}.querySelectorAll(".mosaune-resultat").length === 16`, "panneau : une seule liste");
+  page.verifier(await page.eval(`${RES}.querySelectorAll(".mosaune-resultats-liste").length === 1 && !${RES}.textContent.includes("bibliothèque") && !${RES}.textContent.includes("Sur TMDB")`), "panneau : ni sections ni mention en bout de ligne", await page.eval(`${RES}.textContent`));
+  page.verifier(await page.eval(`(() => { const r = ${RES}.querySelectorAll(".mosaune-resultat"); return r[0].querySelector(".mosaune-resultat-titre > .mosaune-present[aria-label='Dans la bibliothèque']") !== null && r[0].querySelector(".mosaune-resultat-nom").textContent === "F10 - Fast X" && [...r].slice(1).every((a) => !a.querySelector(".mosaune-present")); })()`), "panneau : coche près du titre du seul film présent");
+  page.verifier(await page.eval(`${RES}.querySelectorAll(".mosaune-resultat")[1].querySelector(".mosaune-resultat-details").textContent === "2000 · TMDB"`), "panneau : la source d’un résultat absent est rappelée");
+  page.verifier(await page.eval(`${RES}.textContent.includes("Autre : recherche impossible")`), "panneau : une source en panne est signalée");
+  page.verifier(await page.eval(`(() => { const s = getComputedStyle(${RES}); return s.scrollbarWidth === "none" && s.overflowY === "auto" && ${RES}.offsetWidth === ${RES}.clientWidth && ${RES}.scrollHeight > ${RES}.clientHeight; })()`), "panneau : barre de défilement masquée, liste défilante");
+  await page.touche("ArrowUp"); // le dernier résultat
+  await page.jusqua(`${RES}.scrollTop > 0 && ${RES}.querySelector('[aria-selected="true"]')?.textContent.startsWith("Fast X 14")`, "panneau : les flèches font défiler jusqu’au choix");
+  await page.touche("ArrowDown"); // retour au premier
+  // (à un pixel près : arrondis du rendu)
+  await page.jusqua(`${RES}.querySelector(".mosaune-resultat").getBoundingClientRect().top >= ${RES}.getBoundingClientRect().top - 1`, "panneau : retour au premier résultat au clavier");
+  const zone = await page.eval(`(() => { const r = ${RES}.getBoundingClientRect(); return { x: r.x + r.width / 2, y: r.y + r.height / 2, haut: ${RES}.scrollTop }; })()`);
+  await page.envoyer("Input.dispatchMouseEvent", { type: "mouseWheel", x: zone.x, y: zone.y, deltaX: 0, deltaY: 200 });
+  await page.jusqua(`${RES}.scrollTop > ${zone.haut}`, "panneau : la molette fait défiler");
 
   // Pendant l’attente d’une nouvelle saisie, les anciens liens sont inertes :
   // un clic sur un ancien film ou l’activation au clavier de « Voir tous les

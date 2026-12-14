@@ -24,6 +24,7 @@ type catalog struct {
 	mu     sync.RWMutex
 	byExt  map[string][]indexed
 	byRef  map[string]indexed
+	byHref map[string]extension.Entry   // the page of each item
 	byKind map[string][]extension.Entry // sorted by title
 	all    []indexed                    // sorted by title
 	boot   string                       // random, chosen at the start of the process
@@ -152,12 +153,16 @@ func (c *catalog) rebuild() {
 	}
 	sort.SliceStable(all, func(i, j int) bool { return before(all[i], all[j]) })
 	byRef := make(map[string]indexed, len(all))
+	byHref := make(map[string]extension.Entry, len(all))
 	byKind := map[string][]extension.Entry{}
 	for _, e := range all {
 		byRef[e.Ref] = e
+		if _, taken := byHref[e.Href]; !taken {
+			byHref[e.Href] = e.Entry
+		}
 		byKind[e.Kind] = append(byKind[e.Kind], e.Entry)
 	}
-	c.all, c.byRef, c.byKind = all, byRef, byKind
+	c.all, c.byRef, c.byHref, c.byKind = all, byRef, byHref, byKind
 }
 
 func before(a, b indexed) bool {
@@ -194,6 +199,14 @@ func (c *catalog) entry(ref string) (extension.Entry, bool) {
 	defer c.mu.RUnlock()
 	e, ok := c.byRef[ref]
 	return e.Entry, ok
+}
+
+// at returns the item whose page is href (a normalized local path).
+func (c *catalog) at(href string) (extension.Entry, bool) {
+	c.mu.RLock()
+	defer c.mu.RUnlock()
+	e, ok := c.byHref[href]
+	return e, ok
 }
 
 // query is a search: words typed and filters.

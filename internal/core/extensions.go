@@ -672,8 +672,32 @@ func (e *Extensions) Sources() []extension.Source {
 	list := e.hold(context.Background(), isSearcher)
 	out := make([]extension.Source, 0, len(list))
 	for _, h := range list {
-		out = append(out, extension.Source{ID: h.id, Name: sourceName(h)})
+		out = append(out, extension.Source{ID: h.id, Name: sourceName(h), Kinds: sourceKinds(h)})
 		h.release()
+	}
+	return out
+}
+
+// maxSourceKinds bounds the kinds a source may claim.
+const maxSourceKinds = 16
+
+// sourceKinds are the kinds a Searcher says it finds: valid, without
+// repeats, at most maxSourceKinds.
+func sourceKinds(h held) []string {
+	ks, ok := h.run.(extension.KindSearcher)
+	if !ok {
+		return nil
+	}
+	var out []string
+	seen := map[string]bool{}
+	for _, k := range ks.SearchKinds() {
+		if len(out) == maxSourceKinds {
+			break
+		}
+		if extension.ValidKind(k) && !seen[k] {
+			seen[k] = true
+			out = append(out, k)
+		}
 	}
 	return out
 }

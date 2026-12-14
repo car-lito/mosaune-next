@@ -44,8 +44,8 @@ func (r countingRun) Search(_ context.Context, text string, limit int) ([]extens
 	return out, nil
 }
 
-// #16: the panel of a section asks no source; with years, a source is asked
-// for enough results to find those of the years; notes reach the panel.
+// The boxes left unchecked are not asked; with years, a source is asked for
+// enough results to find those of the years (#16); notes reach the panel.
 func TestSearchScopeAndYears(t *testing.T) {
 	var calls, limit atomic.Int32
 	dir := t.TempDir()
@@ -54,9 +54,8 @@ func TestSearchScopeAndYears(t *testing.T) {
 	post(t, h, "/extensions/rayon/install", nil)
 	h = newServer(t, dir, ext)
 	type answer struct {
-		Library *group
-		Sources []group
-		Notes   []string
+		results
+		Notes []string
 	}
 	read := func(q string) answer {
 		t.Helper()
@@ -67,27 +66,37 @@ func TestSearchScopeAndYears(t *testing.T) {
 		}
 		return out
 	}
+	fromSource := func(out answer) []hit {
+		var hs []hit
+		for _, it := range out.Items {
+			if it.Source == "Compteur" {
+				hs = append(hs, it)
+			}
+		}
+		return hs
+	}
 
-	// What the panel of a section sends: its type, no source.
+	// The source left unchecked is not asked.
 	out := read("filtres=1&q=mepris&type=film")
-	if calls.Load() != 0 || len(out.Sources) != 0 || out.Library == nil {
+	if calls.Load() != 0 || len(fromSource(out)) != 0 || len(out.Items) != 2 {
 		t.Fatal(calls.Load(), out)
 	}
 
-	// Without years: the first results, in the order of the source.
+	// Without years: the first results, in the order of the source, after
+	// the library.
 	out = read("q=mepris")
-	if calls.Load() != 1 || len(out.Sources) != 1 || len(out.Sources[0].Items) != maxLive || out.Sources[0].Items[0].Title != "Récent 0" {
-		t.Fatal(calls.Load(), out.Sources)
+	if src := fromSource(out); calls.Load() != 1 || len(src) != maxLive || src[0].Title != "Récent 0" || out.Items[2].Title != "Récent 0" {
+		t.Fatal(calls.Load(), out)
 	}
 
 	// With years: the old film, beyond the first results, is found.
 	out = read("q=mepris&de=1950&a=1970")
-	if limit.Load() != maxFromSource || len(out.Sources[0].Items) != 1 || out.Sources[0].Items[0].Title != "Ancien" || out.Sources[0].Total != 1 {
-		t.Fatal(limit.Load(), out.Sources)
+	if src := fromSource(out); limit.Load() != maxFromSource || len(src) != 1 || src[0].Title != "Ancien" || out.More {
+		t.Fatal(limit.Load(), out)
 	}
 	out = read("q=mepris&de=2001")
-	if len(out.Sources[0].Items) != maxLive || out.Sources[0].Total != 10 {
-		t.Fatal(out.Sources)
+	if src := fromSource(out); len(src) != maxLive || !out.More {
+		t.Fatal(out)
 	}
 
 	// Values ignored are said in the answer of the panel.
@@ -98,7 +107,7 @@ func TestSearchScopeAndYears(t *testing.T) {
 
 	// The page shows the same.
 	body := get(t, h, "/recherche?q=mepris&de=1950&a=1970").Body.String()
-	if !strings.Contains(body, `<h2 id="resultats-rayon">Sur Compteur <span class="mosaune-discret">1</span></h2>`) || !strings.Contains(body, `href="/x/rayon/externe/99"`) {
+	if !strings.Contains(body, `<span class="mosaune-carte-titre">Ancien</span><span class="mosaune-carte-annee">1960</span><span class="mosaune-carte-annee">Compteur</span>`) || !strings.Contains(body, `href="/x/rayon/externe/99"`) || strings.Contains(body, "Récent") {
 		t.Fatal(body)
 	}
 }

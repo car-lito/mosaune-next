@@ -45,7 +45,7 @@ Films ajoute `<div data-mosaune-fiche-film data-element="films/…" data-externe
 
 ## Dans la recherche et les listes
 
-- **Source en ligne** de la recherche du noyau (`extension.Searcher`, « Sur TMDB ») : les films trouvés par TMDB, ceux de la bibliothèque menant à leur fiche, les autres à leur page Mosaune (capacité `pages-film` de Films). Les réponses sont gardées 10 minutes en mémoire : effacer et retaper ne rappelle pas TMDB. Sans clé, la source le signale.
+- **Source en ligne** de la recherche du noyau (`extension.Searcher`) : les films trouvés par TMDB, ceux de la bibliothèque menant à leur fiche, les autres à leur page Mosaune (capacité `pages-film` de Films). TMDB déclare trouver des films (`extension.KindSearcher`) : il est coché dans la recherche de la rubrique Films, pas dans les autres rubriques. Un film de la bibliothèque trouvé par TMDB n’apparaît qu’une fois, sous le titre de la bibliothèque. Les réponses sont gardées 10 minutes en mémoire : effacer et retaper ne rappelle pas TMDB. Sans clé, la source le signale.
 - **Affiches** (`extension.Illustrator`) : l’affiche choisie dans « Modifier », sinon celle de TMDB, pour les films associés. La liste des films et les résultats de recherche les montrent.
 
 ## Fenêtre « Modifier »

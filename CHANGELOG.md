@@ -1,5 +1,12 @@
 # Historique
 
+## Prochaine version
+
+- **Sources cochées par rubrique** (choix du propriétaire, à la place de la règle de la 0.10.0) : dans une rubrique, la recherche coche les sources en ligne qui trouvent son type d’élément. TMDB est coché dans Films et reste décoché dans une future rubrique Musique. Une source le déclare par `extension.KindSearcher` ; sans déclaration, elle n’est cochée dans aucune rubrique. Ailleurs, tout reste coché.
+- **Une seule liste de résultats** : le panneau et la page `/recherche` n’ont plus de sections « Bibliothèque » et « Sur TMDB ». Les films de la bibliothèque passent en premier, avec une petite coche près du titre ; les mentions « Dans la bibliothèque » et « Pas dans la bibliothèque » disparaissent. Le nom de la source est rappelé sous les autres résultats ; une source en panne est signalée au-dessus de la liste.
+- **Un film, une ligne** : un résultat de TMDB qui correspond à un film de la bibliothèque n’apparaît qu’une fois, avec le titre, l’année et l’affiche de la bibliothèque, et mène à sa fiche (« Fast & Furious X » trouvé pour « F10 - Fast X »). Le noyau le vérifie dans son index par l’adresse de la fiche. Deux films distincts au même titre restent séparés.
+- **Défilement** : la barre de défilement du panneau est masquée ; la molette, le doigt et les flèches du clavier font toujours défiler.
+
 ## 0.10.0 — correctifs de la revue 0.9.0 et crédits TMDB
 
 Aucun format de données ne change : retour arrière possible vers la 0.9.0.

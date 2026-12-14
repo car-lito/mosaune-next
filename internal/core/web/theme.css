@@ -346,12 +346,12 @@ body.mosaune {
 .mosaune-menu-annees legend { width: 100%; }
 .mosaune .mosaune-menu-annees input[type="text"] { width: 4.6rem; padding: 0.35rem 0.5rem; }
 
-/* Résultats du panneau. */
-.mosaune-recherche-resultats { flex: 1; min-height: 0; overflow-y: auto; overscroll-behavior: contain; }
+/* Résultats du panneau : une seule liste. La barre de défilement est
+   masquée ; la molette, le doigt et les flèches du clavier font défiler. */
+.mosaune-recherche-resultats { flex: 1; min-height: 0; overflow-y: auto; overscroll-behavior: contain; scrollbar-width: none; }
+.mosaune-recherche-resultats::-webkit-scrollbar { display: none; }
 .mosaune-recherche-resultats:empty { display: none; }
-.mosaune-resultats-groupe { padding: 0.5rem 0.5rem 0.25rem; }
-.mosaune-resultats-groupe + .mosaune-resultats-groupe { border-top: 1px solid var(--mosaune-bordure); }
-.mosaune-resultats-titre { margin: 0.2rem 0.5rem 0.35rem; color: var(--mosaune-texte-doux); font-size: 0.8rem; font-weight: 600; letter-spacing: 0.06em; text-transform: uppercase; }
+.mosaune-resultats-liste { padding: 0.5rem 0.5rem 0.25rem; }
 .mosaune .mosaune-resultat {
   display: flex;
   align-items: center;
@@ -365,11 +365,12 @@ body.mosaune {
 .mosaune .mosaune-resultat[aria-selected="true"] { box-shadow: inset 3px 0 0 var(--mosaune-accent); }
 .mosaune .mosaune-resultat-vignette { flex: none; width: 2.4rem; padding: 0; border-radius: calc(var(--mosaune-rayon) * 0.6); box-shadow: none; }
 .mosaune-resultat-texte { display: flex; flex-direction: column; min-width: 0; }
-.mosaune-resultat-titre { overflow: hidden; font-weight: 600; text-overflow: ellipsis; white-space: nowrap; }
+.mosaune-resultat-titre { display: flex; align-items: center; gap: 0.35rem; min-width: 0; font-weight: 600; }
+.mosaune-resultat-nom { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .mosaune-resultat-details { color: var(--mosaune-texte-doux); font-size: 0.85rem; }
-.mosaune-resultat-etat { display: flex; align-items: center; gap: 0.3rem; margin-left: auto; padding-left: 0.5rem; color: var(--mosaune-texte-doux); font-size: 0.8rem; white-space: nowrap; }
-.mosaune-resultat[data-present] .mosaune-resultat-etat { color: var(--mosaune-accent); font-weight: 600; }
-.mosaune-resultat-etat::before { width: 1em; height: 1em; }
+/* Coche d'un élément de la bibliothèque, près de son titre. */
+.mosaune-present { display: inline-flex; flex: none; vertical-align: -0.1em; color: var(--mosaune-accent); }
+.mosaune-present::before { width: 0.95em; height: 0.95em; }
 .mosaune-recherche-vide { margin: 0.25rem 0.5rem 0.5rem; color: var(--mosaune-texte-doux); font-size: 0.9rem; }
 .mosaune .mosaune-resultats-tout {
   display: block;
@@ -379,7 +380,6 @@ body.mosaune {
   text-align: center;
 }
 @media (max-width: 40rem) {
-  .mosaune-resultat-etat { display: none; }
   .mosaune .mosaune-menu { left: auto; right: 0.75rem; }
 }
 /* Barre réduite aux icônes (bouton en haut de la barre, choix gardé par ce

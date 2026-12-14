@@ -1,7 +1,7 @@
 // Panneau de recherche de Mosaune (#mosaune-recherche, posé par la
 // coquille). Il s'ouvre avec le bouton « Rechercher » de la barre, la touche
-// « / » ou Ctrl+K. Les résultats arrivent pendant la frappe : la
-// bibliothèque, puis chaque source en ligne. Flèches haut et bas pour
+// « / » ou Ctrl+K. Les résultats arrivent pendant la frappe, en une liste :
+// la bibliothèque, puis les sources en ligne. Flèches haut et bas pour
 // choisir, Entrée pour ouvrir ; Entrée sans choix ouvre la page de
 // recherche complète. Le bouton de filtre choisit où chercher.
 //
@@ -171,54 +171,32 @@ function option(r) {
   texte.className = "mosaune-resultat-texte";
   const titre = document.createElement("span");
   titre.className = "mosaune-resultat-titre";
-  titre.textContent = r.title;
+  const nom = document.createElement("span");
+  nom.className = "mosaune-resultat-nom";
+  nom.textContent = r.title;
+  titre.append(nom);
+  // Un film de la bibliothèque porte une petite coche près du titre.
+  if (r.inLibrary) {
+    const coche = document.createElement("span");
+    coche.className = "mosaune-present";
+    coche.dataset.icone = "present";
+    coche.setAttribute("role", "img");
+    coche.setAttribute("aria-label", "Dans la bibliothèque");
+    coche.title = "Dans la bibliothèque";
+    titre.append(coche);
+    a.dataset.present = "";
+  }
   const details = document.createElement("span");
   details.className = "mosaune-resultat-details";
-  details.textContent = [r.year || "", r.kindTitle || ""].filter(Boolean).join(" · ");
+  details.textContent = [r.year || "", r.kindTitle || "", r.source || ""].filter(Boolean).join(" · ");
   texte.append(titre, details);
   a.append(vignette, texte);
-  if (r.inLibrary !== undefined) {
-    const etat = document.createElement("span");
-    etat.className = "mosaune-resultat-etat";
-    if (r.inLibrary) {
-      etat.dataset.icone = "present";
-      etat.textContent = "Dans la bibliothèque";
-      a.dataset.present = "";
-    } else {
-      etat.textContent = "Pas dans la bibliothèque";
-    }
-    a.append(etat);
-  }
   return a;
 }
 
-function groupe(nom, total, items, probleme, source) {
-  const g = document.createElement("div");
-  g.className = "mosaune-resultats-groupe";
-  g.setAttribute("role", "group");
-  const t = document.createElement("p");
-  t.className = "mosaune-resultats-titre";
-  t.textContent = nom;
-  if (total > items.length) {
-    const n = document.createElement("span");
-    n.textContent = ` ${total}`;
-    n.className = "mosaune-discret";
-    t.append(n);
-  }
-  g.setAttribute("aria-label", nom);
-  g.append(t);
-  if (probleme) g.append(ligne("mosaune-recherche-vide", `Recherche impossible : ${probleme}`));
-  else if (items.length === 0) g.append(ligne("mosaune-recherche-vide", "Aucun résultat."));
-  for (const r of items) {
-    // Une source ne dit « dans la bibliothèque » que pour ses propres
-    // résultats : ceux de la bibliothèque n'en ont pas besoin.
-    if (!source) delete r.inLibrary;
-    else r.inLibrary = Boolean(r.inLibrary);
-    g.append(option(r));
-  }
-  return g;
-}
-
+// Une seule liste : la bibliothèque d'abord, puis les résultats des sources
+// qui n'y sont pas. Le serveur a déjà fondu un résultat d'une source dans le
+// film de la bibliothèque qui lui correspond.
 function afficher(p, liste, d) {
   const enfants = [];
   // Les valeurs ignorées par le serveur (année invalide…) sont dites.
@@ -227,9 +205,18 @@ function afficher(p, liste, d) {
     note.setAttribute("role", "status");
     enfants.push(note);
   }
-  if (d.library) enfants.push(groupe("Bibliothèque", d.library.total, d.library.items || [], "", false));
-  for (const s of d.sources || []) enfants.push(groupe(`Sur ${s.name}`, s.total, s.items || [], s.problem, true));
-  if (enfants.length === 0) enfants.push(ligne("mosaune-recherche-vide", "Aucun endroit où chercher : cochez au moins une case du filtre."));
+  for (const pb of d.problems || []) enfants.push(ligne("mosaune-recherche-vide", `${pb.source} : recherche impossible (${pb.problem}).`));
+  const items = d.items || [];
+  if (items.length) {
+    const g = document.createElement("div");
+    g.className = "mosaune-resultats-liste";
+    for (const r of items) g.append(option(r));
+    enfants.push(g);
+  } else if (d.nowhere) {
+    enfants.push(ligne("mosaune-recherche-vide", "Aucun endroit où chercher : cochez au moins une case du filtre."));
+  } else {
+    enfants.push(ligne("mosaune-recherche-vide", "Aucun résultat."));
+  }
   const tout = document.createElement("a");
   tout.className = "mosaune-resultats-tout";
   tout.href = d.all;

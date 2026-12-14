@@ -64,6 +64,10 @@ func (c *searchCache) clear() {
 // SearchName implements extension.Searcher.
 func (r *running) SearchName() string { return "TMDB" }
 
+// SearchKinds implements extension.KindSearcher: TMDB finds films, and is
+// checked in the search of the Films section.
+func (r *running) SearchKinds() []string { return []string{extension.KindFilm} }
+
 // Search implements extension.Searcher: the films TMDB finds for the words
 // typed, those of the library leading to their page.
 func (r *running) Search(ctx context.Context, text string, limit int) ([]extension.Result, error) {
