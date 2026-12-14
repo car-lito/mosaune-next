@@ -17,6 +17,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"strconv"
 	"sync/atomic"
 	"time"
 
@@ -79,7 +80,8 @@ func main() {
 }
 
 // source is the fake details source: capability fiche-film@2, a fixed
-// fragment, and a logo the test turns on with POST /x/faux/logo.
+// fragment, a logo the test turns on with POST /x/faux/logo, and a slow or
+// failing answer, with or without images, set with POST /x/faux/mode.
 type source struct{ script []byte }
 
 func (source) Manifest() extension.Manifest {
@@ -93,6 +95,12 @@ func (s source) Start(extension.Env) (extension.Running, error) {
 type running struct {
 	script []byte
 	logo   atomic.Bool
+	// Set by POST /x/faux/mode: the fiche answers after lent milliseconds,
+	// or fails (echec); its poster and backdrop (affiche): "ok", "absente"
+	// (an address that does not exist) or none.
+	lent    atomic.Int64
+	echec   atomic.Bool
+	affiche atomic.Value
 }
 
 // A PNG of one pixel.
@@ -106,14 +114,45 @@ func (r *running) ServeHTTP(w http.ResponseWriter, req *http.Request) {
 	case req.Method == http.MethodGet && req.URL.Path == "/logo.png":
 		w.Header().Set("Content-Type", "image/png")
 		w.Write(pixel)
+	case req.Method == http.MethodGet && req.URL.Path == "/affiche.png":
+		w.Header().Set("Content-Type", "image/png")
+		w.Header().Set("Cache-Control", "max-age=3600")
+		w.Write(pixel)
 	case req.Method == http.MethodPost && req.URL.Path == "/logo":
 		r.logo.Store(req.URL.Query().Get("oui") == "1")
+	case req.Method == http.MethodPost && req.URL.Path == "/mode":
+		q := req.URL.Query()
+		ms, _ := strconv.ParseInt(q.Get("lent"), 10, 64)
+		r.lent.Store(ms)
+		r.echec.Store(q.Get("echec") == "1")
+		r.affiche.Store(q.Get("affiche"))
 	case req.Method == http.MethodGet && req.URL.Path == "/films/fiche":
+		select {
+		case <-time.After(time.Duration(r.lent.Load()) * time.Millisecond):
+		case <-req.Context().Done():
+			return
+		}
+		if r.echec.Load() {
+			http.Error(w, "source indisponible", http.StatusBadGateway)
+			return
+		}
 		titre := "Titre TMDB"
 		if r.logo.Load() {
 			titre = `<img class="mosaune-fiche-logo" src="/x/faux/logo.png" alt="Titre TMDB">`
 		}
+		image := ""
+		switch mode, _ := r.affiche.Load().(string); mode {
+		case "ok":
+			image = "/x/faux/affiche.png"
+		case "absente":
+			image = "/x/faux/absente.png"
+		}
 		w.Header().Set("Content-Type", "text/html; charset=utf-8")
+		if image != "" {
+			fmt.Fprintf(w, `<div data-mosaune-place="fond"><img src="%s" alt=""></div>
+<div data-mosaune-place="affiche"><img src="%s" alt="Affiche" width="342" height="513"></div>
+`, image, image)
+		}
 		fmt.Fprintf(w, `<div data-mosaune-place="titre">%s</div>
 <div data-mosaune-place="sous-titre">Réalisé par Une Réalisatrice</div>
 <ul data-mosaune-place="meta"><li data-mosaune-fait="annee">2001</li><li>1 h 52</li></ul>

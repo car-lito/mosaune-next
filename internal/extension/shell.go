@@ -172,13 +172,21 @@ func (s Shell) items(kind string) []NavItem {
 	return out
 }
 
-// Page parses a page template that can use the shell's "debut" and "fin".
+// Page parses a page template that can use the shell's "debut" and "fin",
+// and "attente": the kernel's waiting mark, given what is awaited as text
+// for screen readers ({{template "attente" "Chargement de la fiche…"}}).
+// The extension that owns the page puts it where content will come; it
+// holds one line there, shows only after a short delay, and is removed by
+// whatever fills the place (marked data-mosaune-attente). See docs/themes.md.
 func Page(name string, funcs template.FuncMap, text string) *template.Template {
 	t := template.Must(shell.Clone())
 	return template.Must(t.New(name).Funcs(funcs).Parse(text))
 }
 
 var shell = template.Must(template.New("shell").Parse(`
+{{- define "attente" -}}
+<span class="mosaune-attente" data-mosaune-attente role="status"><span class="mosaune-invisible">{{.}}</span></span>
+{{- end}}
 {{- define "debut" -}}
 <!doctype html>
 <html lang="fr">

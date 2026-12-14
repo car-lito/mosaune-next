@@ -1,5 +1,10 @@
 # Historique
 
+## Prochaine version
+
+- **Chargement des fiches Films** : la page locale d’un film s’affiche sans attendre TMDB. Le noyau fournit un indicateur d’attente discret, aux couleurs du thème (`mosaune-attente`, gabarit `attente`) ; Films le place dans la ligne du sous-titre, qu’il réserve. Il n’apparaît qu’après 0,4 s : une fiche en cache s’ouvre sans lui. Pendant l’attente, Lire et la navigation restent disponibles. La fiche et ses images arrivent ensemble, sans déplacer les boutons. Si TMDB échoue ou ne répond pas en 15 s, ou si une image manque, la page locale reste entière et l’attente se termine.
+- **Croix du champ de recherche** : elle reprend l’icône et la couleur du thème, en clair comme en sombre.
+
 ## 0.11.0 — liste de recherche unifiée et homonymes TMDB
 
 Aucun format de données ne change : retour arrière possible vers la 0.10.0.

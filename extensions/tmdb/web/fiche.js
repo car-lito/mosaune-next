@@ -21,13 +21,43 @@ function noeuds(texte) {
   return [...doc.body.childNodes].map((n) => document.adoptNode(n));
 }
 
+// Au-delà de ces délais, l’attente se termine : sans fiche (message), ou
+// avec les images qui finiront d’arriver à leur place.
+const DELAI_FICHE = 15000;
+const DELAI_IMAGES = 4000;
+
+// La page (Films) a placé l’indicateur d’attente du noyau là où la fiche
+// viendra ([data-mosaune-attente]) : il est retiré quand la fiche arrive ou
+// que la recherche s’arrête, quel qu’en soit le résultat.
+function finAttente(el) {
+  const zones = [el, ...[...PLACES].map((nom) => document.querySelector(`[data-mosaune-fiche-${nom}]`))];
+  for (const zone of zones) for (const marque of zone?.querySelectorAll("[data-mosaune-attente]") || []) marque.remove();
+}
+
+// Charge une image de la fiche avant de la montrer : « pret », « absent »
+// (erreur) ou « lent » (pas encore là au bout du délai).
+function attendreImage(src, delai) {
+  return new Promise((fin) => {
+    const image = new Image();
+    const minuterie = setTimeout(() => fin("lent"), delai);
+    image.src = src;
+    image.decode().then(
+      () => (clearTimeout(minuterie), fin("pret")),
+      () => (clearTimeout(minuterie), fin(image.complete && image.naturalWidth > 0 ? "pret" : "absent")),
+    );
+  });
+}
+
+// Une image qui manque, tout de suite ou plus tard, laisse la page locale :
+// la jaquette et son titre, ou le titre en texte à la place d’un logo.
+function sansImage(img) {
+  if (img.classList.contains("mosaune-fiche-logo")) img.replaceWith(img.alt);
+  else img.remove();
+}
+
 async function remplir(el) {
   el.dataset.mosauneFicheChargee = "";
   el.setAttribute("aria-busy", "true");
-  const attente = document.createElement("p");
-  attente.className = "mosaune-discret";
-  attente.textContent = "Recherche de la fiche TMDB…";
-  el.replaceChildren(attente);
   const adresse = new URL("films/fiche", base);
   if (el.dataset.element) adresse.searchParams.set("element", el.dataset.element);
   else adresse.searchParams.set("reference", el.dataset.reference || "");
@@ -37,30 +67,51 @@ async function remplir(el) {
   }
   let texte;
   try {
-    texte = await texteHTML(adresse);
+    texte = await texteHTML(adresse, AbortSignal.timeout(DELAI_FICHE));
   } catch {
     texte = null;
   }
   // La page a pu changer pendant la recherche.
   if (!el.isConnected) return;
-  el.removeAttribute("aria-busy");
   if (texte === null) {
+    finAttente(el);
+    el.removeAttribute("aria-busy");
     el.textContent = "La fiche TMDB n’a pas pu être chargée.";
     return;
   }
-  el.replaceChildren(...noeuds(texte));
+  // La fiche et ses images (affiche, fond, logo) sont montrées ensemble, une
+  // fois les images chargées : la page ne change qu’une fois. Une image en
+  // erreur est laissée de côté.
+  const recu = document.createElement("div");
+  recu.replaceChildren(...noeuds(texte));
+  const images = [...recu.querySelectorAll('[data-mosaune-place="affiche"] img, [data-mosaune-place="fond"] img, [data-mosaune-place="titre"] img')];
+  const etats = await Promise.all(images.map((img) => attendreImage(img.src, DELAI_IMAGES)));
+  if (!el.isConnected) return;
+  images.forEach((img, i) => {
+    if (etats[i] === "absent") sansImage(img);
+    else img.addEventListener("error", () => sansImage(img), { once: true });
+  });
+  finAttente(el);
+  el.removeAttribute("aria-busy");
+  el.replaceChildren(...recu.childNodes);
   // Les éléments data-mosaune-place donnent leur contenu aux emplacements de
   // la page (affiche, titre, onglets…). Sans emplacement, ils sont retirés.
   // Ce que l’utilisateur a choisi dans la page (data-mosaune-personnalise)
   // passe avant TMDB : le titre, et chaque fait (data-mosaune-fait) choisi.
   // Un logo choisi dans TMDB reste montré à la place du titre, avec le
   // titre choisi pour texte. Le titre de TMDB, s’il diffère, est rappelé
-  // sous le titre comme venant de TMDB.
+  // sous le titre comme venant de TMDB. L’affiche se pose sur la jaquette
+  // locale, qui reste dessous si l’image vient à manquer.
   let titreTMDB = "";
   for (const morceau of el.querySelectorAll("[data-mosaune-place]")) {
     const nom = morceau.dataset.mosaunePlace;
     const place = PLACES.has(nom) ? document.querySelector(`[data-mosaune-fiche-${nom}]`) : null;
-    if (place && nom === "titre" && place.hasAttribute("data-mosaune-personnalise")) {
+    if (place && nom === "affiche") {
+      place.querySelectorAll("img").forEach((img) => img.remove());
+      place.append(...morceau.childNodes);
+    } else if (place && nom === "fond" && !morceau.querySelector("img")) {
+      // Image absente : pas de fond.
+    } else if (place && nom === "titre" && place.hasAttribute("data-mosaune-personnalise")) {
       const logo = morceau.querySelector("img");
       if (logo) {
         logo.alt = place.textContent.trim();

@@ -1317,6 +1317,32 @@ html[data-mosaune-lecteur="grand"] {
   .mosaune-notification { transition: none; translate: none; }
 }
 
+/* Attente : un petit trait qui pulse, pour une partie de page encore en
+   chargement. L’extension qui possède la page le place où elle veut ; il
+   occupe la hauteur d’une ligne de son parent, ce qui réserve la place du
+   contenu attendu. Il n’apparaît qu’après un court délai : une réponse
+   rapide (fiche en cache) ne le montre jamais. Son texte, invisible, est
+   lu par les lecteurs d’écran. */
+.mosaune-attente {
+  display: inline-block;
+  vertical-align: middle;
+  width: 2.75rem;
+  height: 0.3rem;
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--mosaune-texte-doux) 30%, transparent);
+  opacity: 0;
+  animation:
+    mosaune-attente-vient 0.2s ease var(--mosaune-attente-delai, 0.4s) forwards,
+    mosaune-attente-pulse 1.1s ease-in-out calc(var(--mosaune-attente-delai, 0.4s) + 0.2s) infinite;
+}
+@keyframes mosaune-attente-vient { to { opacity: 1; } }
+@keyframes mosaune-attente-pulse {
+  50% { background: color-mix(in srgb, var(--mosaune-accent) 70%, transparent); }
+}
+@media (prefers-reduced-motion: reduce) {
+  .mosaune-attente { animation: mosaune-attente-vient 0s linear var(--mosaune-attente-delai, 0.4s) forwards; }
+}
+
 /* Crédits : le logo d’un tiers, à ses couleurs et sans déformation, plus
    discret que la marque de Mosaune. */
 .mosaune-credits-logo {
