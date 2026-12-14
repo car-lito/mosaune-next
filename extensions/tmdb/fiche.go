@@ -386,6 +386,11 @@ func (r *running) fill(v *view, d *Details, st filmState) {
 		}
 	}
 	byID, loose := r.library()
+	films := make([]tmdbFilm, 0, len(d.Recommendations.Results))
+	for _, s := range d.Recommendations.Results {
+		films = append(films, tmdbFilm{ID: s.ID, Title: s.Title, Original: s.OriginalTitle, Year: yearOf(s.ReleaseDate)})
+	}
+	placed := placeAll(byID, loose, films)
 	var present, absent []suggested
 	for _, s := range d.Recommendations.Results {
 		sv := suggested{ID: s.ID, Title: s.Title, Tint: s.ID % 6, Year: yearOf(s.ReleaseDate)}
@@ -395,11 +400,7 @@ func (r *running) fill(v *view, d *Details, st filmState) {
 		if file := strings.TrimPrefix(s.PosterPath, "/"); file != "" {
 			sv.Poster = "affiche/w342/" + file
 		}
-		e, ok := byID[s.ID]
-		if !ok {
-			e, ok = findLoose(loose, s.Title, s.OriginalTitle, sv.Year)
-		}
-		if ok {
+		if e, ok := placed[s.ID]; ok {
 			sv.Present, sv.Href = true, e.Href
 			present = append(present, sv)
 		} else {

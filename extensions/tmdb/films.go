@@ -287,10 +287,13 @@ func (r *running) library() (map[int]extension.Entry, []extension.Entry) {
 	return byID, loose
 }
 
-// findLoose compares a TMDB film with the films not matched yet.
+// findLoose compares a TMDB film with the films not matched yet, by title
+// and year. Only a single candidate counts: with two files of the same title
+// and year, the TMDB film leads to neither until a match is confirmed.
 func findLoose(loose []extension.Entry, title, original, year string) (extension.Entry, bool) {
 	keys := []string{extension.Fold(title), extension.Fold(original)}
 	y, _ := strconv.Atoi(year)
+	var found []extension.Entry
 	for _, e := range loose {
 		if y != 0 && e.Year != 0 && e.Year != y {
 			continue
@@ -299,11 +302,55 @@ func findLoose(loose []extension.Entry, title, original, year string) (extension
 		for _, n := range names {
 			k := extension.Fold(n)
 			if k != "" && (k == keys[0] || k == keys[1]) {
-				return e, true
+				found = append(found, e)
+				break
 			}
 		}
+		if len(found) > 1 {
+			return extension.Entry{}, false
+		}
 	}
-	return extension.Entry{}, false
+	if len(found) != 1 {
+		return extension.Entry{}, false
+	}
+	return found[0], true
+}
+
+// tmdbFilm is a TMDB film of a list (search answer, suggestions) to place
+// in the library.
+type tmdbFilm struct {
+	ID                    int
+	Title, Original, Year string
+}
+
+// placeAll finds the film of the library each TMDB film of one list leads
+// to: its confirmed match, or else the single film matched by title and year
+// — and only if no other TMDB film of the list matches that file the same
+// way. Two TMDB films of the same title and year thus stay distinct, each
+// with its own page, until the match of the file is confirmed.
+func placeAll(byID map[int]extension.Entry, loose []extension.Entry, films []tmdbFilm) map[int]extension.Entry {
+	out := map[int]extension.Entry{}
+	guess := map[int]extension.Entry{}
+	claims := map[string]int{}
+	for _, f := range films {
+		if e, ok := byID[f.ID]; ok {
+			out[f.ID] = e
+			continue
+		}
+		if _, seen := guess[f.ID]; seen {
+			continue
+		}
+		if e, ok := findLoose(loose, f.Title, f.Original, f.Year); ok {
+			guess[f.ID] = e
+			claims[e.Ref]++
+		}
+	}
+	for id, e := range guess {
+		if claims[e.Ref] == 1 {
+			out[id] = e
+		}
+	}
+	return out
 }
 
 // ——— Formulaires de la fenêtre Modifier ———

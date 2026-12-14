@@ -841,6 +841,31 @@ func TestFindLoose(t *testing.T) {
 			t.Errorf("%+v: %v %v", c, e.Ref, ok)
 		}
 	}
+	// Two files of the same title and year: neither.
+	twins := []extension.Entry{
+		{Item: extension.Item{Title: "Jumeau", Year: 2001}, Ref: "films/1"},
+		{Item: extension.Item{Title: "Jumeau", Year: 2001}, Ref: "films/2"},
+	}
+	if e, ok := findLoose(twins, "Jumeau", "", "2001"); ok {
+		t.Fatal(e.Ref)
+	}
+}
+
+func TestPlaceAll(t *testing.T) {
+	a := extension.Entry{Item: extension.Item{Title: "Seul", Year: 2001}, Ref: "films/a", Href: "/a"}
+	b := extension.Entry{Item: extension.Item{Title: "Double", Year: 2002}, Ref: "films/b", Href: "/b"}
+	c := extension.Entry{Item: extension.Item{Title: "Confirmé", Year: 2003}, Ref: "films/c", Href: "/c"}
+	got := placeAll(map[int]extension.Entry{7: c}, []extension.Entry{a, b}, []tmdbFilm{
+		{ID: 1, Title: "Seul", Year: "2001"},
+		{ID: 1, Title: "Seul", Year: "2001"}, // the same film twice: still one
+		{ID: 2, Title: "Double", Year: "2002"},
+		{ID: 3, Title: "Double", Year: "2002"},
+		{ID: 7, Title: "Confirmé", Year: "2003"},
+		{ID: 8, Title: "Confirmé", Year: "2003"},
+	})
+	if len(got) != 2 || got[1].Ref != "films/a" || got[7].Ref != "films/c" {
+		t.Fatalf("%+v", got)
+	}
 }
 
 func TestPoster(t *testing.T) {
@@ -980,6 +1005,39 @@ func TestSearchAndImages(t *testing.T) {
 	}
 	// The rows of the details go below the poster, in the "suite" slot.
 	has(t, element(t, run, "films/a"), `<div data-mosaune-place="suite">`)
+}
+
+// Two TMDB films of the same title and year, one file of that title not
+// matched yet: neither is taken for the file, each keeps its own page. Once
+// the match of the file is confirmed, that one leads to it.
+func TestSearchHomonyms(t *testing.T) {
+	lib := &services{}
+	lib.add("a", "Film homonyme", 2023)
+	run := start(t, newFake(t), t.TempDir(), lib)
+	setKey(t, run, goodV3)
+	records := []searchResult{
+		{ID: 101, Title: "Film homonyme", ReleaseDate: "2023-02-01"},
+		{ID: 202, Title: "Film homonyme", ReleaseDate: "2023-12-01"},
+	}
+	run.searches.put("homonyme", run.session().rev, records, time.Now())
+	items, err := run.Search(context.Background(), "homonyme", 8)
+	if err != nil || len(items) != 2 {
+		t.Fatal(err, items)
+	}
+	if items[0].Href == items[1].Href || items[0].InLibrary || items[1].InLibrary {
+		t.Fatalf("%+v", items)
+	}
+	// The homonym beyond the limit still makes the title ambiguous.
+	if items, _ := run.Search(context.Background(), "homonyme", 1); len(items) != 1 || items[0].InLibrary {
+		t.Fatalf("%+v", items)
+	}
+	run.fmu.Lock()
+	run.films["films/a"] = filmState{ID: 101, Manual: true}
+	run.fmu.Unlock()
+	items, _ = run.Search(context.Background(), "homonyme", 8)
+	if len(items) != 2 || !items[0].InLibrary || items[0].Href != entry(t, lib, "films/a").Href || items[1].InLibrary || items[1].Href == items[0].Href {
+		t.Fatalf("%+v", items)
+	}
 }
 
 func entry(t *testing.T, lib *services, ref string) extension.Entry {

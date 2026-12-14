@@ -99,22 +99,28 @@ func (r *running) Search(ctx context.Context, text string, limit int) ([]extensi
 		}
 	}
 	pages, _ := r.env.Services.Provider(extension.FilmPages)
-	byID, loose := r.library()
-	var out []extension.Result
+	valid := found[:0:0]
+	films := make([]tmdbFilm, 0, len(found))
 	for _, f := range found {
 		if f.ID <= 0 || f.ID > maxTMDBID || strings.TrimSpace(f.Title) == "" {
 			continue
 		}
+		valid = append(valid, f)
+		films = append(films, tmdbFilm{ID: f.ID, Title: f.Title, Original: f.OriginalTitle, Year: yearOf(f.ReleaseDate)})
+	}
+	// Placed over the whole answer, not only the results kept: a homonym
+	// beyond the limit still makes a match by title and year ambiguous.
+	byID, loose := r.library()
+	placed := placeAll(byID, loose, films)
+	var out []extension.Result
+	for _, f := range valid {
 		year := yearOf(f.ReleaseDate)
 		res := extension.Result{Title: f.Title, Kind: extension.KindFilm}
 		res.Year, _ = strconv.Atoi(year)
 		if file := strings.TrimPrefix(imagePath(f.PosterPath), "/"); file != "" {
 			res.Image = prefix + "affiche/w342/" + file
 		}
-		e, in := byID[f.ID]
-		if !in {
-			e, in = findLoose(loose, f.Title, f.OriginalTitle, year)
-		}
+		e, in := placed[f.ID]
 		switch {
 		case in:
 			res.Href, res.InLibrary = e.Href, true
