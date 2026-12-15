@@ -88,13 +88,17 @@ func (source) Manifest() extension.Manifest {
 	return extension.Manifest{ID: "faux", Name: "Source fictive", Provides: []string{extension.FilmDetails}}
 }
 
-func (s source) Start(extension.Env) (extension.Running, error) {
-	return &running{script: s.script}, nil
+func (s source) Start(env extension.Env) (extension.Running, error) {
+	return &running{script: s.script, env: env}, nil
 }
 
 type running struct {
 	script []byte
-	logo   atomic.Bool
+	env    extension.Env
+	// Pages of people: two homonyms (501, 502) in the synthetic film; with
+	// horsLigne, the part asked to TMDB fails, the rest stays.
+	horsLigne atomic.Bool
+	logo      atomic.Bool
 	// Set by POST /x/faux/mode: the fiche answers after lent milliseconds,
 	// or fails (echec); its poster and backdrop (affiche): "ok", "absente"
 	// (an address that does not exist) or none.
@@ -138,6 +142,9 @@ func (r *running) ServeHTTP(w http.ResponseWriter, req *http.Request) {
 		r.affiche.Store(q.Get("affiche"))
 		r.grand.Store(q.Get("logo") == "grand")
 		r.long.Store(q.Get("long") == "1")
+		r.horsLigne.Store(q.Get("personne") == "hors-ligne")
+	case req.Method == http.MethodGet && req.URL.Path == "/personnes/fiche":
+		r.person(w, req)
 	case req.Method == http.MethodGet && req.URL.Path == "/logo-grand.svg":
 		w.Header().Set("Content-Type", "image/svg+xml")
 		fmt.Fprint(w, grandLogo)
@@ -158,7 +165,7 @@ func (r *running) ServeHTTP(w http.ResponseWriter, req *http.Request) {
 		if r.grand.Load() {
 			titre = `<img class="mosaune-fiche-logo" src="/x/faux/logo-grand.svg" alt="Titre TMDB">`
 		}
-		sousTitre := "Réalisé par Une Réalisatrice"
+		sousTitre := `Réalisé par <a href="/x/films/personne/600">Une Réalisatrice</a>`
 		if r.long.Load() {
 			titre, sousTitre = longTitre, longSousTitre
 		}
@@ -178,10 +185,46 @@ func (r *running) ServeHTTP(w http.ResponseWriter, req *http.Request) {
 		fmt.Fprintf(w, `<div data-mosaune-place="titre">%s</div>
 <div data-mosaune-place="sous-titre">%s</div>
 <ul data-mosaune-place="meta"><li data-mosaune-fait="annee">2001</li><li>1 h 52</li></ul>
-<p data-fiche-chargee>Fiche fictive.</p>`, titre, sousTitre)
+<p data-fiche-chargee>Fiche fictive.</p>
+<div data-mosaune-place="suite"><section class="mosaune-section"><h2>Distribution</h2><ul class="mosaune-rangee">
+<li class="mosaune-personne"><a class="mosaune-personne-lien" href="/x/films/personne/501"><span class="mosaune-portrait"><span aria-hidden="true">AM</span></span><span class="mosaune-personne-nom">Alex Martin</span><span class="mosaune-personne-role">Le juge</span></a></li>
+<li class="mosaune-personne"><a class="mosaune-personne-lien" href="/x/films/personne/502"><span class="mosaune-portrait"><span aria-hidden="true">AM</span></span><span class="mosaune-personne-nom">Alex Martin</span><span class="mosaune-personne-role">Le pilote</span></a></li>
+</ul></section></div>`, titre, sousTitre)
 	default:
 		http.NotFound(w, req)
 	}
+}
+
+// person answers like TMDB for the page of a person: at once the film of the
+// library with the role, and a place for the rest; with en-ligne=1, the rest,
+// or a failure in horsLigne mode.
+func (r *running) person(w http.ResponseWriter, req *http.Request) {
+	q := req.URL.Query()
+	role := map[string]string{"501": "Le juge", "502": "Le pilote"}[q.Get("reference")]
+	if role == "" {
+		http.NotFound(w, req)
+		return
+	}
+	if q.Get("en-ligne") == "1" {
+		if r.horsLigne.Load() {
+			http.Error(w, "source indisponible", http.StatusBadGateway)
+			return
+		}
+		w.Header().Set("Content-Type", "text/html; charset=utf-8")
+		fmt.Fprintf(w, `<section class="mosaune-section"><h2 id="tmdb-biographie">Biographie</h2><p class="mosaune-resume">Biographie fictive de %s.</p></section>`, q.Get("reference"))
+		return
+	}
+	href := "/x/films/"
+	if list := r.env.Services.Library(extension.KindFilm); len(list) > 0 {
+		href = list[0].Href
+	}
+	w.Header().Set("Content-Type", "text/html; charset=utf-8")
+	fmt.Fprintf(w, `<div data-mosaune-place="titre">Alex Martin</div>
+<div data-mosaune-place="sous-titre">Interprétation</div>
+<ul data-mosaune-place="meta"><li>1 film dans la bibliothèque</li></ul>
+<div data-mosaune-place="suite"><section class="mosaune-section"><h2>Dans la bibliothèque</h2>
+<ul id="personne-films" class="mosaune-grille"><li><a class="mosaune-carte" href="%s"><span class="mosaune-jaquette" data-teinte="1"><span aria-hidden="true">Film d'essai</span></span><span class="mosaune-carte-titre">Film d'essai</span><span class="mosaune-carte-role">%s</span></a></li></ul></section>
+<div data-tmdb-personne-suite data-adresse="/x/faux/personnes/fiche?reference=%s&amp;en-ligne=1"><span class="mosaune-attente" data-mosaune-attente role="status"><span class="mosaune-invisible">Chargement des informations TMDB…</span></span></div></div>`, href, role, q.Get("reference"))
 }
 
 func (*running) Sections() []extension.Section { return nil }

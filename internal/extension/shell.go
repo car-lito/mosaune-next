@@ -38,18 +38,34 @@ type SearchState struct {
 const SearchPath = "/recherche"
 
 // Scope is the kind of item a search from this page looks for, with the
-// title of the section that lists it.
-type Scope struct{ Kind, Title string }
+// title of the section that lists it, and the other kinds it shows.
+type Scope struct {
+	Kind, Title string
+	Also        []Listed
+}
 
-// Scope returns the kind listed by the section holding the page: a search
-// started there looks only for it. Nil elsewhere.
+// has tells whether a search from the page looks for this kind.
+func (sc Scope) has(kind string) bool {
+	if sc.Kind == kind {
+		return true
+	}
+	for _, a := range sc.Also {
+		if a.Kind == kind {
+			return true
+		}
+	}
+	return false
+}
+
+// Scope returns the kinds shown by the section holding the page: a search
+// started there looks only for them. Nil elsewhere.
 func (s Shell) Scope() *Scope {
 	if s.path == SearchPath {
 		return nil
 	}
 	for _, it := range s.Main() {
 		if it.Current && it.Lists != "" {
-			return &Scope{Kind: it.Lists, Title: it.Title}
+			return &Scope{Kind: it.Lists, Title: it.Title, Also: it.Also}
 		}
 	}
 	return nil
@@ -67,19 +83,33 @@ func (s Shell) SearchKinds() []Choice {
 	scope := s.Scope()
 	seen := map[string]bool{}
 	var out []Choice
-	for _, e := range s.Nav {
-		if e.Lists == "" || e.Kind != SectionMain || seen[e.Lists] {
-			continue
+	add := func(kind, title string) {
+		if seen[kind] {
+			return
 		}
-		seen[e.Lists] = true
-		c := Choice{Value: e.Lists, Title: e.Title, Checked: true}
+		seen[kind] = true
+		c := Choice{Value: kind, Title: title, Checked: true}
 		switch {
 		case s.Search != nil:
-			c.Checked = s.Search.Kinds[e.Lists]
+			c.Checked = s.Search.Kinds[kind]
 		case scope != nil:
-			c.Checked = scope.Kind == e.Lists
+			c.Checked = scope.has(kind)
 		}
 		out = append(out, c)
+	}
+	for _, e := range s.Nav {
+		if e.Lists != "" && e.Kind == SectionMain {
+			add(e.Lists, e.Title)
+		}
+	}
+	// The other kinds the sections show (Films: Acteurs), after those they
+	// list.
+	for _, e := range s.Nav {
+		if e.Lists != "" && e.Kind == SectionMain {
+			for _, a := range e.Also {
+				add(a.Kind, a.Title)
+			}
+		}
 	}
 	return out
 }

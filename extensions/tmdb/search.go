@@ -140,7 +140,13 @@ func (r *running) Search(ctx context.Context, text string, limit int) ([]extensi
 // Image implements extension.Illustrator: the poster chosen for a film of
 // the library, or TMDB's own, once the film is matched.
 func (r *running) Image(ctx context.Context, e extension.Entry) string {
-	if e.Kind != extension.KindFilm || ctx.Err() != nil {
+	if ctx.Err() != nil {
+		return ""
+	}
+	if e.Kind == extension.KindActor && strings.HasPrefix(e.Ref, "tmdb/") {
+		return r.portrait(e)
+	}
+	if e.Kind != extension.KindFilm {
 		return ""
 	}
 	r.fmu.RLock()

@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"sort"
 	"strconv"
 	"strings"
 	"time"
@@ -193,7 +194,13 @@ func (r *running) resolve(ctx context.Context, every time.Duration) {
 			return
 		case <-t.C:
 		}
+		// The actors known from the saved details, even without a key.
+		r.publishPeople()
 		pause := r.resolvePass(ctx)
+		if pause == 0 && ctx.Err() == nil {
+			pause = r.prefetchPass(ctx)
+		}
+		r.publishPeople()
 		if pause < every {
 			pause = every
 		}
@@ -255,6 +262,59 @@ func (r *running) resolvePass(ctx context.Context) time.Duration {
 			r.fmu.Lock()
 			r.flush()
 			r.fmu.Unlock()
+		}
+	}
+	return 0
+}
+
+// prefetchPass runs prefetch with the key current at its start, like
+// resolvePass.
+func (r *running) prefetchPass(ctx context.Context) time.Duration {
+	s := r.session()
+	if s.key == nil {
+		return 0
+	}
+	c, done := s.bind(ctx)
+	defer done()
+	return r.prefetch(c)
+}
+
+// prefetch saves the details of the matched films that have none yet, or
+// only in the former format without the identifiers of people: the actors
+// of the library are then known for the search and the pages of people
+// without opening each film. It stops at the first failure, tried again at
+// the next pass.
+func (r *running) prefetch(c context.Context) time.Duration {
+	byID, _ := r.library()
+	ids := make([]int, 0, len(byID))
+	for id := range byID {
+		ids = append(ids, id)
+	}
+	sort.Ints(ids)
+	for _, id := range ids {
+		if r.credits.current(id) {
+			continue
+		}
+		if saved, ok := r.readCache(detailsName(id)); ok && saved.Format == cacheFormat {
+			r.credits.remember(saved.Details)
+			r.credits.markCurrent(id)
+			continue
+		}
+		d, note, _, err := r.fetchDetails(c, id, true)
+		switch {
+		case c.Err() != nil:
+			return 0
+		case errors.Is(err, errBusy):
+			return time.Minute
+		case err != nil || note != "":
+			return 0
+		}
+		r.credits.remember(d)
+		r.credits.markCurrent(id)
+		select {
+		case <-c.Done():
+			return 0
+		case <-time.After(resolveGap):
 		}
 	}
 	return 0
@@ -511,6 +571,10 @@ func (r *running) rematch(w http.ResponseWriter, req *http.Request) {
 		}
 		return nil
 	})
+	if err == nil {
+		// The actors follow the film chosen.
+		r.publishPeople()
+	}
 	back(w, e, err)
 }
 

@@ -87,6 +87,36 @@ func TestShellWithoutServices(t *testing.T) {
 	}
 }
 
+// A section that shows another kind (Films: Acteurs) offers it after the
+// kinds the sections list, checked in its own pages and elsewhere, and
+// unchecked in another section.
+func TestShellSearchAlsoKinds(t *testing.T) {
+	withActors := nav{
+		{Title: "Films", Href: "/x/films/", Icon: "films", Lists: KindFilm, Also: []Listed{{Kind: KindActor, Title: "Acteurs"}}},
+		{Title: "Musique", Href: "/x/musique/", Icon: "musique", Lists: "musique"},
+	}
+	show := func(target string) string {
+		var buf bytes.Buffer
+		if err := page.Execute(&buf, NewShell(httptest.NewRequest("GET", target, nil), withActors, "Essai")); err != nil {
+			t.Fatal(err)
+		}
+		return buf.String()
+	}
+	films := show("/x/films/personne/501")
+	if !strings.Contains(films, `value="film" checked>Films</label>`) || !strings.Contains(films, `value="musique">Musique</label>`) || !strings.Contains(films, `value="acteur" checked>Acteurs</label>`) {
+		t.Fatal(films)
+	}
+	if strings.Index(films, `value="musique"`) > strings.Index(films, `value="acteur"`) {
+		t.Fatal("other kinds come after the sections", films)
+	}
+	if b := show("/x/musique/"); !strings.Contains(b, `value="acteur">Acteurs</label>`) {
+		t.Fatal(b)
+	}
+	if b := show("/"); !strings.Contains(b, `value="acteur" checked>Acteurs</label>`) {
+		t.Fatal(b)
+	}
+}
+
 // The search panel of the shell: opened by a button of the side bar (also
 // when it is reduced), it starts from the kind listed by the section of the
 // page, and offers the online sources.

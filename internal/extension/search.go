@@ -78,3 +78,11 @@ func (s Source) Covers(kind string) bool {
 // Films provides it; a details source links there the films it suggests or
 // finds that are not in the library.
 const FilmPages = "pages-film"
+
+// PersonPages is the capability of showing a person known to the details
+// source (actor, director…), at <prefix>personne/<identifier of the
+// source>. Films provides it; the source fills the page through fiche.js
+// (element data-mosaune-fiche-personne, with data-reference) and links there
+// the people of its cast rows and the actors it publishes in the index, so
+// that a person has one address whatever leads to it.
+const PersonPages = "pages-personne"

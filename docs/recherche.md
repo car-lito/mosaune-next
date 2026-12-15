@@ -7,6 +7,8 @@ Le noyau tient l’**index** de ce que le serveur possède et la **recherche**. 
 - Une extension reçoit `Env.Catalog` au démarrage. `Publish(items)` remplace **tous** ses éléments d’un coup ; Films le fait après chaque indexation et après chaque modification d’un film.
 - Un élément (`extension.Item`) a un identifiant stable dans l’extension, un type (`film`…), un titre, une année facultative, d’autres titres à chercher aussi (titre lu dans le dossier quand l’utilisateur l’a changé) et l’adresse de sa page.
 - Un élément au nom ou à l’adresse invalide, sans titre, ou en double, est ignoré.
+- **Page montrée par une autre extension** (`Item.Page`) : un élément peut mener à une adresse de ce serveur hors de son extension. TMDB publie ainsi les acteurs (type `acteur`), dont la page est dans Films. L’adresse suit les règles des chemins locaux ci-dessous.
+- **Autres types d’une rubrique** (`Section.Also`) : une rubrique peut déclarer d’autres types qu’elle montre, avec leur titre dans les filtres. Films déclare « Acteurs » : la case vient après celles des rubriques, cochée dans Films et ailleurs, décochée dans une autre rubrique.
 - Retirer une extension retire ses éléments de l’index au même moment que ses pages ; un appel tardif de l’extension qui s’arrête ne change plus rien.
 - Les autres extensions lisent l’index avec `Services.Library(type)` et `Services.Entry(référence)`. La référence d’un élément est `<extension>/<identifiant>` (par exemple `films/3da9fb483f342150`).
 - **Images** : une extension qui implémente `extension.Illustrator` donne l’image d’un élément (TMDB : l’affiche du film). `Services.Image(référence)` la demande ; Films s’en sert pour sa liste, la recherche pour ses résultats. Seuls des chemins de ce serveur sont acceptés.

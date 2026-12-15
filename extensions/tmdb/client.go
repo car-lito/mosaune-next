@@ -9,6 +9,7 @@ import (
 	"net/http"
 	"net/url"
 	"regexp"
+	"sort"
 	"strings"
 	"sync"
 	"time"
@@ -200,14 +201,19 @@ type Details struct {
 	Companies     []named `json:"production_companies"`
 	Collection    *named  `json:"belongs_to_collection"`
 	Credits       struct {
+		// ID is the TMDB person: it tells two people of the same name apart
+		// (0 in the details saved before 0.13.0).
 		Cast []struct {
+			ID          int    `json:"id"`
 			Name        string `json:"name"`
 			Character   string `json:"character"`
 			ProfilePath string `json:"profile_path"`
 		} `json:"cast"`
 		Crew []struct {
-			Name string `json:"name"`
-			Job  string `json:"job"`
+			ID          int    `json:"id"`
+			Name        string `json:"name"`
+			Job         string `json:"job"`
+			ProfilePath string `json:"profile_path"`
 		} `json:"crew"`
 	} `json:"credits"`
 	// Films suggested by TMDB: its recommendations, or the similar films
@@ -294,6 +300,75 @@ func (c *client) details(ctx context.Context, key Key, id int) (Details, error) 
 	return d, nil
 }
 
+// Person is what the page of a person shows of TMDB, besides the films of
+// the library.
+type Person struct {
+	ID          int    `json:"id"`
+	Name        string `json:"name"`
+	Biography   string `json:"biography"`
+	Birthday    string `json:"birthday"`
+	Deathday    string `json:"deathday"`
+	Birthplace  string `json:"place_of_birth"`
+	ProfilePath string `json:"profile_path"`
+	Department  string `json:"known_for_department"`
+	Credits     struct {
+		Cast []PersonFilm `json:"cast"`
+		Crew []PersonFilm `json:"crew"`
+	} `json:"movie_credits"`
+}
+
+// PersonFilm is a film in the credits of a person: Character for the cast,
+// Job for the crew.
+type PersonFilm struct {
+	ID            int     `json:"id"`
+	Title         string  `json:"title"`
+	OriginalTitle string  `json:"original_title"`
+	ReleaseDate   string  `json:"release_date"`
+	PosterPath    string  `json:"poster_path"`
+	Character     string  `json:"character,omitempty"`
+	Job           string  `json:"job,omitempty"`
+	Popularity    float64 `json:"popularity,omitempty"`
+}
+
+const maxPersonFilms = 40 // films of a person kept, in each list
+
+// person fetches what the page of a person shows.
+func (c *client) person(ctx context.Context, key Key, id int) (Person, error) {
+	var p Person
+	params := url.Values{"language": {language}, "append_to_response": {"movie_credits"}}
+	if err := c.get(ctx, key, fmt.Sprintf("/3/person/%d", id), params, &p); err != nil {
+		return Person{}, err
+	}
+	if p.ID != id {
+		return Person{}, errors.New("Réponse TMDB inattendue.")
+	}
+	trimPerson(&p)
+	return p, nil
+}
+
+// trimPerson keeps the films the page can show, the most popular first, so
+// that the cache stays small.
+func trimPerson(p *Person) {
+	p.ProfilePath = imagePath(p.ProfilePath)
+	keep := func(list []PersonFilm, crew bool) []PersonFilm {
+		kept := []PersonFilm{}
+		for _, f := range list {
+			if f.ID <= 0 || f.ID > maxTMDBID || strings.TrimSpace(f.Title) == "" || (crew && crewJobs[f.Job] == "") {
+				continue
+			}
+			f.PosterPath = imagePath(f.PosterPath)
+			kept = append(kept, f)
+		}
+		sort.SliceStable(kept, func(i, j int) bool { return kept[i].Popularity > kept[j].Popularity })
+		if len(kept) > maxPersonFilms {
+			kept = kept[:maxPersonFilms]
+		}
+		return kept
+	}
+	p.Credits.Cast = keep(p.Credits.Cast, false)
+	p.Credits.Crew = keep(p.Credits.Crew, true)
+}
+
 // choose takes the first result of the right year. TMDB already sorts by
 // relevance; a year that differs is not taken as a match.
 func choose(results []searchResult, year int) (int, bool) {
@@ -329,6 +404,15 @@ func trim(d *Details) {
 	d.BackdropPath = imagePath(d.BackdropPath)
 	for i := range d.Credits.Cast {
 		d.Credits.Cast[i].ProfilePath = imagePath(d.Credits.Cast[i].ProfilePath)
+		if d.Credits.Cast[i].ID < 0 || d.Credits.Cast[i].ID > maxTMDBID {
+			d.Credits.Cast[i].ID = 0
+		}
+	}
+	for i := range d.Credits.Crew {
+		d.Credits.Crew[i].ProfilePath = imagePath(d.Credits.Crew[i].ProfilePath)
+		if d.Credits.Crew[i].ID < 0 || d.Credits.Crew[i].ID > maxTMDBID {
+			d.Credits.Crew[i].ID = 0
+		}
 	}
 	suggested := d.Recommendations.Results
 	if len(suggested) == 0 && d.Similar != nil {
@@ -383,8 +467,9 @@ func imagePath(p string) string {
 // Images served through Mosaune: posters, backdrops and portraits share the
 // same names and sizes on TMDB's image server.
 var (
-	posterFile  = regexp.MustCompile(`^[A-Za-z0-9_-]{1,64}\.(jpg|png)$`)
-	posterSizes = map[string]bool{"w185": true, "w300": true, "w342": true, "w500": true, "w780": true}
+	posterFile = regexp.MustCompile(`^[A-Za-z0-9_-]{1,64}\.(jpg|png)$`)
+	// h632: portraits on the page of a person.
+	posterSizes = map[string]bool{"w185": true, "w300": true, "w342": true, "w500": true, "w780": true, "h632": true}
 )
 
 // poster downloads a poster image. Images need no key.

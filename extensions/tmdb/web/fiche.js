@@ -1,4 +1,6 @@
-// Fiche TMDB dans la page d’un film. Chaque élément [data-mosaune-fiche-film]
+// Fiche TMDB dans la page d’un film ou d’une personne
+// ([data-mosaune-fiche-personne], data-reference : son identifiant TMDB).
+// Chaque élément [data-mosaune-fiche-film]
 // reçoit la fiche, ou un message : data-element désigne un film de la
 // bibliothèque (sa référence dans l’index du noyau), data-reference un film
 // TMDB quelconque ; data-externe est l’adresse des pages des films absents
@@ -58,7 +60,8 @@ function sansImage(img) {
 async function remplir(el) {
   el.dataset.mosauneFicheChargee = "";
   el.setAttribute("aria-busy", "true");
-  const adresse = new URL("films/fiche", base);
+  const personne = el.hasAttribute("data-mosaune-fiche-personne");
+  const adresse = new URL(personne ? "personnes/fiche" : "films/fiche", base);
   if (el.dataset.element) adresse.searchParams.set("element", el.dataset.element);
   else adresse.searchParams.set("reference", el.dataset.reference || "");
   if (el.dataset.externe) {
@@ -144,8 +147,36 @@ async function remplir(el) {
     if (sousTitre.textContent.trim()) sousTitre.append(" · ");
     sousTitre.append(rappel);
   }
-  // Page d’un film hors bibliothèque : son titre vient de la fiche.
+  // Page d’un film hors bibliothèque ou d’une personne : son titre vient de
+  // la fiche.
   if (el.dataset.reference && titre && titre.textContent.trim()) document.title = titre.textContent.trim();
+  for (const suite of document.querySelectorAll("[data-tmdb-personne-suite]")) completer(suite);
+}
+
+// Page d’une personne : les films de la bibliothèque sont déjà là ; ce que
+// TMDB sait d’autre (biographie, filmographie) arrive ensuite, en dernier
+// bloc de la page, sans rien déplacer au-dessus. Si TMDB ne répond pas,
+// l’attente se termine par un message et le reste de la page demeure.
+async function completer(suite) {
+  suite.removeAttribute("data-tmdb-personne-suite");
+  const adresse = new URL(suite.dataset.adresse || "", location.href);
+  let texte = null;
+  if (adresse.origin === location.origin) {
+    try {
+      texte = await texteHTML(adresse, AbortSignal.timeout(DELAI_FICHE));
+    } catch {
+      texte = null;
+    }
+  }
+  if (!suite.isConnected) return;
+  if (texte === null) {
+    const message = document.createElement("p");
+    message.className = "mosaune-discret tmdb-message";
+    message.textContent = "Les informations TMDB n’ont pas pu être chargées.";
+    suite.replaceChildren(message);
+    return;
+  }
+  suite.replaceChildren(...noeuds(texte));
 }
 
 // Onglet Correspondance : la recherche affiche ses résultats sur place,
@@ -185,7 +216,7 @@ document.addEventListener("submit", async (ev) => {
 const PLACES = new Set(["fond", "affiche", "titre", "sous-titre", "meta", "onglets", "suite"]);
 
 function tout() {
-  for (const el of document.querySelectorAll("[data-mosaune-fiche-film]:not([data-mosaune-fiche-chargee])")) remplir(el);
+  for (const el of document.querySelectorAll("[data-mosaune-fiche-film]:not([data-mosaune-fiche-chargee]), [data-mosaune-fiche-personne]:not([data-mosaune-fiche-chargee])")) remplir(el);
 }
 
 tout();

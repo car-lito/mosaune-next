@@ -44,8 +44,9 @@ func (films) Manifest() extension.Manifest {
 		Summary: "Rubrique Films : classement, indexation des fichiers vidéo du dossier médias, fiches et lecture.",
 		// The player is a separate extension, shared with Séries.
 		Needs: []string{extension.VideoPlayer},
-		// Pages of films not in the library, filled by the details source.
-		Provides: []string{extension.FilmPages},
+		// Pages of films not in the library and of people, filled by the
+		// details source.
+		Provides: []string{extension.FilmPages, extension.PersonPages},
 	}
 }
 
@@ -82,6 +83,7 @@ func (f films) Start(env extension.Env) (extension.Running, error) {
 	r.mux.HandleFunc("POST /fiche/{id}/retablir", r.restore)
 	r.mux.HandleFunc("GET /fichier/{id}", r.file)
 	r.mux.HandleFunc("GET /externe/{ref}", r.external)
+	r.mux.HandleFunc("GET /personne/{ref}", r.person)
 	r.mux.HandleFunc("POST /reindex", r.reindex)
 	r.index(context.Background())
 	return r, nil
@@ -217,7 +219,9 @@ func writeFile(dir, name string, raw []byte) error {
 }
 
 func (r *running) Sections() []extension.Section {
-	return []extension.Section{{Title: "Films", Path: "", Icon: "films", Lists: extension.KindFilm}}
+	// The actors are published by the details source; their pages are here.
+	return []extension.Section{{Title: "Films", Path: "", Icon: "films", Lists: extension.KindFilm,
+		Also: []extension.Listed{{Kind: extension.KindActor, Title: "Acteurs"}}}}
 }
 
 func (r *running) ServeHTTP(w http.ResponseWriter, req *http.Request) { r.mux.ServeHTTP(w, req) }
@@ -358,6 +362,37 @@ func (r *running) external(w http.ResponseWriter, req *http.Request) {
 		w.WriteHeader(http.StatusNotFound)
 	}
 	_ = externalTemplate.Execute(w, data)
+}
+
+// person shows a person known to the details source (GET personne/{ref}),
+// whatever leads there: the cast of a film, or the search. The source fills
+// the page: the films of the library first, from what it already knows,
+// then what it finds online.
+func (r *running) person(w http.ResponseWriter, req *http.Request) {
+	ref := req.PathValue("ref")
+	if !externalRef.MatchString(ref) {
+		http.NotFound(w, req)
+		return
+	}
+	data := struct {
+		Shell   extension.Shell
+		Ref     string
+		Tint    int
+		Details string
+	}{Ref: ref, Tint: teinte("personne/" + ref)}
+	var scripts []string
+	if r.env.Services != nil {
+		if p, ok := r.env.Services.Provider(extension.FilmDetails); ok {
+			data.Details = p
+			scripts = append(scripts, p+"fiche.js")
+		}
+	}
+	data.Shell = extension.NewShell(req, r.env.Services, "Personne", scripts...)
+	w.Header().Set("Content-Type", "text/html; charset=utf-8")
+	if data.Details == "" {
+		w.WriteHeader(http.StatusNotFound)
+	}
+	_ = personTemplate.Execute(w, data)
 }
 
 // file serves a film for the player, with HTTP ranges so that the browser
@@ -591,6 +626,29 @@ var externalTemplate = extension.Page("external", funcs, `
 <div id="fiche-en-ligne" data-mosaune-fiche-film data-reference="{{.Ref}}" data-externe="./" aria-live="polite"></div>
 {{- else}}
 <p class="mosaune-panneau">Aucune source de fiches n’est installée : ce film ne peut pas être affiché.</p>
+{{- end}}
+</div>
+</article>
+<div class="mosaune-fiche-suite" data-mosaune-fiche-suite></div>
+{{- template "fin" .Shell}}`)
+
+// A person: portrait, name, then the films of the library with the role
+// played, all given by the details source. Links are relative to personne/.
+var personTemplate = extension.Page("person", funcs, `
+{{- template "debut" .Shell}}
+<article class="mosaune-fiche mosaune-fiche-personne">
+<p class="mosaune-fil"><a href="../" data-icone="retour">Films</a></p>
+<div class="mosaune-fiche-affiche">
+<span class="mosaune-jaquette" data-teinte="{{.Tint}}" data-mosaune-fiche-affiche></span>
+</div>
+<div class="mosaune-fiche-corps">
+<h1 id="title" data-mosaune-fiche-titre>{{if .Details}}<span class="mosaune-invisible">Personne</span>{{template "attente" "Chargement de la fiche…"}}{{else}}Personne{{end}}</h1>
+<p class="mosaune-fiche-sous-titre" data-mosaune-fiche-sous-titre></p>
+<ul class="mosaune-fiche-meta" data-mosaune-fiche-meta></ul>
+{{- if .Details}}
+<div id="fiche-en-ligne" data-mosaune-fiche-personne data-reference="{{.Ref}}" aria-live="polite"></div>
+{{- else}}
+<p class="mosaune-panneau">Aucune source de fiches n’est installée : cette personne ne peut pas être affichée.</p>
 {{- end}}
 </div>
 </article>

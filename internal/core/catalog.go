@@ -66,10 +66,14 @@ func (p *publisher) Publish(items []extension.Item) {
 		it.Title = strings.TrimSpace(it.Title)
 		if !extension.ValidItemID(it.ID) || !extension.ValidKind(it.Kind) || seen[it.ID] ||
 			it.Title == "" || !utf8.ValidString(it.Title) || utf8.RuneCountInString(it.Title) > maxItemTitle ||
-			strings.Contains(it.Path, "//") || strings.Contains(it.Path, "..") {
+			strings.Contains(it.Path, "//") || strings.Contains(it.Path, "..") || strings.Contains(it.Page, "//") {
 			continue
 		}
-		href, ok := localPath(sectionHref(p.ext, it.Path))
+		page := sectionHref(p.ext, it.Path)
+		if it.Page != "" {
+			page, it.Path = it.Page, ""
+		}
+		href, ok := localPath(page)
 		if !ok || !cleanText(it.Title) {
 			continue
 		}
@@ -116,7 +120,7 @@ func (c *catalog) presenceOf(ref string) string {
 // itemVersion sums up what an item says: it changes with any of its fields.
 func itemVersion(it extension.Item) string {
 	h := fnv.New64a()
-	for _, part := range append([]string{it.ID, it.Kind, it.Title, strconv.Itoa(it.Year), it.Path}, it.Other...) {
+	for _, part := range append([]string{it.ID, it.Kind, it.Title, strconv.Itoa(it.Year), it.Path, it.Page}, it.Other...) {
 		h.Write([]byte(part))
 		h.Write([]byte{0})
 	}

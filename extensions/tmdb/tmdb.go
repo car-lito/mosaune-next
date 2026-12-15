@@ -78,6 +78,10 @@ type running struct {
 
 	searches searchCache
 
+	// credits read so far, and the actors published in the index (people.go).
+	credits creditStore
+	pub     publisher
+
 	stop context.CancelFunc
 	wg   sync.WaitGroup
 }
@@ -100,6 +104,7 @@ func (t tmdb) Start(env extension.Env) (extension.Running, error) {
 	r.mux.HandleFunc("GET /films/correspondances", r.candidates)
 	r.mux.HandleFunc("POST /films/correspondance", r.rematch)
 	r.mux.HandleFunc("POST /films/choix", r.chooseImage)
+	r.mux.HandleFunc("GET /personnes/fiche", r.personDetails)
 	r.mux.HandleFunc("GET /affiche/{size}/{file}", r.poster)
 	r.mux.Handle("GET /fiche.js", extension.StaticFiles(webFiles))
 	r.mux.Handle("GET /tmdb-logo.svg", extension.StaticFiles(webFiles))

@@ -4,13 +4,13 @@ Ce qui vient ensuite, dans l’ordre. Les versions publiées sont dans le [CHANG
 
 ## En cours
 
-- **Titre long sur petit écran** (#21) : commandes sous l’affiche, titre entier lisible (en revue).
+- **Fiches des personnes et filtre « Acteurs »**, premier parcours ([tmdb.md](tmdb.md#personnes)) : page d’une personne ouverte depuis la distribution ou la recherche, avec ses films de la bibliothèque et son rôle ; acteurs de la bibliothèque dans la recherche (en revue).
 
-Fait en 0.12.0 : chargement des fiches Films ([tmdb.md](tmdb.md#dans-la-page-dun-film)).
+Fait : chargement des fiches Films (0.12.0), titre long sur petit écran (#21, prochaine version).
 
 ## Ensuite
 
-1. **Fiches des personnes et filtre « Acteurs »** : une page pour chaque personne (acteur, réalisateur), ouverte depuis la distribution d’une fiche. Dans la recherche, un filtre « Acteurs » qui montre d’abord les acteurs présents dans les films de la bibliothèque.
+1. **Acteurs hors bibliothèque** : avec le filtre « Acteurs », chercher aussi les personnes sur TMDB, après celles de la bibliothèque.
 2. **Accueil Films par catégories** : la page Films organisée en rangées (par exemple genres, ajouts récents), en plus de la grille complète.
 
 ## Pistes notées, non décidées

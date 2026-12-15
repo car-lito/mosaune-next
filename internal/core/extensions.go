@@ -14,6 +14,7 @@ import (
 	"strings"
 	"sync"
 	"time"
+	"unicode/utf8"
 
 	"mosaune/internal/extension"
 )
@@ -550,8 +551,33 @@ func (e *Extensions) Navigation() []extension.NavEntry {
 			continue
 		}
 		for _, sec := range in.run.Sections() {
-			out = append(out, extension.NavEntry{Title: sec.Title, Href: sectionHref(id, sec.Path), Icon: sec.Icon, Kind: sec.Kind, Lists: sec.Lists})
+			out = append(out, extension.NavEntry{Title: sec.Title, Href: sectionHref(id, sec.Path), Icon: sec.Icon, Kind: sec.Kind, Lists: sec.Lists, Also: alsoListed(sec)})
 		}
+	}
+	return out
+}
+
+// maxAlso bounds the other kinds a section may list.
+const maxAlso = 8
+
+// alsoListed keeps the other kinds of a section of the library that are
+// valid, with a title that can be shown, without repeats nor its own kind.
+func alsoListed(sec extension.Section) []extension.Listed {
+	if sec.Kind != extension.SectionMain || sec.Lists == "" {
+		return nil
+	}
+	var out []extension.Listed
+	seen := map[string]bool{sec.Lists: true}
+	for _, a := range sec.Also {
+		if len(out) == maxAlso {
+			break
+		}
+		title := strings.TrimSpace(a.Title)
+		if !extension.ValidKind(a.Kind) || seen[a.Kind] || title == "" || !cleanText(title) || utf8.RuneCountInString(title) > maxSourceName {
+			continue
+		}
+		seen[a.Kind] = true
+		out = append(out, extension.Listed{Kind: a.Kind, Title: title})
 	}
 	return out
 }

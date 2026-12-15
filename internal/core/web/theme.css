@@ -668,6 +668,13 @@ body.mosaune {
   color: var(--mosaune-texte-doux);
   font-size: 0.9rem;
 }
+/* Rôle d'une personne dans ce film (page d'une personne). */
+.mosaune-carte-role {
+  display: block;
+  color: var(--mosaune-texte-doux);
+  font-size: 0.9rem;
+  font-style: italic;
+}
 .mosaune-carte .mosaune-jaquette { transition: transform 0.15s ease, box-shadow 0.15s ease; }
 .mosaune-carte:hover .mosaune-jaquette, .mosaune-carte:focus-visible .mosaune-jaquette {
   transform: translateY(-3px);
@@ -982,6 +989,11 @@ button.mosaune-rond-lecture:hover { transform: scale(1.06); }
 .mosaune-portrait img { width: 100%; height: 100%; object-fit: cover; object-position: center 20%; }
 .mosaune-personne-nom { display: block; font-weight: 600; }
 .mosaune-personne-role { display: block; color: var(--mosaune-texte-doux); }
+/* Une personne qui a sa page : toute l'entrée est le lien. */
+.mosaune .mosaune-personne-lien { display: block; color: inherit; text-decoration: none; border-radius: var(--mosaune-rayon); }
+.mosaune-personne-lien:hover .mosaune-portrait,
+.mosaune-personne-lien:focus-visible .mosaune-portrait { box-shadow: 0 0 0 3px var(--mosaune-accent); }
+.mosaune-personne-lien:hover .mosaune-personne-nom { text-decoration: underline; }
 
 /* Rangée d'affiches (films suggérés). Ceux absents de la bibliothèque sont
    atténués ; ceux présents portent une marque. */

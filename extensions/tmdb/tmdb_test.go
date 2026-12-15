@@ -150,7 +150,7 @@ func (*services) Provider(c string) (string, bool) {
 	switch c {
 	case extension.FilmDetails:
 		return "/x/tmdb/", true
-	case extension.FilmPages:
+	case extension.FilmPages, extension.PersonPages:
 		return "/x/films/", true
 	}
 	return "", false

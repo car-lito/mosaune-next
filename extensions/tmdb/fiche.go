@@ -36,9 +36,15 @@ type cached struct {
 }
 
 // cacheFormat 4 keeps the details by TMDB identifier, with the images and
-// the tags of the edit window. The files of the older formats, kept by
+// the tags of the edit window; 5 adds the TMDB identifier of each person of
+// the credits. A file of format 4 is still shown at once while fresh, and
+// replaced in the background (resolvePass), so that the opening of a page
+// already seen never waits for TMDB. The files of the older formats, kept by
 // title, are no longer read.
-const cacheFormat = 4
+const (
+	cacheFormat    = 5
+	oldCacheFormat = 4
+)
 
 func (c cached) fresh(now time.Time) bool {
 	return now.Sub(c.Fetched) < foundTTL
@@ -52,7 +58,7 @@ func (r *running) readCache(name string) (cached, bool) {
 		return cached{}, false
 	}
 	var c cached
-	if json.Unmarshal(raw, &c) != nil || c.Format != cacheFormat || c.Details == nil {
+	if json.Unmarshal(raw, &c) != nil || (c.Format != cacheFormat && c.Format != oldCacheFormat) || c.Details == nil {
 		return cached{}, false
 	}
 	return c, true
@@ -85,11 +91,23 @@ func (r *running) saveCache(revision int, dir, name string, raw []byte) bool {
 // older answer is still returned, with a note, when TMDB cannot be asked.
 // keyRev is the revision of the key the details were fetched with, -1 when
 // they come from the volume: a write that depends on them checks it.
+// The credits of the details returned are remembered for the pages of
+// people (people.go).
 func (r *running) load(ctx context.Context, id int) (d *Details, note string, keyRev int, err error) {
+	d, note, keyRev, err = r.fetchDetails(ctx, id, false)
+	if err == nil {
+		r.credits.remember(d)
+	}
+	return d, note, keyRev, err
+}
+
+// fetchDetails is load; force asks TMDB even when the saved details are
+// fresh (format of the cache replaced in the background).
+func (r *running) fetchDetails(ctx context.Context, id int, force bool) (d *Details, note string, keyRev int, err error) {
 	name := detailsName(id)
 	saved, ok := r.readCache(name)
 	now := time.Now()
-	if ok && saved.fresh(now) {
+	if ok && saved.fresh(now) && !force {
 		return saved.Details, "", -1, nil
 	}
 	s := r.session()
@@ -203,6 +221,8 @@ func (r *running) elementView(ctx context.Context, ref string) view {
 	v.Note = note
 	r.setArt(e.Ref, st.ID, d.PosterPath, keyRev)
 	r.fill(&v, d, st)
+	// The actors of this film join the index, if they were not there yet.
+	r.publishPeople()
 	return v
 }
 
@@ -240,6 +260,9 @@ type view struct {
 	Note     string
 	Prefix   string
 	Externe  string // page of the films not in the library, "" for TMDB's site
+	// Personnes is the address of the pages of people (PersonPages), to
+	// which their TMDB identifier is added; "" without: no link.
+	Personnes string
 
 	// Element: a film of the library, with its edit tabs. Reference: any
 	// TMDB film; Library is set when a film of the library is matched to
@@ -261,7 +284,7 @@ type view struct {
 	Year          string
 	Runtime       string
 	Genres        string
-	Directors     string
+	Directors     []person
 	Cast          []person
 	Rating        string // "6,1"
 	RatingLabel   string // "6,1 sur 10 (274 votes)"
@@ -274,8 +297,10 @@ type view struct {
 	ImageTabs     []imageTab
 }
 
-// person is one entry of the cast row.
+// person is one entry of the cast row, or a director. ID is the TMDB
+// person, 0 when unknown (details saved before 0.13.0): no link then.
 type person struct {
+	ID                          int
 	Name, Role, Photo, Initials string
 }
 
@@ -323,7 +348,7 @@ func (r *running) fill(v *view, d *Details, st filmState) {
 	case d.Runtime > 0:
 		v.Runtime = fmt.Sprintf("%d min", d.Runtime)
 	}
-	var genres, directors []string
+	var genres []string
 	groups := map[string][]string{}
 	var all []string
 	for _, g := range d.Genres {
@@ -335,14 +360,13 @@ func (r *running) fill(v *view, d *Details, st filmState) {
 	for _, p := range d.Credits.Crew {
 		g := crewJobs[p.Job]
 		if p.Job == "Director" {
-			directors = append(directors, p.Name)
+			v.Directors = append(v.Directors, person{ID: p.ID, Name: p.Name})
 		}
 		if g != "" && !contains(groups[g], p.Name) {
 			groups[g] = append(groups[g], p.Name)
 		}
 	}
 	v.Genres = strings.Join(genres, ", ")
-	v.Directors = strings.Join(directors, ", ")
 	add := func(name string, values []string) {
 		if len(values) > 0 {
 			v.Tags = append(v.Tags, tagGroup{Name: name, Values: values})
@@ -358,7 +382,7 @@ func (r *running) fill(v *view, d *Details, st filmState) {
 		add("Collection", []string{d.Collection.Name})
 	}
 	for _, p := range d.Credits.Cast {
-		pp := person{Name: p.Name, Role: p.Character, Initials: initials(p.Name)}
+		pp := person{ID: p.ID, Name: p.Name, Role: p.Character, Initials: initials(p.Name)}
 		if file := strings.TrimPrefix(p.ProfilePath, "/"); file != "" {
 			pp.Photo = "affiche/w185/" + file
 		}
@@ -480,6 +504,7 @@ func (r *running) fragment(w http.ResponseWriter, code int, v view) {
 	// Addresses in the fragment are absolute: it is shown inside the page of
 	// another extension.
 	v.Prefix, _ = r.env.Services.Provider(extension.FilmDetails)
+	v.Personnes = r.personPages()
 	var buf bytes.Buffer
 	if err := fragmentTemplate.Execute(&buf, v); err != nil {
 		http.Error(w, "Fiche TMDB illisible.", http.StatusInternalServerError)
@@ -630,9 +655,8 @@ func (r *running) poster(w http.ResponseWriter, req *http.Request) {
 // The fragment fills the film page's slots (extension.FilmDetails): each
 // element marked data-mosaune-place gives its children to the matching
 // [data-mosaune-fiche-…] slot of the page; the rest stays where it is put.
-var fragmentTemplate = template.Must(template.New("fragment").Funcs(template.FuncMap{
-	"attribution": func() template.HTML { return attribution },
-}).Parse(`
+var fragmentTemplate = template.Must(template.New("fragment").Funcs(fragmentFuncs).Parse(`
+{{- define "nom"}}{{if and .Person.ID .Pages}}<a href="{{.Pages}}{{.Person.ID}}">{{.Person.Name}}</a>{{else}}{{.Person.Name}}{{end}}{{end}}
 {{- define "onglets"}}
 <div data-mosaune-place="onglets">
 {{- with .Tags}}
@@ -713,7 +737,7 @@ var fragmentTemplate = template.Must(template.New("fragment").Funcs(template.Fun
 {{- end}}
 <div data-mosaune-place="titre">{{if .Logo}}<img class="mosaune-fiche-logo" src="{{.Prefix}}{{.Logo}}" alt="{{.Title}}">{{else}}{{.Title}}{{end}}</div>
 {{- if or .Directors .OriginalTitle}}
-<div data-mosaune-place="sous-titre">{{with .Directors}}Réalisé par {{.}}{{end}}{{if and .Directors .OriginalTitle}} · {{end}}{{with .OriginalTitle}}<span lang="">{{.}}</span>{{end}}</div>
+<div data-mosaune-place="sous-titre">{{with .Directors}}Réalisé par {{range $i, $p := .}}{{if $i}}, {{end}}{{template "nom" (lien $p $.Personnes)}}{{end}}{{end}}{{if and .Directors .OriginalTitle}} · {{end}}{{with .OriginalTitle}}<span lang="">{{.}}</span>{{end}}</div>
 {{- end}}
 <ul data-mosaune-place="meta">
 {{- with .Year}}<li data-mosaune-fait="annee">{{.}}</li>{{end}}
@@ -739,7 +763,7 @@ var fragmentTemplate = template.Must(template.New("fragment").Funcs(template.Fun
 <h2 id="tmdb-distribution">Distribution</h2>
 <ul class="mosaune-rangee">
 {{- range .}}
-<li class="mosaune-personne"><span class="mosaune-portrait">{{if .Photo}}<img src="{{$.Prefix}}{{.Photo}}" alt="" width="185" height="278" loading="lazy">{{else}}<span aria-hidden="true">{{.Initials}}</span>{{end}}</span><span class="mosaune-personne-nom">{{.Name}}</span>{{with .Role}}<span class="mosaune-personne-role">{{.}}</span>{{end}}</li>
+<li class="mosaune-personne">{{if and .ID $.Personnes}}<a class="mosaune-personne-lien" href="{{$.Personnes}}{{.ID}}">{{end}}<span class="mosaune-portrait">{{if .Photo}}<img src="{{$.Prefix}}{{.Photo}}" alt="" width="185" height="278" loading="lazy">{{else}}<span aria-hidden="true">{{.Initials}}</span>{{end}}</span><span class="mosaune-personne-nom">{{.Name}}</span>{{with .Role}}<span class="mosaune-personne-role">{{.}}</span>{{end}}{{if and .ID $.Personnes}}</a>{{end}}</li>
 {{- end}}
 </ul>
 </section>

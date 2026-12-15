@@ -217,7 +217,15 @@ type Section struct {
 	// a search started from its pages is limited to it, and the search
 	// filters name that kind after the section.
 	Lists string `json:",omitempty"`
+	// Also are other kinds of the index whose pages this section shows
+	// (Films: the actors), each with the title the search filters give it. A
+	// search started from the section looks for them too.
+	Also []Listed `json:",omitempty"`
 }
+
+// Listed is a kind of item of the index with its title in the search
+// filters ("acteur", "Acteurs").
+type Listed struct{ Kind, Title string }
 
 // Kinds of sections.
 const (
@@ -232,6 +240,7 @@ type NavEntry struct {
 	Icon  string
 	Kind  string
 	Lists string
+	Also  []Listed
 }
 
 // Running is a started extension. The kernel serves its pages under

@@ -226,6 +226,40 @@ func TestExternalPage(t *testing.T) {
 	}
 }
 
+// The page of a person, at the address the details source links from the
+// cast and from the index of actors; filled by its fiche.js.
+func TestPersonPage(t *testing.T) {
+	run, _ := start(t, extension.Env{Media: sampleMedia(), Services: player{"/x/lecteur/", "/x/tmdb/"}})
+	code, body := get(t, run, "/personne/502")
+	for _, want := range []string{
+		`<script type="module" src="/x/tmdb/fiche.js"></script>`,
+		`<div id="fiche-en-ligne" data-mosaune-fiche-personne data-reference="502" aria-live="polite"></div>`,
+		`<span class="mosaune-attente" data-mosaune-attente role="status">`,
+		`<a href="../" data-icone="retour">Films</a>`,
+		`<div class="mosaune-fiche-suite" data-mosaune-fiche-suite></div>`,
+	} {
+		if !strings.Contains(body, want) {
+			t.Fatalf("missing %s in\n%s", want, body)
+		}
+	}
+	if code != 200 || strings.Contains(body, "data-mosaune-lire") || strings.Contains(body, "data-mosaune-fiche-film") {
+		t.Fatal(code, body)
+	}
+	for _, p := range []string{"/personne/a%2Fb", "/personne/a.b", "/personne/" + strings.Repeat("1", 41)} {
+		if code, _ := get(t, run, p); code != 404 {
+			t.Fatal(p, code)
+		}
+	}
+	run, _ = start(t, extension.Env{Media: sampleMedia(), Services: player{}})
+	if code, body := get(t, run, "/personne/502"); code != 404 || !strings.Contains(body, "Aucune source de fiches") {
+		t.Fatal(code, body)
+	}
+	// The section offers the actors in the search.
+	if s := run.Sections(); len(s) != 1 || len(s[0].Also) != 1 || s[0].Also[0] != (extension.Listed{Kind: extension.KindActor, Title: "Acteurs"}) {
+		t.Fatal(s)
+	}
+}
+
 // The list shows the posters given by the details source; messages after a
 // change become notifications.
 func TestPostersAndNotifications(t *testing.T) {
@@ -246,7 +280,7 @@ func TestPostersAndNotifications(t *testing.T) {
 	if !strings.Contains(body, `data-mosaune-notification="erreur" data-mosaune-retirer="probleme">`) {
 		t.Fatal(body)
 	}
-	if m := New().Manifest(); len(m.Provides) != 1 || m.Provides[0] != extension.FilmPages {
+	if m := New().Manifest(); len(m.Provides) != 2 || m.Provides[0] != extension.FilmPages || m.Provides[1] != extension.PersonPages {
 		t.Fatal(m)
 	}
 }

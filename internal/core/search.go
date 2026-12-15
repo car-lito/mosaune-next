@@ -95,6 +95,15 @@ func kindTitles(nav []extension.NavEntry) map[string]string {
 			out[e.Lists] = e.Title
 		}
 	}
+	// The other kinds a section shows (Films: the actors) come after, so that
+	// a section listing a kind keeps its name for it.
+	for _, e := range nav {
+		for _, a := range e.Also {
+			if e.Kind == extension.SectionMain && out[a.Kind] == "" {
+				out[a.Kind] = a.Title
+			}
+		}
+	}
 	return out
 }
 

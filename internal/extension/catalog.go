@@ -16,6 +16,10 @@ import (
 // search started from its pages is limited to that kind.
 const KindFilm = "film"
 
+// KindActor is a person who plays in a film of the library. A details
+// source publishes them; their page is given by PersonPages.
+const KindActor = "acteur"
+
 // Item is one thing of the library, as an extension publishes it.
 type Item struct {
 	ID    string // stable within the extension: letters, digits, _ and -, at most 64
@@ -27,6 +31,11 @@ type Item struct {
 	Other []string
 	// Path of the item's page, relative to /x/<id>/.
 	Path string
+	// Page, when set, is the address of the item's page on this server
+	// (starting with /) when another extension shows it: a person found by
+	// the details source has its page in Films (PersonPages). Path is then
+	// ignored.
+	Page string
 }
 
 // Entry is an item of the index with its full addresses.
