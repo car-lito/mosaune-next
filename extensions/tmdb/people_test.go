@@ -32,9 +32,29 @@ const (
 {"id":999,"title":"Hors bibliothèque","release_date":"2010-01-01","character":"Lui-même","popularity":9}],"crew":[]}}`
 )
 
+// What TMDB finds for "Alex": the two actors of the library, a third Alex
+// Martin known only online, and a director, who is no actor of the filter.
+// Its multi search mixes in a film and a series.
+const (
+	peopleFound = `{"results":[
+{"id":503,"name":"Alex Martin","known_for_department":"Acting","profile_path":"/alex-trois.jpg"},
+{"id":501,"name":"Alex Martin","known_for_department":"Acting","profile_path":"/alex-un.jpg"},
+{"id":601,"name":"Alex Réal","known_for_department":"Directing"},
+{"id":502,"name":"Alex Martin","known_for_department":"Acting"},
+{"id":0,"name":"Sans identifiant","known_for_department":"Acting"},
+{"id":504,"name":" ","known_for_department":"Acting"}]}`
+	multiFound = `{"results":[
+{"media_type":"person","id":503,"name":"Alex Martin","known_for_department":"Acting"},
+{"media_type":"movie","id":101,"title":"Premier","release_date":"2001-01-01"},
+{"media_type":"tv","id":77,"name":"Alex, la série"},
+{"media_type":"movie","id":998,"title":"Alex et moi","release_date":"2020-05-01","poster_path":"/alex-film.jpg"},
+{"media_type":"person","id":601,"name":"Alex Réal","known_for_department":"Directing"}]}`
+)
+
 type peopleTMDB struct {
 	down     atomic.Bool // TMDB momentarily unavailable
 	calls    atomic.Int32
+	searches atomic.Int32
 	mu       sync.Mutex
 	searched map[string]string
 }
@@ -68,6 +88,12 @@ func newPeopleFake(t *testing.T) (*fakeTMDB, *peopleTMDB) {
 				body = `{"results":[]}`
 			}
 			_, _ = w.Write([]byte(body))
+		case "/3/search/person":
+			p.searches.Add(1)
+			_, _ = w.Write([]byte(peopleFound))
+		case "/3/search/multi":
+			p.searches.Add(1)
+			_, _ = w.Write([]byte(multiFound))
 		case "/3/movie/101":
 			_, _ = w.Write([]byte(peopleFilm101))
 		case "/3/movie/102":
@@ -260,6 +286,69 @@ func TestPeopleWhileTMDBIsDown(t *testing.T) {
 	// A person known by no saved film and TMDB down: a message, no page.
 	_, none := personPage(t, run, "reference=4242")
 	has(t, none, "Informations TMDB indisponibles")
+}
+
+// The Acteurs filter asks TMDB for people: actors only, each at the address
+// of the cast rows and the index, homonyms apart; films and actors together
+// come from one multi search, series left out.
+func TestPeopleSearch(t *testing.T) {
+	run, p, _ := startPeople(t)
+	ctx := context.Background()
+	hrefs := func(found []extension.Result) string {
+		var s []string
+		for _, r := range found {
+			s = append(s, r.Kind+" "+r.Href)
+		}
+		return strings.Join(s, ", ")
+	}
+
+	if strings.Join(run.SearchKinds(), ",") != "film,acteur" {
+		t.Fatal(run.SearchKinds())
+	}
+	found, err := run.SearchOf(ctx, "Alex", []string{extension.KindActor}, 10)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := hrefs(found); got != "acteur /x/films/personne/503, acteur /x/films/personne/501, acteur /x/films/personne/502" {
+		t.Fatal(got)
+	}
+	for _, r := range found {
+		if r.Title != "Alex Martin" || r.External || r.Year != 0 {
+			t.Fatal(r)
+		}
+	}
+	if found[0].Image != "/x/tmdb/affiche/w185/alex-trois.jpg" || found[2].Image != "" {
+		t.Fatal(found)
+	}
+	// The limit, and the answer kept a little while.
+	searches := p.searches.Load()
+	if found, _ := run.SearchOf(ctx, "alex", []string{extension.KindActor}, 1); len(found) != 1 || p.searches.Load() != searches {
+		t.Fatal(found, p.searches.Load()-searches)
+	}
+
+	// Films and actors: the film of the library leads to its page.
+	found, err = run.SearchOf(ctx, "Alex", []string{extension.KindFilm, extension.KindActor}, 10)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := hrefs(found); got != "acteur /x/films/personne/503, film /x/films/fiche/a, film /x/films/externe/998" {
+		t.Fatal(got)
+	}
+	if !found[1].InLibrary || found[2].Year != 2020 || found[2].Image != "/x/tmdb/affiche/w342/alex-film.jpg" {
+		t.Fatal(found)
+	}
+
+	// Another kind: nothing asked.
+	searches = p.searches.Load()
+	if found, err := run.SearchOf(ctx, "Alex", []string{"musique"}, 10); found != nil || err != nil || p.searches.Load() != searches {
+		t.Fatal(found, err)
+	}
+
+	// TMDB down: an error, for the kernel to show next to the library.
+	p.down.Store(true)
+	if _, err := run.SearchOf(ctx, "Alexandre", []string{extension.KindActor}, 10); err == nil {
+		t.Fatal("no error while TMDB is down")
+	}
 }
 
 func nowJSON() string { return time.Now().UTC().Format(time.RFC3339Nano) }

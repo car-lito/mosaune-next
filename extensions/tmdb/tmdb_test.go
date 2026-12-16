@@ -1011,7 +1011,7 @@ func TestSearchAndImages(t *testing.T) {
 		t.Fatal(err, f.searches.Load(), searches)
 	}
 	// Checked in the search of the Films section, not elsewhere.
-	if run.SearchName() != "TMDB" || strings.Join(run.SearchKinds(), ",") != extension.KindFilm {
+	if run.SearchName() != "TMDB" || strings.Join(run.SearchKinds(), ",") != "film,acteur" {
 		t.Fatal(run.SearchName(), run.SearchKinds())
 	}
 	// The rows of the details go below the poster, in the "suite" slot.

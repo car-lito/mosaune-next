@@ -46,6 +46,16 @@ type KindSearcher interface {
 	SearchKinds() []string
 }
 
+// FilteredSearcher may be implemented by a KindSearcher finding items of
+// several kinds (TMDB: films and actors): the kernel then asks it only for
+// the kinds checked in the filters, among those it says it finds. Search is
+// still called when none of them is checked.
+type FilteredSearcher interface {
+	// SearchOf is Search restricted to kinds, never empty. The kernel drops
+	// the results of another kind.
+	SearchOf(ctx context.Context, text string, kinds []string, limit int) ([]Result, error)
+}
+
 // Illustrator gives the image of items of the index: a details source knows
 // the posters of the films of the library.
 type Illustrator interface {

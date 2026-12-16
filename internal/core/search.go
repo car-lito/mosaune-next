@@ -256,7 +256,7 @@ func (s *Server) run(ctx context.Context, r searchRequest, kinds map[string]stri
 		ask = max(sourceMax, maxFromSource)
 	}
 	var others []hit
-	for _, res := range s.Extensions.searchSources(ctx, r.Sources, r.Text, ask, sourceWait) {
+	for _, res := range s.Extensions.searchSourcesOf(ctx, r.Sources, r.Kinds, r.Text, ask, sourceWait) {
 		if res.Problem != "" {
 			out.Problems = append(out.Problems, problem{Source: res.Source.Name, Problem: res.Problem})
 		}
@@ -305,7 +305,11 @@ func (s *Server) context(r *http.Request) (map[string]string, []extension.Source
 	return kindTitles(s.Extensions.Navigation()), s.Extensions.Sources()
 }
 
-// searchJSON answers the panel while the user types.
+// searchJSON answers the panel while the user types. With etape=bibliotheque
+// it answers from the library only, at once, and says whether the sources
+// are still to be asked (Later): the panel shows the library, then asks
+// again without etape for the whole list, so that a slow or absent source
+// never holds the library back.
 func (s *Server) searchJSON(w http.ResponseWriter, req *http.Request) {
 	kinds, sources := s.context(req)
 	r := readSearch(req.URL.Query(), kinds, sources)
@@ -315,8 +319,14 @@ func (s *Server) searchJSON(w http.ResponseWriter, req *http.Request) {
 		Nowhere bool     `json:"nowhere,omitempty"`
 		All     string   `json:"all"`
 		Notes   []string `json:"notes,omitempty"`
+		// Later: the sources were left for a second request.
+		Later bool `json:"later,omitempty"`
 	}{results: results{Items: []hit{}}, Nowhere: len(r.Kinds) == 0 && len(r.Sources) == 0, All: r.href(), Notes: r.Notes}
 	if r.Text != "" {
+		if req.URL.Query().Get("etape") == "bibliotheque" && len(r.Sources) > 0 {
+			out.Later = true
+			r.Sources = nil
+		}
 		out.results = s.run(req.Context(), r, kinds, maxLive, maxLive)
 	}
 	if req.Context().Err() != nil {

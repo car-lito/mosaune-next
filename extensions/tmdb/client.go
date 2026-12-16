@@ -182,7 +182,18 @@ type searchResult struct {
 	OriginalTitle string `json:"original_title"`
 	ReleaseDate   string `json:"release_date"`
 	PosterPath    string `json:"poster_path"`
+	// A person, found by find: MediaType "person".
+	MediaType   string `json:"media_type"`
+	Name        string `json:"name"`
+	ProfilePath string `json:"profile_path"`
+	Department  string `json:"known_for_department"`
 }
+
+// Media types of find.
+const (
+	mediaFilm   = "movie"
+	mediaPerson = "person"
+)
 
 // Details is what the detail page shows.
 type Details struct {
@@ -267,6 +278,42 @@ func (c *client) search(ctx context.Context, key Key, title string, year int) ([
 		return nil, err
 	}
 	return found.Results, nil
+}
+
+// find lists what TMDB finds for the words typed: films, actors, or both in
+// TMDB's order (its multi search). A person is kept only when TMDB knows them
+// for acting: someone known for directing is not an actor of the filter.
+func (c *client) find(ctx context.Context, key Key, text string, films, actors bool) ([]searchResult, error) {
+	endpoint, media := "/3/search/multi", ""
+	switch {
+	case films && !actors:
+		endpoint, media = "/3/search/movie", mediaFilm
+	case actors && !films:
+		endpoint, media = "/3/search/person", mediaPerson
+	case !films:
+		return nil, nil
+	}
+	params := url.Values{"query": {text}, "language": {language}, "include_adult": {"false"}}
+	var found struct {
+		Results []searchResult `json:"results"`
+	}
+	if err := c.get(ctx, key, endpoint, params, &found); err != nil {
+		return nil, err
+	}
+	out := found.Results[:0]
+	for _, f := range found.Results {
+		if media != "" {
+			f.MediaType = media
+		}
+		switch {
+		case f.MediaType == mediaFilm:
+		case f.MediaType == mediaPerson && f.Department == "Acting":
+		default:
+			continue
+		}
+		out = append(out, f)
+	}
+	return out, nil
 }
 
 // match finds the TMDB film of a title and year.

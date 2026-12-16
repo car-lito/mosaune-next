@@ -109,11 +109,12 @@ async function chercher(p) {
   const controle = new AbortController();
   enCours = controle;
   liste.setAttribute("aria-busy", "true");
+  // D'abord la bibliothèque, aussitôt ; puis, si des sources en ligne sont
+  // cochées, la liste entière. La bibliothèque reste utilisable pendant que
+  // la source répond, et si elle ne répond pas.
   let donnees;
   try {
-    const r = await fetch(adresse(form), { signal: controle.signal, credentials: "same-origin", headers: { Accept: "application/json" } });
-    if (!r.ok) throw new Error(String(r.status));
-    donnees = await r.json();
+    donnees = await demander(form, controle, "bibliotheque");
   } catch (e) {
     if (moi !== numero || controle.signal.aborted || !p.isConnected) return;
     enCours = null;
@@ -123,10 +124,33 @@ async function chercher(p) {
     return;
   }
   if (moi !== numero || !p.isConnected) return;
-  enCours = null;
   liste.removeAttribute("aria-busy");
   rafraichir(liste);
   afficher(p, liste, donnees);
+  if (!donnees.later) {
+    enCours = null;
+    return;
+  }
+  let complet;
+  try {
+    complet = await demander(form, controle);
+  } catch (e) {
+    if (moi !== numero || controle.signal.aborted || !p.isConnected) return;
+    enCours = null;
+    liste.querySelector(".mosaune-recherche-suite")?.replaceWith(ligne("mosaune-recherche-vide", "La recherche en ligne n’a pas abouti."));
+    return;
+  }
+  if (moi !== numero || !p.isConnected) return;
+  enCours = null;
+  afficher(p, liste, complet);
+}
+
+async function demander(form, controle, etape) {
+  const url = adresse(form);
+  if (etape) url.searchParams.set("etape", etape);
+  const r = await fetch(url, { signal: controle.signal, credentials: "same-origin", headers: { Accept: "application/json" } });
+  if (!r.ok) throw new Error(String(r.status));
+  return r.json();
 }
 
 function vider(p, liste) {
@@ -196,8 +220,12 @@ function option(r) {
 
 // Une seule liste : la bibliothèque d'abord, puis les résultats des sources
 // qui n'y sont pas. Le serveur a déjà fondu un résultat d'une source dans le
-// film de la bibliothèque qui lui correspond.
+// film de la bibliothèque qui lui correspond. Quand la réponse complète
+// remplace celle de la bibliothèque seule, les lignes déjà là gardent leur
+// place (le serveur les remet en tête, dans le même ordre) et le choix fait
+// au clavier est gardé.
 function afficher(p, liste, d) {
+  const choisi = liste.querySelector('.mosaune-resultat[aria-selected="true"]')?.getAttribute("href");
   const enfants = [];
   // Les valeurs ignorées par le serveur (année invalide…) sont dites.
   for (const n of d.notes || []) {
@@ -212,10 +240,24 @@ function afficher(p, liste, d) {
     g.className = "mosaune-resultats-liste";
     for (const r of items) g.append(option(r));
     enfants.push(g);
-  } else if (d.nowhere) {
-    enfants.push(ligne("mosaune-recherche-vide", "Aucun endroit où chercher : cochez au moins une case du filtre."));
-  } else {
-    enfants.push(ligne("mosaune-recherche-vide", "Aucun résultat."));
+  }
+  if (d.later) {
+    // Les sources en ligne restent à venir : l'indicateur d'attente du noyau.
+    const suite = document.createElement("p");
+    suite.className = "mosaune-recherche-vide mosaune-recherche-suite";
+    const attente = document.createElement("span");
+    attente.className = "mosaune-attente";
+    attente.dataset.mosauneAttente = "";
+    attente.setAttribute("role", "status");
+    const texte = document.createElement("span");
+    texte.className = "mosaune-invisible";
+    texte.textContent = "Recherche en ligne…";
+    attente.append(texte);
+    suite.append(attente);
+    enfants.push(suite);
+  } else if (!items.length) {
+    const vide = d.nowhere ? "Aucun endroit où chercher : cochez au moins une case du filtre." : "Aucun résultat.";
+    enfants.push(ligne("mosaune-recherche-vide", vide));
   }
   const tout = document.createElement("a");
   tout.className = "mosaune-resultats-tout";
@@ -226,6 +268,10 @@ function afficher(p, liste, d) {
   const c = champ(p);
   c.setAttribute("aria-expanded", "true");
   c.removeAttribute("aria-activedescendant");
+  if (choisi) {
+    const meme = [...liste.querySelectorAll(".mosaune-resultat")].find((o) => o.getAttribute("href") === choisi);
+    if (meme) activer(p, meme);
+  }
 }
 
 // Les choix du clavier : aucun tant que les résultats affichés sont périmés.

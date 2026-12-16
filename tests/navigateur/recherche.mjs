@@ -71,6 +71,20 @@ const serveur = createServer(async (req, res) => {
   if (url.pathname === "/page-recherche") return envoyer(200, "text/html; charset=utf-8", pageRecherche);
   if (url.pathname === "/page-fiche") return envoyer(200, "text/html; charset=utf-8", pageFiche);
   if (url.pathname === "/recherche" || url.pathname.startsWith("/resultat/")) return envoyer(200, "text/html; charset=utf-8", "<!doctype html><title>arrivée</title><p>arrivée</p>");
+  if (url.pathname === "/api/recherche" && (url.searchParams.get("q") || "").startsWith("acteur")) {
+    // « acteur… » : la bibliothèque aussitôt, puis la source simulée, lente
+    // (acteur-lent) ou en panne (acteur-panne).
+    const q = url.searchParams.get("q");
+    const local = [
+      { title: "Alex Martin", kind: "acteur", kindTitle: "Acteurs", href: "/resultat/personne-501", inLibrary: true },
+      { title: "Alex Martin", kind: "acteur", kindTitle: "Acteurs", href: "/resultat/personne-502", inLibrary: true },
+    ];
+    if (url.searchParams.get("etape") === "bibliotheque") return envoyer(200, "application/json", JSON.stringify({ items: local, later: true, all: "/recherche?q=acteur" }));
+    await attendre(LENT);
+    if (q === "acteur-panne") return envoyer(500, "application/json", "{}");
+    const items = [...local, { title: "Alex Martin", kind: "acteur", kindTitle: "Acteurs", href: "/resultat/personne-503", source: "TMDB" }];
+    return envoyer(200, "application/json", JSON.stringify({ items, all: "/recherche?q=acteur" }));
+  }
   if (url.pathname === "/api/recherche") {
     const q = url.searchParams.get("q") || "";
     await attendre(delai(q));
@@ -179,7 +193,37 @@ try {
   await page.jusqua(`document.readyState === "complete" && location.pathname !== "/page-recherche"`, "Entrée quitte le panneau");
   page.verifier((await page.eval(`location.pathname + location.search`)) === "/recherche?filtres=1&q=ancienx", "panneau : Entrée ouvre la recherche du texte actuel, pas l’ancien choix", await page.eval(`location.href`));
 
-  // 4. Onglet Correspondance : une recherche lente puis une rapide.
+  // 4. Filtre Acteurs avec une source simulée lente : les acteurs de la
+  // bibliothèque arrivent aussitôt et restent utilisables ; ceux de la source
+  // viennent après, à la suite, sans doublon ; les homonymes restent deux
+  // lignes, chacune à son adresse.
+  await panneau();
+  const adresses = `[...${RES}.querySelectorAll(".mosaune-resultat")].map((a) => a.getAttribute("href")).join(" ")`;
+  const SUITE = `${RES}.querySelector(".mosaune-recherche-suite [data-mosaune-attente]")`;
+  await remplacer("acteur-lent");
+  await page.jusqua(`${adresses} === "/resultat/personne-501 /resultat/personne-502" && !${RES}.inert && !${RES}.hasAttribute("aria-busy")`, "acteurs : la bibliothèque s’affiche avant la source", 600);
+  page.verifier(await page.eval(`${SUITE} !== null`), "acteurs : la source en ligne est attendue");
+  const haut = await page.eval(`${RES}.querySelector(".mosaune-resultat").getBoundingClientRect().top`);
+  await page.touche("ArrowDown");
+  page.verifier(await page.eval(`${RES}.querySelector('[aria-selected="true"]')?.getAttribute("href") === "/resultat/personne-501"`), "acteurs : choix au clavier pendant l’attente");
+  await page.jusqua(`${adresses} === "/resultat/personne-501 /resultat/personne-502 /resultat/personne-503"`, "acteurs : la source s’ajoute après la bibliothèque, sans doublon", LENT + 3000);
+  page.verifier(await page.eval(`${SUITE} === null && [...${RES}.querySelectorAll(".mosaune-resultat-nom")].every((n) => n.textContent === "Alex Martin")`), "acteurs : attente terminée, trois homonymes");
+  page.verifier(await page.eval(`${RES}.querySelector('[aria-selected="true"]')?.getAttribute("href") === "/resultat/personne-501"`), "acteurs : le choix est gardé à l’arrivée de la source");
+  page.verifier((await page.eval(`${RES}.querySelector(".mosaune-resultat").getBoundingClientRect().top`)) === haut, "acteurs : les lignes de la bibliothèque n’ont pas bougé");
+  page.verifier(await page.eval(`${RES}.querySelectorAll(".mosaune-resultat")[2].querySelector(".mosaune-resultat-details").textContent === "Acteurs · TMDB"`), "acteurs : la ligne de la source dit d’où elle vient");
+
+  // 5. Source en panne : la bibliothèque reste, un message remplace
+  // l’attente, et Entrée ouvre le choix fait pendant l’attente.
+  await remplacer("acteur-panne");
+  await page.jusqua(`${adresses} === "/resultat/personne-501 /resultat/personne-502" && ${SUITE} !== null && !${RES}.inert`, "panne : la bibliothèque s’affiche", 600);
+  await page.touche("ArrowDown");
+  await page.touche("ArrowDown");
+  await page.jusqua(`${RES}.textContent.includes("La recherche en ligne n’a pas abouti.")`, "panne : un message remplace l’attente", LENT + 3000);
+  page.verifier(await page.eval(`${adresses} === "/resultat/personne-501 /resultat/personne-502" && ${SUITE} === null && ${RES}.querySelector('[aria-selected="true"]')?.getAttribute("href") === "/resultat/personne-502"`), "panne : bibliothèque et choix gardés", await page.eval(adresses));
+  await page.touche("Enter");
+  await page.jusqua(`location.pathname === "/resultat/personne-502"`, "panne : Entrée ouvre l’homonyme choisi");
+
+  // 6. Onglet Correspondance : une recherche lente puis une rapide.
   await page.aller(`${base}/page-fiche`);
   const ZONE = `document.querySelector("[data-tmdb-resultats]")`;
   async function chercherTitre(t) {
@@ -195,7 +239,7 @@ try {
   await attendre(LENT + 300);
   page.verifier((await page.eval(`[...${ZONE}.querySelectorAll("[data-resultat]")].map((e) => e.dataset.resultat).join("|")`)) === "vite", "Correspondance : la réponse lente arrivée après est ignorée");
 
-  // 5. Une erreur tardive n’efface pas la dernière recherche.
+  // 7. Une erreur tardive n’efface pas la dernière recherche.
   await chercherTitre("erreur-lente");
   await attendre(150);
   page.verifier(await page.eval(`!${ZONE}.querySelector("[data-resultat]")`), "Correspondance : les anciens choix disparaissent dès la nouvelle recherche");

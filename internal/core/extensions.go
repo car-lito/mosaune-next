@@ -747,6 +747,13 @@ type sourceResults struct {
 // ignored. A late call still holds its extension until it returns, so that
 // a removal waits for it before deleting the data.
 func (e *Extensions) searchSources(ctx context.Context, ids map[string]bool, text string, limit int, wait time.Duration) []sourceResults {
+	return e.searchSourcesOf(ctx, ids, nil, text, limit, wait)
+}
+
+// searchSourcesOf is searchSources for the kinds checked in the filters: a
+// FilteredSearcher is asked only for those it finds, and its results of
+// another kind are dropped. kinds nil: every source is called with Search.
+func (e *Extensions) searchSourcesOf(ctx context.Context, ids, kinds map[string]bool, text string, limit int, wait time.Duration) []sourceResults {
 	list := e.hold(ctx, isSearcher)
 	// Every slot is made before any call starts, and each call writes only
 	// to the slot it is given, through its channel.
@@ -769,13 +776,29 @@ func (e *Extensions) searchSources(ctx context.Context, ids map[string]bool, tex
 	defer stop()
 	for i, h := range calls {
 		src := out[i].Source
-		go func(i int, h held, src extension.Source) {
+		// The kinds asked of a FilteredSearcher, in the order it gives them.
+		var asked []string
+		if _, ok := h.run.(extension.FilteredSearcher); ok && kinds != nil {
+			for _, k := range sourceKinds(h) {
+				if kinds[k] {
+					asked = append(asked, k)
+				}
+			}
+		}
+		go func(i int, h held, src extension.Source, asked []string) {
 			defer h.release()
 			c, cancel := context.WithCancel(h.ctx)
 			defer cancel()
 			stopOnDeadline := context.AfterFunc(deadline, cancel)
 			defer stopOnDeadline()
-			found, err := h.run.(extension.Searcher).Search(c, text, limit)
+			var found []extension.Result
+			var err error
+			if len(asked) > 0 {
+				found, err = h.run.(extension.FilteredSearcher).SearchOf(c, text, asked, limit)
+				found = ofKinds(found, asked)
+			} else {
+				found, err = h.run.(extension.Searcher).Search(c, text, limit)
+			}
 			res := sourceResults{Source: src}
 			switch {
 			case c.Err() != nil:
@@ -787,7 +810,7 @@ func (e *Extensions) searchSources(ctx context.Context, ids map[string]bool, tex
 				res.Results = keepResults(found, limit)
 			}
 			answers <- answer{i, res}
-		}(i, h, src)
+		}(i, h, src, asked)
 	}
 	for range calls {
 		select {
@@ -795,6 +818,20 @@ func (e *Extensions) searchSources(ctx context.Context, ids map[string]bool, tex
 			out[a.i] = a.res
 		case <-deadline.Done():
 			return out
+		}
+	}
+	return out
+}
+
+// ofKinds keeps the results of the kinds asked.
+func ofKinds(found []extension.Result, kinds []string) []extension.Result {
+	var out []extension.Result
+	for _, r := range found {
+		for _, k := range kinds {
+			if r.Kind == k {
+				out = append(out, r)
+				break
+			}
 		}
 	}
 	return out
