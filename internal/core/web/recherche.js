@@ -142,7 +142,39 @@ async function chercher(p) {
   }
   if (moi !== numero || !p.isConnected) return;
   enCours = null;
-  afficher(p, liste, complet);
+  completer(p, liste, complet);
+}
+
+// La réponse complète d'une recherche dont la bibliothèque est affichée :
+// les liens déjà là restent les mêmes éléments, à la même place (un clic
+// commencé avant la réponse et relâché après les ouvre encore), et la suite
+// s'ajoute dessous. Les erreurs des sources prennent la place de l'attente,
+// sous la liste. Si le serveur ne rend plus les mêmes lignes en tête (index
+// changé entre les deux demandes), la liste est refaite.
+function completer(p, liste, d) {
+  const suite = liste.querySelector(".mosaune-recherche-suite");
+  const deja = [...liste.querySelectorAll(".mosaune-resultat")];
+  const items = d.items || [];
+  if (!suite || deja.some((a, i) => items[i]?.href !== a.getAttribute("href"))) {
+    afficher(p, liste, d);
+    return;
+  }
+  let g = liste.querySelector(".mosaune-resultats-liste");
+  if (!g && items.length > deja.length) {
+    g = document.createElement("div");
+    g.className = "mosaune-resultats-liste";
+    suite.before(g);
+  }
+  for (const r of items.slice(deja.length)) g.append(option(r));
+  const fin = problemes(d);
+  if (!items.length) fin.push(ligne("mosaune-recherche-vide", "Aucun résultat."));
+  suite.replaceWith(...fin);
+  const tout = liste.querySelector(".mosaune-resultats-tout");
+  if (tout && d.all) tout.href = d.all;
+}
+
+function problemes(d) {
+  return (d.problems || []).map((pb) => ligne("mosaune-recherche-vide", `${pb.source} : recherche impossible (${pb.problem}).`));
 }
 
 async function demander(form, controle, etape) {
@@ -220,10 +252,9 @@ function option(r) {
 
 // Une seule liste : la bibliothèque d'abord, puis les résultats des sources
 // qui n'y sont pas. Le serveur a déjà fondu un résultat d'une source dans le
-// film de la bibliothèque qui lui correspond. Quand la réponse complète
-// remplace celle de la bibliothèque seule, les lignes déjà là gardent leur
-// place (le serveur les remet en tête, dans le même ordre) et le choix fait
-// au clavier est gardé.
+// film de la bibliothèque qui lui correspond. Une source en panne est dite
+// sous la liste : son message ne déplace pas les résultats. Si la liste est
+// refaite (completer), le choix fait au clavier est gardé.
 function afficher(p, liste, d) {
   const choisi = liste.querySelector('.mosaune-resultat[aria-selected="true"]')?.getAttribute("href");
   const enfants = [];
@@ -233,7 +264,6 @@ function afficher(p, liste, d) {
     note.setAttribute("role", "status");
     enfants.push(note);
   }
-  for (const pb of d.problems || []) enfants.push(ligne("mosaune-recherche-vide", `${pb.source} : recherche impossible (${pb.problem}).`));
   const items = d.items || [];
   if (items.length) {
     const g = document.createElement("div");
@@ -241,6 +271,7 @@ function afficher(p, liste, d) {
     for (const r of items) g.append(option(r));
     enfants.push(g);
   }
+  enfants.push(...problemes(d));
   if (d.later) {
     // Les sources en ligne restent à venir : l'indicateur d'attente du noyau.
     const suite = document.createElement("p");

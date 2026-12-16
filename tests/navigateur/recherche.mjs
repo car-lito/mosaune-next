@@ -82,6 +82,8 @@ const serveur = createServer(async (req, res) => {
     if (url.searchParams.get("etape") === "bibliotheque") return envoyer(200, "application/json", JSON.stringify({ items: local, later: true, all: "/recherche?q=acteur" }));
     await attendre(LENT);
     if (q === "acteur-panne") return envoyer(500, "application/json", "{}");
+    // Le noyau répond, mais la source a échoué : bibliothèque et problème.
+    if (q === "acteur-erreur") return envoyer(200, "application/json", JSON.stringify({ items: local, problems: [{ source: "TMDB", problem: "indisponible" }], all: "/recherche?q=acteur" }));
     const items = [...local, { title: "Alex Martin", kind: "acteur", kindTitle: "Acteurs", href: "/resultat/personne-503", source: "TMDB" }];
     return envoyer(200, "application/json", JSON.stringify({ items, all: "/recherche?q=acteur" }));
   }
@@ -200,30 +202,53 @@ try {
   await panneau();
   const adresses = `[...${RES}.querySelectorAll(".mosaune-resultat")].map((a) => a.getAttribute("href")).join(" ")`;
   const SUITE = `${RES}.querySelector(".mosaune-recherche-suite [data-mosaune-attente]")`;
+  const PREMIERE = `${RES}.querySelector(".mosaune-resultat")`;
   await remplacer("acteur-lent");
   await page.jusqua(`${adresses} === "/resultat/personne-501 /resultat/personne-502" && !${RES}.inert && !${RES}.hasAttribute("aria-busy")`, "acteurs : la bibliothèque s’affiche avant la source", 600);
   page.verifier(await page.eval(`${SUITE} !== null`), "acteurs : la source en ligne est attendue");
-  const haut = await page.eval(`${RES}.querySelector(".mosaune-resultat").getBoundingClientRect().top`);
+  const haut = await page.eval(`(window.lignes = [...${RES}.querySelectorAll(".mosaune-resultat")], ${PREMIERE}.getBoundingClientRect().top)`);
   await page.touche("ArrowDown");
   page.verifier(await page.eval(`${RES}.querySelector('[aria-selected="true"]')?.getAttribute("href") === "/resultat/personne-501"`), "acteurs : choix au clavier pendant l’attente");
+  // Bouton de la souris enfoncé sur le premier acteur avant la réponse…
+  const centre = await page.eval(`(() => { const r = ${PREMIERE}.getBoundingClientRect(); return { x: r.x + r.width / 2, y: r.y + r.height / 2 }; })()`);
+  await page.envoyer("Input.dispatchMouseEvent", { type: "mousePressed", x: centre.x, y: centre.y, button: "left", clickCount: 1 });
   await page.jusqua(`${adresses} === "/resultat/personne-501 /resultat/personne-502 /resultat/personne-503"`, "acteurs : la source s’ajoute après la bibliothèque, sans doublon", LENT + 3000);
   page.verifier(await page.eval(`${SUITE} === null && [...${RES}.querySelectorAll(".mosaune-resultat-nom")].every((n) => n.textContent === "Alex Martin")`), "acteurs : attente terminée, trois homonymes");
+  page.verifier(await page.eval(`window.lignes.every((a, i) => a.isConnected && ${RES}.querySelectorAll(".mosaune-resultat")[i] === a)`), "acteurs : les liens de la bibliothèque sont gardés tels quels");
   page.verifier(await page.eval(`${RES}.querySelector('[aria-selected="true"]')?.getAttribute("href") === "/resultat/personne-501"`), "acteurs : le choix est gardé à l’arrivée de la source");
-  page.verifier((await page.eval(`${RES}.querySelector(".mosaune-resultat").getBoundingClientRect().top`)) === haut, "acteurs : les lignes de la bibliothèque n’ont pas bougé");
+  page.verifier((await page.eval(`${PREMIERE}.getBoundingClientRect().top`)) === haut, "acteurs : les lignes de la bibliothèque n’ont pas bougé");
   page.verifier(await page.eval(`${RES}.querySelectorAll(".mosaune-resultat")[2].querySelector(".mosaune-resultat-details").textContent === "Acteurs · TMDB"`), "acteurs : la ligne de la source dit d’où elle vient");
+  // … relâché après : le clic ouvre cet acteur.
+  await page.envoyer("Input.dispatchMouseEvent", { type: "mouseReleased", x: centre.x, y: centre.y, button: "left", clickCount: 1 });
+  await page.jusqua(`location.pathname === "/resultat/personne-501"`, "acteurs : un clic commencé avant la réponse et relâché après ouvre le bon acteur");
 
-  // 5. Source en panne : la bibliothèque reste, un message remplace
-  // l’attente, et Entrée ouvre le choix fait pendant l’attente.
+  // 5. Le noyau répond, mais la source a échoué (HTTP 200 avec problems) :
+  // les liens locaux restent en place, le message vient dessous.
+  await panneau();
+  await remplacer("acteur-erreur");
+  await page.jusqua(`${adresses} === "/resultat/personne-501 /resultat/personne-502" && ${SUITE} !== null && !${RES}.inert`, "erreur de source : la bibliothèque s’affiche", 600);
+  const avant = await page.eval(`(window.lignes = [...${RES}.querySelectorAll(".mosaune-resultat")], ${PREMIERE}.getBoundingClientRect().top)`);
+  await page.touche("ArrowDown");
+  await page.touche("ArrowDown");
+  await page.jusqua(`${RES}.textContent.includes("TMDB : recherche impossible (indisponible).")`, "erreur de source : le message arrive", LENT + 3000);
+  page.verifier((await page.eval(`${PREMIERE}.getBoundingClientRect().top`)) === avant, "erreur de source : le premier acteur n’a pas bougé", `${avant} → ${await page.eval(`${PREMIERE}.getBoundingClientRect().top`)}`);
+  page.verifier(await page.eval(`(() => { const r = [...${RES}.querySelectorAll(".mosaune-resultat")]; const m = [...${RES}.querySelectorAll(".mosaune-recherche-vide")].find((e) => e.textContent.includes("recherche impossible")); return r.every((a, i) => a === window.lignes[i]) && m.getBoundingClientRect().top >= r.at(-1).getBoundingClientRect().bottom && ${SUITE} === null; })()`), "erreur de source : message sous les résultats locaux, liens gardés");
+  page.verifier(await page.eval(`${RES}.querySelector('[aria-selected="true"]')?.getAttribute("href") === "/resultat/personne-502"`), "erreur de source : choix au clavier gardé");
+
+  // 6. Source en panne (erreur HTTP du panneau) : la bibliothèque reste, un
+  // message remplace l’attente, et Entrée ouvre le choix fait pendant
+  // l’attente.
   await remplacer("acteur-panne");
   await page.jusqua(`${adresses} === "/resultat/personne-501 /resultat/personne-502" && ${SUITE} !== null && !${RES}.inert`, "panne : la bibliothèque s’affiche", 600);
   await page.touche("ArrowDown");
   await page.touche("ArrowDown");
   await page.jusqua(`${RES}.textContent.includes("La recherche en ligne n’a pas abouti.")`, "panne : un message remplace l’attente", LENT + 3000);
   page.verifier(await page.eval(`${adresses} === "/resultat/personne-501 /resultat/personne-502" && ${SUITE} === null && ${RES}.querySelector('[aria-selected="true"]')?.getAttribute("href") === "/resultat/personne-502"`), "panne : bibliothèque et choix gardés", await page.eval(adresses));
+  page.verifier(await page.eval(`(() => { const r = [...${RES}.querySelectorAll(".mosaune-resultat")]; const m = [...${RES}.querySelectorAll(".mosaune-recherche-vide")].find((e) => e.textContent.includes("n’a pas abouti")); return m.getBoundingClientRect().top >= r.at(-1).getBoundingClientRect().bottom; })()`), "panne : message sous les résultats locaux");
   await page.touche("Enter");
   await page.jusqua(`location.pathname === "/resultat/personne-502"`, "panne : Entrée ouvre l’homonyme choisi");
 
-  // 6. Onglet Correspondance : une recherche lente puis une rapide.
+  // 7. Onglet Correspondance : une recherche lente puis une rapide.
   await page.aller(`${base}/page-fiche`);
   const ZONE = `document.querySelector("[data-tmdb-resultats]")`;
   async function chercherTitre(t) {
@@ -239,7 +264,7 @@ try {
   await attendre(LENT + 300);
   page.verifier((await page.eval(`[...${ZONE}.querySelectorAll("[data-resultat]")].map((e) => e.dataset.resultat).join("|")`)) === "vite", "Correspondance : la réponse lente arrivée après est ignorée");
 
-  // 7. Une erreur tardive n’efface pas la dernière recherche.
+  // 8. Une erreur tardive n’efface pas la dernière recherche.
   await chercherTitre("erreur-lente");
   await attendre(150);
   page.verifier(await page.eval(`!${ZONE}.querySelector("[data-resultat]")`), "Correspondance : les anciens choix disparaissent dès la nouvelle recherche");
