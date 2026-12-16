@@ -1,6 +1,8 @@
 # Historique
 
-## Prochaine version
+## 0.13.0 — fiches des personnes et filtre Acteurs
+
+Le cache des fiches TMDB passe au format 5. Retour arrière possible vers la 0.12.0 : elle ne lit pas ces fiches et les redemande simplement à TMDB ; les pages des personnes enregistrées (`personnes/`) sont ignorées. Aucune donnée choisie par l’utilisateur ne change.
 
 - **Fiches des personnes** : dans la distribution et la réalisation d’une fiche, chaque personne ouvre sa page dans Films (`/x/films/personne/<identifiant TMDB>`). La page montre aussitôt les films de la bibliothèque auxquels elle a participé, avec son rôle, à partir des fiches déjà enregistrées ; la biographie et la filmographie de TMDB arrivent ensuite, en dernier bloc. Si TMDB ne répond pas, les films de la bibliothèque restent et l’attente se termine par un message. Deux personnes de même nom ont chacune leur page, distinguées par leur identifiant TMDB.
 - **Filtre « Acteurs »** : TMDB publie dans l’index du noyau les acteurs des films de la bibliothèque, chacun vers la même page que depuis la distribution. La recherche les propose avec la case « Acteurs », cochée dans Films. Une personne seulement créditée à la réalisation garde sa page mais n’est pas dans ce filtre. Avec la source TMDB cochée, les autres acteurs trouvés sur TMDB viennent ensuite, chacun une fois et vers la même page ; deux homonymes restent deux lignes. TMDB ne garde que les personnes connues pour jouer. Films et acteurs cochés ensemble : une seule demande à TMDB, dans son ordre.

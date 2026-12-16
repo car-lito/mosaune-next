@@ -35,6 +35,17 @@ sudo chmod 700 <dossier-de-données>
 
 Le fichier `instance.json` reste lisible par toutes les versions. Plus tard, quand Mosaune aura une vraie base de données, le retour arrière devra être vérifié séparément pour chaque changement de format.
 
+## Version 0.13.0 : fiches des personnes et filtre Acteurs
+
+Passer à `0.13.0`. Même volume. Retour arrière possible vers `0.12.0` : les fiches TMDB enregistrées par la 0.13.0 (format 5) y sont simplement redemandées à TMDB, et les pages des personnes enregistrées sont ignorées. Aucune donnée choisie par l’utilisateur ne change.
+
+1. **Version.** L’accueil affiche `0.13.0` ; « Démarrage précédent » donne `0.12.0`. Films et TMDB sont toujours installés et en marche.
+2. **Depuis un film.** Ouvrir la fiche d’un film (par exemple Fast X) et cliquer sur un acteur de la distribution : sa page s’ouvre avec le film et son rôle sous « Dans la bibliothèque » ; la biographie TMDB arrive ensuite en bas. Une fiche vue avant la mise à jour peut d’abord n’avoir aucun lien sur les noms : elle est renouvelée en arrière-plan en quelques minutes.
+3. **Depuis la recherche.** Taper le nom de cet acteur dans la recherche (case « Acteurs » cochée) : il apparaît en tête, avec la coche de la bibliothèque, avant les autres résultats TMDB. Il ouvre la même adresse (`/x/films/personne/<numéro>`) et la même page qu’à l’étape 2.
+4. **Titre long.** Sur téléphone, la fiche d’un film au titre long montre le titre entier, et Lire et Modifier restent sous l’affiche.
+
+À rapporter : un nom de la distribution toujours sans lien après 10 minutes, deux adresses différentes pour la même personne, un acteur absent de la recherche.
+
 ## Version 0.12.0 : chargement des fiches Films
 
 Passer à `0.12.0`. Même volume. Retour arrière possible vers `0.11.0` sans rien perdre : aucun format de données ne change.
