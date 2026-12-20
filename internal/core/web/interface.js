@@ -61,16 +61,36 @@ function equiperRangee(rangee) {
 }
 
 // Molette verticale sur une rangée : défilement en largeur, tant qu'il en
-// reste dans ce sens ; au bout, la page défile comme d'habitude. Un geste
-// surtout horizontal (pavé tactile, molette inclinable), Ctrl (zoom) ou
-// Maj (le navigateur le fait déjà) sont laissés au navigateur.
+// reste dans ce sens ; au bout, la page défile. Ce passage est fait ici : tous
+// les navigateurs ne rendent pas d'eux-mêmes la molette à la page au-dessus
+// d'une rangée qui ne défile qu'en largeur (Chrome sous Linux le refuse). Un
+// geste surtout horizontal (pavé tactile, molette inclinable), Ctrl (zoom)
+// ou Maj (le navigateur le fait déjà) sont laissés au navigateur.
 function molette(rangee, ev) {
   if (ev.ctrlKey || ev.shiftKey || Math.abs(ev.deltaX) >= Math.abs(ev.deltaY) || ev.deltaY === 0) return;
-  const pas = ev.deltaY * (ev.deltaMode === 1 ? 40 : ev.deltaMode === 2 ? rangee.clientWidth : 1);
+  const pas = ev.deltaY * (ev.deltaMode === 1 ? 40 : ev.deltaMode === 2 ? innerHeight : 1);
   const max = rangee.scrollWidth - rangee.clientWidth;
-  if ((pas < 0 && rangee.scrollLeft <= 0) || (pas > 0 && rangee.scrollLeft >= max - 1)) return;
+  if ((pas < 0 && rangee.scrollLeft > 0.5) || (pas > 0 && rangee.scrollLeft < max - 1)) {
+    ev.preventDefault();
+    rangee.scrollLeft = Math.max(0, Math.min(max, rangee.scrollLeft + pas));
+    return;
+  }
+  // Au bout : la page, ou le conteneur qui défile en hauteur, s'il peut
+  // encore défiler dans ce sens ; sinon le navigateur fait comme d'habitude.
+  const page = conteneurVertical(rangee);
+  const reste = page.scrollHeight - page.clientHeight;
+  if ((pas < 0 && page.scrollTop <= 0) || (pas > 0 && page.scrollTop >= reste - 1)) return;
   ev.preventDefault();
-  rangee.scrollLeft = Math.max(0, Math.min(max, rangee.scrollLeft + pas));
+  page.scrollBy({ top: pas, behavior: "auto" });
+}
+
+// Le plus proche ancêtre qui défile en hauteur, sinon la page.
+function conteneurVertical(el) {
+  for (let p = el.parentElement; p && p !== document.body && p !== document.documentElement; p = p.parentElement) {
+    const y = getComputedStyle(p).overflowY;
+    if ((y === "auto" || y === "scroll") && p.scrollHeight > p.clientHeight + 1) return p;
+  }
+  return document.scrollingElement || document.documentElement;
 }
 
 // Le dernier pointeur utilisé. pointerdown précède le survol simulé d'un
