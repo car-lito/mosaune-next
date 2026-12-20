@@ -210,14 +210,14 @@ try {
   // TMDB sait d’autre. Deux homonymes ont chacun leur page. TMDB hors ligne :
   // le film de la bibliothèque reste, l’attente se termine par un message.
   const CARTE = `document.querySelector("#personne-films a")`;
-  const ROLE = `document.querySelector("#personne-films .mosaune-carte-role")?.textContent`;
+  const ROLE = `document.querySelector("#personne-films .mosaune-carte-personnage")?.textContent`;
   await page.aller(`${base}${adresse}`);
   await charge();
   await page.cliquer(`document.querySelector('[data-mosaune-fiche-suite] a[href="/x/films/personne/501"]')`);
   await page.jusqua(`location.pathname === "/x/films/personne/501" && ${H1}?.textContent === "Alex Martin" && !!${CARTE}`, "personne : page ouverte depuis la distribution");
   page.verifier((await page.eval(ROLE)) === "Le juge" && (await page.eval(`${CARTE}.pathname`)) === adresse, "personne : film de la bibliothèque, avec le rôle", await page.eval(ROLE));
-  await page.jusqua(`!!document.querySelector("#tmdb-biographie")`, "personne : informations TMDB ajoutées");
-  page.verifier((await page.eval(ATTENTE)) === 0 && (await page.eval(`document.querySelector(".mosaune-resume").textContent`)).includes("501"), "personne : attente terminée");
+  await page.jusqua(`!!document.querySelector("#tmdb-filmographie")`, "personne : informations TMDB ajoutées");
+  page.verifier((await page.eval(ATTENTE)) === 0 && (await page.eval(`document.querySelector("#personne-biographie").textContent`)).includes("501"), "personne : attente terminée, biographie à côté du portrait");
 
   await page.aller(`${base}/x/films/personne/502`);
   await page.jusqua(`${H1}?.textContent === "Alex Martin" && !!${CARTE}`, "homonyme : page chargée");

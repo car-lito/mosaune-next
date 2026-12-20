@@ -4,6 +4,7 @@ Ce qui vient ensuite, dans l’ordre. Les versions publiées sont dans le [CHANG
 
 ## En cours
 
+- **Corrections après l’essai de la 0.13.0** (en revue) : rangées horizontales (flèches, molette), rond de lecture de l’affiche, alignement de Lire et Modifier ; fiche d’une personne (biographie à côté du portrait, rôles et fonctions, fenêtre Modifier).
 - **Page de recherche sans attente** : comme le panneau, montrer la bibliothèque avant les sources en ligne.
 
 Fait : fiches des personnes et filtre « Acteurs », titre long sur petit écran (#21, #22, 0.13.0) ; chargement des fiches Films (0.12.0).

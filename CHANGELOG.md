@@ -1,5 +1,17 @@
 # Historique
 
+## Prochaine version
+
+Les pages TMDB des personnes enregistrées passent au format 2 (avec les portraits proposés) : celles du format 1 restent montrées, puis sont redemandées à TMDB. Retour arrière possible vers la 0.13.0 : elle redemande simplement ces pages, et ignore les personnalisations des personnes (`personnes-personnalisees.json`), qu’elle ne supprime pas.
+
+- **Rangées horizontales** (noyau, toutes les extensions) : les flèches réapparaissent au survol de la souris, y compris sur un PC hybride (écran tactile) qui se dit sans survol, et seulement vers où il reste du contenu. Molette verticale sur une rangée : elle défile en largeur, puis rend la main à la page au bout ; hors de la rangée, la page défile normalement. Barres de défilement toujours masquées ; doigt, pavé tactile et clavier inchangés. Une rangée remplie après coup (filmographie) suit son contenu.
+- **Rond de lecture sur l’affiche** : seulement au survol de la souris ou au clavier ; il disparaît quand la souris quitte l’affiche. Au doigt, il ne reste plus affiché (Lire est sous l’affiche), et toucher l’affiche lance toujours la lecture.
+- **Lire et Modifier** : alignés sur le bord gauche de l’affiche.
+- **Fiche d’une personne** : la biographie se place à droite du portrait, sous le nom, et tient dans la hauteur du portrait ; « Voir plus » n’apparaît que si elle dépasse. Sur téléphone, quelques lignes sous le portrait. La mention « Web recherché » que TMDB place en tête de certaines biographies (Vin Diesel) est retirée, sans toucher au reste du texte.
+- **Rôles et fonctions** : sous chaque affiche, le titre et l’année sur une ligne, le personnage joué en italique entre guillemets, les fonctions (Réalisation, Production…) en petites étiquettes.
+- **Modifier une personne** : bouton discret dans le coin du portrait (au survol, au clavier, toujours au doigt). Nom affiché, nom pour le tri, portrait parmi ceux que propose TMDB, retour aux informations de TMDB. Les choix passent avant TMDB, après une actualisation comme après un redémarrage, partout où la personne apparaît (sa page, la distribution et la réalisation des films, la recherche, l’index), et restent attachés à son identifiant TMDB. Mêmes garanties que pour les films : champs déclarés, champ inconnu refusé, nom vide refusé (jamais pris pour une suppression), révision vérifiée au moment de l’écriture.
+- **Contrat** : `Item.SortTitle` (titre pour l’ordre alphabétique ; Films publie aussi le titre de tri choisi), classes `mosaune-repliable`, `mosaune-carte-personnage`, `mosaune-carte-fonctions`, `mosaune-affiche-modifier`, attribut `data-mosaune-pointeur`.
+
 ## 0.13.0 — fiches des personnes et filtre Acteurs
 
 Le cache des fiches TMDB passe au format 5. Retour arrière possible vers la 0.12.0 : elle ne lit pas ces fiches et les redemande simplement à TMDB ; les pages des personnes enregistrées (`personnes/`) sont ignorées. Aucune donnée choisie par l’utilisateur ne change.

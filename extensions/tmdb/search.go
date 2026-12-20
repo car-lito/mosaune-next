@@ -151,8 +151,10 @@ func (r *running) SearchOf(ctx context.Context, text string, kinds []string, lim
 	var out []extension.Result
 	for _, f := range valid {
 		if f.MediaType == mediaPerson {
-			res := extension.Result{Title: f.Name, Kind: extension.KindActor}
-			if file := strings.TrimPrefix(imagePath(f.ProfilePath), "/"); file != "" {
+			// The name and portrait the user chose go first.
+			sp := r.showPerson(f.ID, f.Name, f.ProfilePath)
+			res := extension.Result{Title: sp.Name, Kind: extension.KindActor}
+			if file := strings.TrimPrefix(imagePath(sp.Portrait), "/"); file != "" {
 				res.Image = prefix + "affiche/w185/" + file
 			}
 			if people != "" {

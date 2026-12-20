@@ -18,6 +18,7 @@ import (
 	"os"
 	"path/filepath"
 	"strconv"
+	"strings"
 	"sync/atomic"
 	"time"
 
@@ -107,6 +108,10 @@ type running struct {
 	affiche atomic.Value
 	grand   atomic.Bool // a logo of 500 × 220 in place of the title
 	long    atomic.Bool // a long title and subtitle (#21)
+	// longues: the cast and a row of posters hold more than the width, for
+	// the tests of the rows' arrows and wheel.
+	longues atomic.Bool
+	bio     atomic.Value // "courte" (default), "longue" or "absente"
 }
 
 const (
@@ -142,6 +147,8 @@ func (r *running) ServeHTTP(w http.ResponseWriter, req *http.Request) {
 		r.affiche.Store(q.Get("affiche"))
 		r.grand.Store(q.Get("logo") == "grand")
 		r.long.Store(q.Get("long") == "1")
+		r.longues.Store(q.Get("rangees") == "longues")
+		r.bio.Store(q.Get("bio"))
 		r.horsLigne.Store(q.Get("personne") == "hors-ligne")
 	case req.Method == http.MethodGet && req.URL.Path == "/personnes/fiche":
 		r.person(w, req)
@@ -189,18 +196,49 @@ func (r *running) ServeHTTP(w http.ResponseWriter, req *http.Request) {
 <div data-mosaune-place="suite"><section class="mosaune-section"><h2>Distribution</h2><ul class="mosaune-rangee">
 <li class="mosaune-personne"><a class="mosaune-personne-lien" href="/x/films/personne/501"><span class="mosaune-portrait"><span aria-hidden="true">AM</span></span><span class="mosaune-personne-nom">Alex Martin</span><span class="mosaune-personne-role">Le juge</span></a></li>
 <li class="mosaune-personne"><a class="mosaune-personne-lien" href="/x/films/personne/502"><span class="mosaune-portrait"><span aria-hidden="true">AM</span></span><span class="mosaune-personne-nom">Alex Martin</span><span class="mosaune-personne-role">Le pilote</span></a></li>
-</ul></section></div>`, titre, sousTitre)
+%s</ul></section>%s</div>`, titre, sousTitre, r.moreCast(), r.posterRow())
 	default:
 		http.NotFound(w, req)
 	}
 }
 
+// moreCast adds, in longues mode, eighteen people to the cast.
+func (r *running) moreCast() string {
+	if !r.longues.Load() {
+		return ""
+	}
+	var b strings.Builder
+	for i := 1; i <= 18; i++ {
+		fmt.Fprintf(&b, `<li class="mosaune-personne"><span class="mosaune-portrait"><span aria-hidden="true">P%d</span></span><span class="mosaune-personne-nom">Personne %d</span><span class="mosaune-personne-role">Rôle %d</span></li>`, i, i, i)
+	}
+	return b.String()
+}
+
+// posterRow is a row of posters, as the suggestions: fifteen in longues
+// mode, two otherwise.
+func (r *running) posterRow() string {
+	n := 2
+	if r.longues.Load() {
+		n = 15
+	}
+	var b strings.Builder
+	b.WriteString(`<section class="mosaune-section"><h2>Suggestions</h2><ul class="mosaune-rangee mosaune-rangee-affiches" id="suggestions">`)
+	for i := 1; i <= n; i++ {
+		fmt.Fprintf(&b, `<li class="mosaune-suggestion"><a class="mosaune-carte" href="/x/films/externe/%d"><span class="mosaune-jaquette" data-teinte="%d"><span aria-hidden="true">Suggestion %d</span></span><span class="mosaune-carte-titre">Suggestion %d</span></a></li>`, 900+i, i%6, i, i)
+	}
+	b.WriteString(`</ul></section>`)
+	return b.String()
+}
+
 // person answers like TMDB for the page of a person: at once the film of the
-// library with the role, and a place for the rest; with en-ligne=1, the rest,
-// or a failure in horsLigne mode.
+// library with the role, the edit window's tabs and a place for the rest;
+// with en-ligne=1, the rest (biography, portraits, filmography), or a
+// failure in horsLigne mode. The biography is set by POST /x/faux/mode
+// (bio=courte, longue or absente).
 func (r *running) person(w http.ResponseWriter, req *http.Request) {
 	q := req.URL.Query()
-	role := map[string]string{"501": "Le juge", "502": "Le pilote"}[q.Get("reference")]
+	ref := q.Get("reference")
+	role := map[string]string{"501": "Le juge", "502": "Le pilote"}[ref]
 	if role == "" {
 		http.NotFound(w, req)
 		return
@@ -210,21 +248,56 @@ func (r *running) person(w http.ResponseWriter, req *http.Request) {
 			http.Error(w, "source indisponible", http.StatusBadGateway)
 			return
 		}
+		bio := fmt.Sprintf(`<p class="mosaune-discret">Naissance : 1er mars 1970, Lyon.</p><p>Biographie fictive de %s.</p>`, ref)
+		switch mode, _ := r.bio.Load().(string); mode {
+		case "absente":
+			bio = ""
+		case "longue":
+			var b strings.Builder
+			fmt.Fprintf(&b, `<p class="mosaune-discret">Naissance : 1er mars 1970, Lyon.</p><p>Biographie fictive de %s.`, ref)
+			for i := 1; i <= 60; i++ {
+				fmt.Fprintf(&b, " Phrase %d d’une longue biographie fictive, pour remplir la place à côté du portrait.", i)
+			}
+			b.WriteString(`</p><p>Dernier paragraphe de la biographie.</p>`)
+			bio = b.String()
+		}
 		w.Header().Set("Content-Type", "text/html; charset=utf-8")
-		fmt.Fprintf(w, `<section class="mosaune-section"><h2 id="tmdb-biographie">Biographie</h2><p class="mosaune-resume">Biographie fictive de %s.</p></section>`, q.Get("reference"))
+		fmt.Fprintf(w, `<div data-tmdb-personne-place="biographie">%s</div><div data-tmdb-personne-place="portraits"><p id="portraits-fictifs">Portraits fictifs.</p></div><section class="mosaune-section"><h2 id="tmdb-filmographie">Filmographie sur TMDB</h2>%s</section>`, bio, r.filmography())
 		return
 	}
 	href := "/x/films/"
 	if list := r.env.Services.Library(extension.KindFilm); len(list) > 0 {
 		href = list[0].Href
 	}
+	portrait := ""
+	if mode, _ := r.affiche.Load().(string); mode == "ok" {
+		portrait = `<div data-mosaune-place="affiche"><img src="/x/faux/affiche.png" alt="Portrait" width="342" height="513"></div>`
+	}
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
-	fmt.Fprintf(w, `<div data-mosaune-place="titre">Alex Martin</div>
-<div data-mosaune-place="sous-titre">Interprétation</div>
+	fmt.Fprintf(w, `%s<div data-mosaune-place="titre">Alex Martin</div>
+<div data-mosaune-place="sous-titre">Interprétation · Production</div>
 <ul data-mosaune-place="meta"><li>1 film dans la bibliothèque</li></ul>
+<div id="personne-biographie" class="mosaune-biographie mosaune-repliable" data-tmdb-personne-cible="biographie"></div>
+<div data-mosaune-place="onglets"><section class="mosaune-onglet" id="onglet-personne" data-nom-onglet="Général"><h3 class="mosaune-onglet-titre">Général</h3><p><label for="personne-nom">Nom affiché</label><input type="text" id="personne-nom" name="nom" value="Alex Martin"></p></section><section class="mosaune-onglet" id="onglet-portrait" data-nom-onglet="Portrait"><h3 class="mosaune-onglet-titre">Portrait</h3><div data-tmdb-personne-cible="portraits"><p>Les portraits proposés par TMDB s’afficheront une fois sa fiche chargée.</p></div></section></div>
 <div data-mosaune-place="suite"><section class="mosaune-section"><h2>Dans la bibliothèque</h2>
-<ul id="personne-films" class="mosaune-grille"><li><a class="mosaune-carte" href="%s"><span class="mosaune-jaquette" data-teinte="1"><span aria-hidden="true">Film d'essai</span></span><span class="mosaune-carte-titre">Film d'essai</span><span class="mosaune-carte-role">%s</span></a></li></ul></section>
-<div data-tmdb-personne-suite data-adresse="/x/faux/personnes/fiche?reference=%s&amp;en-ligne=1"><span class="mosaune-attente" data-mosaune-attente role="status"><span class="mosaune-invisible">Chargement des informations TMDB…</span></span></div></div>`, href, role, q.Get("reference"))
+<ul id="personne-films" class="mosaune-grille"><li><a class="mosaune-carte" href="%s"><span class="mosaune-jaquette" data-teinte="1"><span aria-hidden="true">Film d'essai</span></span><span class="mosaune-carte-sous"><span class="mosaune-carte-titre">Film d'essai</span><span class="mosaune-carte-annee">2026</span></span><span class="mosaune-invisible">Personnage : </span><span class="mosaune-carte-personnage">%s</span><span class="mosaune-invisible">Fonctions : </span><ul class="mosaune-carte-fonctions"><li>Production</li></ul></a></li></ul></section>
+<div data-tmdb-personne-suite data-adresse="/x/faux/personnes/fiche?reference=%s&amp;en-ligne=1"><span class="mosaune-attente" data-mosaune-attente role="status"><span class="mosaune-invisible">Chargement des informations TMDB…</span></span></div></div>`, portrait, href, role, ref)
+}
+
+// filmography is a row of posters loaded with the part of TMDB: long in
+// longues mode, short otherwise.
+func (r *running) filmography() string {
+	n := 3
+	if r.longues.Load() {
+		n = 14
+	}
+	var b strings.Builder
+	b.WriteString(`<ul class="mosaune-rangee mosaune-rangee-affiches" id="filmographie">`)
+	for i := 1; i <= n; i++ {
+		fmt.Fprintf(&b, `<li class="mosaune-suggestion"><a class="mosaune-carte" href="/x/films/externe/%d"><span class="mosaune-jaquette" data-teinte="%d"><span aria-hidden="true">Film %d</span></span><span class="mosaune-carte-titre">Film %d</span></a></li>`, 800+i, i%6, i, i)
+	}
+	b.WriteString(`</ul>`)
+	return b.String()
 }
 
 func (*running) Sections() []extension.Section { return nil }

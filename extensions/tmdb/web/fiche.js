@@ -138,6 +138,11 @@ async function remplir(el) {
     }
     morceau.remove();
   }
+  // Page d'une personne : son bouton Modifier n'apparaît qu'avec les onglets
+  // que la fiche propose.
+  if (document.querySelector("[data-mosaune-fiche-onglets] .mosaune-onglet")) {
+    for (const b of document.querySelectorAll("[data-mosaune-fiche-modifier]")) b.hidden = false;
+  }
   const titre = document.querySelector("[data-mosaune-fiche-titre]");
   const sousTitre = document.querySelector("[data-mosaune-fiche-sous-titre]");
   if (titreTMDB && titre && sousTitre && titreTMDB !== titre.textContent.trim()) {
@@ -176,7 +181,17 @@ async function completer(suite) {
     suite.replaceChildren(message);
     return;
   }
-  suite.replaceChildren(...noeuds(texte));
+  // Les morceaux marqués data-tmdb-personne-place vont à leur place dans la
+  // page (la biographie à droite du portrait, les portraits dans la fenêtre
+  // Modifier) ; le reste vient en dernier bloc.
+  const recu = document.createElement("div");
+  recu.replaceChildren(...noeuds(texte));
+  for (const morceau of recu.querySelectorAll("[data-tmdb-personne-place]")) {
+    const cible = document.querySelector(`[data-tmdb-personne-cible="${CSS.escape(morceau.dataset.tmdbPersonnePlace)}"]`);
+    if (cible) cible.replaceChildren(...morceau.childNodes);
+    morceau.remove();
+  }
+  suite.replaceChildren(...recu.childNodes);
 }
 
 // Onglet Correspondance : la recherche affiche ses résultats sur place,

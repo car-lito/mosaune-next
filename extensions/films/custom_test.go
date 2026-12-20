@@ -245,6 +245,27 @@ func TestPersonPage(t *testing.T) {
 	if code != 200 || strings.Contains(body, "data-mosaune-lire") || strings.Contains(body, "data-mosaune-fiche-film") {
 		t.Fatal(code, body)
 	}
+	// The edit window, filled by the source; its button stays hidden until
+	// then.
+	for _, want := range []string{
+		`popovertarget="modifier" aria-label="Modifier la personne" title="Modifier" data-mosaune-fiche-modifier hidden>`,
+		`<div id="modifier" class="mosaune-fenetre mosaune-fenetre-large" popover aria-labelledby="modifier-titre">`,
+		`<div class="mosaune-onglets-place" data-mosaune-fiche-onglets></div>`,
+	} {
+		if !strings.Contains(body, want) {
+			t.Fatalf("missing %s in\n%s", want, body)
+		}
+	}
+	// Fixed messages after the window; nothing else is echoed.
+	if _, body := get(t, run, "/personne/502?etat=enregistre"); !strings.Contains(body, "Modifications enregistrées.") {
+		t.Fatal(body)
+	}
+	if _, body := get(t, run, "/personne/502?probleme=nom"); !strings.Contains(body, "Le nom affiché ne peut pas être vide") {
+		t.Fatal(body)
+	}
+	if _, body := get(t, run, "/personne/502?etat=%3Cb%3E&probleme=x"); strings.Contains(body, "mosaune-alerte") {
+		t.Fatal(body)
+	}
 	for _, p := range []string{"/personne/a%2Fb", "/personne/a.b", "/personne/" + strings.Repeat("1", 41)} {
 		if code, _ := get(t, run, p); code != 404 {
 			t.Fatal(p, code)

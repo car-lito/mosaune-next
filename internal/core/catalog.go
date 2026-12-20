@@ -64,6 +64,11 @@ func (p *publisher) Publish(items []extension.Item) {
 	seen := map[string]bool{}
 	for _, it := range items {
 		it.Title = strings.TrimSpace(it.Title)
+		// A sort title that cannot be used is dropped: the item is sorted by
+		// its title.
+		if it.SortTitle = strings.TrimSpace(it.SortTitle); !utf8.ValidString(it.SortTitle) || utf8.RuneCountInString(it.SortTitle) > maxItemTitle || !cleanText(it.SortTitle) {
+			it.SortTitle = ""
+		}
 		if !extension.ValidItemID(it.ID) || !extension.ValidKind(it.Kind) || seen[it.ID] ||
 			it.Title == "" || !utf8.ValidString(it.Title) || utf8.RuneCountInString(it.Title) > maxItemTitle ||
 			strings.Contains(it.Path, "//") || strings.Contains(it.Path, "..") || strings.Contains(it.Page, "//") {
@@ -82,6 +87,9 @@ func (p *publisher) Publish(items []extension.Item) {
 		e := indexed{Entry: extension.Entry{Item: it, Ref: p.ext + "/" + it.ID, Href: href}, content: itemVersion(it)}
 		e.title = extension.Fold(it.Title)
 		e.sort = sortKey(it.Title)
+		if it.SortTitle != "" {
+			e.sort = sortKey(it.SortTitle)
+		}
 		words := strings.Fields(e.title)
 		for _, o := range it.Other {
 			if utf8.RuneCountInString(o) <= maxItemTitle {
@@ -120,7 +128,7 @@ func (c *catalog) presenceOf(ref string) string {
 // itemVersion sums up what an item says: it changes with any of its fields.
 func itemVersion(it extension.Item) string {
 	h := fnv.New64a()
-	for _, part := range append([]string{it.ID, it.Kind, it.Title, strconv.Itoa(it.Year), it.Path, it.Page}, it.Other...) {
+	for _, part := range append([]string{it.ID, it.Kind, it.Title, strconv.Itoa(it.Year), it.Path, it.Page, it.SortTitle}, it.Other...) {
 		h.Write([]byte(part))
 		h.Write([]byte{0})
 	}

@@ -154,6 +154,9 @@ func (r *running) refresh() {
 		c, ok := r.custom.Films[f.ID]
 		out[i] = apply(f, c, ok)
 		items[i] = extension.Item{ID: f.ID, Kind: extension.KindFilm, Title: out[i].Title, Year: out[i].Year, Path: "fiche/" + f.ID}
+		if out[i].SortTitle != out[i].Title {
+			items[i].SortTitle = out[i].SortTitle
+		}
 		if out[i].Custom && out[i].Folder.Title != out[i].Title {
 			items[i].Other = []string{out[i].Folder.Title}
 		}
@@ -275,6 +278,19 @@ var (
 	}
 )
 
+var (
+	personMessages = map[string]string{
+		"enregistre": "Modifications enregistrées.",
+		"retabli":    "Informations d’origine rétablies.",
+	}
+	personProblems = map[string]string{
+		"conflit":  "Cette personne a changé depuis l’affichage de cette page. Rechargez-la et recommencez.",
+		"echec":    "La modification n’a pas pu être enregistrée.",
+		"nom":      "Le nom affiché ne peut pas être vide : rien n’a été modifié.",
+		"portrait": "Ce portrait n’est plus proposé : rien n’a été modifié.",
+	}
+)
+
 func (r *running) detail(w http.ResponseWriter, req *http.Request) {
 	q := req.URL.Query()
 	r.renderDetail(w, req, req.PathValue("id"), http.StatusOK, detailMessages[q.Get("etat")], detailProblems[q.Get("probleme")])
@@ -374,12 +390,16 @@ func (r *running) person(w http.ResponseWriter, req *http.Request) {
 		http.NotFound(w, req)
 		return
 	}
+	// Fixed messages after the edit window of the source: nothing typed is
+	// echoed.
+	q := req.URL.Query()
 	data := struct {
-		Shell   extension.Shell
-		Ref     string
-		Tint    int
-		Details string
-	}{Ref: ref, Tint: teinte("personne/" + ref)}
+		Shell            extension.Shell
+		Ref              string
+		Tint             int
+		Details          string
+		Message, Problem string
+	}{Ref: ref, Tint: teinte("personne/" + ref), Message: personMessages[q.Get("etat")], Problem: personProblems[q.Get("probleme")]}
 	var scripts []string
 	if r.env.Services != nil {
 		if p, ok := r.env.Services.Provider(extension.FilmDetails); ok {
@@ -638,8 +658,17 @@ var personTemplate = extension.Page("person", funcs, `
 {{- template "debut" .Shell}}
 <article class="mosaune-fiche mosaune-fiche-personne">
 <p class="mosaune-fil"><a href="../" data-icone="retour">Films</a></p>
+{{- with .Message}}
+<p id="message" class="mosaune-alerte mosaune-fiche-avis" role="status" data-mosaune-notification="info" data-mosaune-retirer="etat">{{.}}</p>
+{{- end}}
+{{- with .Problem}}
+<p id="probleme" class="mosaune-alerte mosaune-fiche-avis" role="alert" data-mosaune-notification="erreur" data-mosaune-retirer="probleme"><strong>Problème :</strong> {{.}}</p>
+{{- end}}
 <div class="mosaune-fiche-affiche">
 <span class="mosaune-jaquette" data-teinte="{{.Tint}}" data-mosaune-fiche-affiche></span>
+{{- if .Details}}
+<button type="button" class="mosaune-rond-action mosaune-affiche-modifier" data-icone="modifier" popovertarget="modifier" aria-label="Modifier la personne" title="Modifier" data-mosaune-fiche-modifier hidden></button>
+{{- end}}
 </div>
 <div class="mosaune-fiche-corps">
 <h1 id="title" data-mosaune-fiche-titre>{{if .Details}}<span class="mosaune-invisible">Personne</span>{{template "attente" "Chargement de la fiche…"}}{{else}}Personne{{end}}</h1>
@@ -653,4 +682,15 @@ var personTemplate = extension.Page("person", funcs, `
 </div>
 </article>
 <div class="mosaune-fiche-suite" data-mosaune-fiche-suite></div>
+{{- if .Details}}
+<div id="modifier" class="mosaune-fenetre mosaune-fenetre-large" popover aria-labelledby="modifier-titre">
+<div class="mosaune-fenetre-tete">
+<h2 id="modifier-titre" data-icone="modifier">Modifier la personne</h2>
+<button type="button" class="mosaune-fermer" data-icone="fermer" popovertarget="modifier" popovertargetaction="hide" aria-label="Fermer"></button>
+</div>
+<div class="mosaune-onglets">
+<div class="mosaune-onglets-place" data-mosaune-fiche-onglets></div>
+</div>
+</div>
+{{- end}}
 {{- template "fin" .Shell}}`)

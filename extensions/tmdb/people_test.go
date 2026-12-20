@@ -29,7 +29,8 @@ const (
 "cast":[{"id":502,"name":"Alex Martin","character":"Le témoin"}],"crew":[]}}`
 	person502 = `{"id":502,"name":"Alex Martin","biography":"Biographie d'essai.","birthday":"1970-03-01","place_of_birth":"Lyon","profile_path":"/alex-deux.jpg",
 "movie_credits":{"cast":[{"id":102,"title":"Second","release_date":"2002-01-01","character":"Le pilote","popularity":5},
-{"id":999,"title":"Hors bibliothèque","release_date":"2010-01-01","character":"Lui-même","popularity":9}],"crew":[]}}`
+{"id":999,"title":"Hors bibliothèque","release_date":"2010-01-01","character":"Lui-même","popularity":9}],"crew":[]},
+"images":{"profiles":[{"file_path":"/alex-deux.jpg"},{"file_path":"/alex-deux-b.jpg"},{"file_path":"../hors.jpg"}]}}`
 )
 
 // What TMDB finds for "Alex": the two actors of the library, a third Alex
@@ -101,7 +102,7 @@ func newPeopleFake(t *testing.T) (*fakeTMDB, *peopleTMDB) {
 		case "/3/movie/103":
 			_, _ = w.Write([]byte(peopleFilm103))
 		case "/3/person/502":
-			if r.URL.Query().Get("append_to_response") != "movie_credits" {
+			if r.URL.Query().Get("append_to_response") != "movie_credits,images" {
 				http.Error(w, "paramètres", 400)
 				return
 			}

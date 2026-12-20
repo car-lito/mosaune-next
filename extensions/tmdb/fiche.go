@@ -360,7 +360,8 @@ func (r *running) fill(v *view, d *Details, st filmState) {
 	for _, p := range d.Credits.Crew {
 		g := crewJobs[p.Job]
 		if p.Job == "Director" {
-			v.Directors = append(v.Directors, person{ID: p.ID, Name: p.Name})
+			// The name the user chose for this person, if any.
+			v.Directors = append(v.Directors, person{ID: p.ID, Name: r.showPerson(p.ID, p.Name, "").Name})
 		}
 		if g != "" && !contains(groups[g], p.Name) {
 			groups[g] = append(groups[g], p.Name)
@@ -382,8 +383,10 @@ func (r *running) fill(v *view, d *Details, st filmState) {
 		add("Collection", []string{d.Collection.Name})
 	}
 	for _, p := range d.Credits.Cast {
-		pp := person{ID: p.ID, Name: p.Name, Role: p.Character, Initials: initials(p.Name)}
-		if file := strings.TrimPrefix(p.ProfilePath, "/"); file != "" {
+		// The name and portrait the user chose for this person go first.
+		sp := r.showPerson(p.ID, p.Name, p.ProfilePath)
+		pp := person{ID: p.ID, Name: sp.Name, Role: p.Character, Initials: initials(sp.Name)}
+		if file := strings.TrimPrefix(imagePath(sp.Portrait), "/"); file != "" {
 			pp.Photo = "affiche/w185/" + file
 		}
 		v.Cast = append(v.Cast, pp)

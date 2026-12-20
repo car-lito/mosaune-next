@@ -206,9 +206,16 @@ func (r *running) publishPeople() {
 			if !p.Acts {
 				continue
 			}
-			items = append(items, extension.Item{ID: "p" + strconv.Itoa(id), Kind: extension.KindActor, Title: p.Name, Page: pages + strconv.Itoa(id)})
-			if p.Photo != "" {
-				portraits[id] = p.Photo
+			// The user's changes go first: name, sort name, portrait. The
+			// name TMDB gives is still found by the search.
+			sp := r.showPerson(id, p.Name, p.Photo)
+			it := extension.Item{ID: "p" + strconv.Itoa(id), Kind: extension.KindActor, Title: sp.Name, SortTitle: sp.SortName, Page: pages + strconv.Itoa(id)}
+			if sp.TMDBName != "" {
+				it.Other = []string{sp.TMDBName}
+			}
+			items = append(items, it)
+			if sp.Portrait != "" {
+				portraits[id] = sp.Portrait
 			}
 		}
 	}
@@ -242,12 +249,20 @@ func (r *running) portrait(e extension.Entry) string {
 const (
 	peopleDir = "personnes"
 	personTTL = 7 * 24 * time.Hour
+	// personFormat 2 keeps the portraits TMDB offers (0.14.0); a page of
+	// format 1 is still shown, and asked again as soon as TMDB can be.
+	personFormat = 2
 )
 
 type cachedPerson struct {
 	Format  int       `json:"format"`
 	Fetched time.Time `json:"fetched"`
 	Person  *Person   `json:"person"`
+}
+
+// fresh: of the current format, and recent.
+func (c cachedPerson) fresh(now time.Time) bool {
+	return c.Format == personFormat && now.Sub(c.Fetched) < personTTL
 }
 
 func personName(id int) string { return "p" + strconv.Itoa(id) + ".json" }
@@ -258,7 +273,7 @@ func (r *running) readPerson(id int) (cachedPerson, bool) {
 		return cachedPerson{}, false
 	}
 	var c cachedPerson
-	if json.Unmarshal(raw, &c) != nil || c.Format != 1 || c.Person == nil || c.Person.ID != id {
+	if json.Unmarshal(raw, &c) != nil || (c.Format != 1 && c.Format != personFormat) || c.Person == nil || c.Person.ID != id {
 		return cachedPerson{}, false
 	}
 	return c, true
@@ -270,7 +285,7 @@ func (r *running) readPerson(id int) (cachedPerson, bool) {
 func (r *running) loadPerson(ctx context.Context, id int) (*Person, string, error) {
 	saved, ok := r.readPerson(id)
 	now := time.Now()
-	if ok && now.Sub(saved.Fetched) < personTTL {
+	if ok && saved.fresh(now) {
 		return saved.Person, "", nil
 	}
 	s := r.session()
@@ -286,7 +301,7 @@ func (r *running) loadPerson(ctx context.Context, id int) (*Person, string, erro
 	if err == nil {
 		answered()
 		accepted := false
-		if raw, jerr := json.Marshal(cachedPerson{Format: 1, Fetched: now.UTC(), Person: &fetched}); jerr == nil {
+		if raw, jerr := json.Marshal(cachedPerson{Format: personFormat, Fetched: now.UTC(), Person: &fetched}); jerr == nil {
 			accepted = r.saveCache(s.rev, peopleDir, personName(id), raw)
 		} else {
 			accepted = r.keyHeld(s.rev, func() {})
@@ -321,11 +336,31 @@ type personView struct {
 	Jobs     string // "Interprétation · Réalisation"
 	Library  []personFilm
 
+	// The edit window: the changes of the user (Custom, the name TMDB
+	// gives when changed, the sort name), their revision, and the portraits
+	// offered (Portraits nil: the page of TMDB is not saved yet).
+	Custom    bool
+	TMDBName  string
+	SortName  string
+	Revision  int
+	Portraits *portraitChoice
+
 	// The part asked to TMDB: shown with the rest when already saved,
 	// else asked by fiche.js at Later, or shown alone (Online).
 	Later  string
 	Online bool
 	TMDB   *onlineView
+}
+
+// portraitChoice is the tab of the portraits TMDB offers for a person.
+type portraitChoice struct {
+	Default bool // TMDB's own portrait is shown
+	Items   []portraitItem
+}
+
+type portraitItem struct {
+	File, Thumb string
+	Selected    bool
 }
 
 // onlineView is what TMDB alone knows of a person.
@@ -339,10 +374,15 @@ type onlineView struct {
 	Others    []suggested // films of TMDB, those of the library first
 }
 
-// personFilm is a film of the library in a person's page.
+// personFilm is a film of the library in a person's page: the characters
+// played, and the jobs (Réalisation, Production…) apart, so that the page
+// shows them differently. Acts without a known character: "Interprétation"
+// among the jobs.
 type personFilm struct {
-	Title, Year, Href, Image, Roles string
-	Tint                            int
+	Title, Year, Href, Image string
+	Characters               []string
+	Jobs                     []string
+	Tint                     int
 }
 
 // personDetails answers fiche.js for the page of a person (GET
@@ -362,21 +402,28 @@ func (r *running) personDetails(w http.ResponseWriter, req *http.Request) {
 		v.Name, v.Portrait = p.Name, p.Photo
 		var jobs []string
 		for _, f := range p.Films {
-			pf := personFilm{Title: f.Entry.Title, Href: f.Entry.Href, Roles: strings.Join(f.Roles, " · "), Tint: teinte(f.Entry.ID)}
+			pf := personFilm{Title: f.Entry.Title, Href: f.Entry.Href, Tint: teinte(f.Entry.ID)}
 			if f.Entry.Year != 0 {
 				pf.Year = strconv.Itoa(f.Entry.Year)
 			}
 			pf.Image = r.Image(ctx, f.Entry)
-			v.Library = append(v.Library, pf)
 			for _, role := range f.Roles {
 				job := role
 				if f.Cast && !isJobGroup(role) {
 					job = "Interprétation"
+					if role != "Interprétation" {
+						pf.Characters = append(pf.Characters, role)
+					} else {
+						pf.Jobs = append(pf.Jobs, role)
+					}
+				} else {
+					pf.Jobs = append(pf.Jobs, role)
 				}
 				if !contains(jobs, job) {
 					jobs = append(jobs, job)
 				}
 			}
+			v.Library = append(v.Library, pf)
 		}
 		v.Jobs = strings.Join(jobs, " · ")
 	} else if n, photo := r.knownPerson(id); n != "" {
@@ -390,13 +437,18 @@ func (r *running) personDetails(w http.ResponseWriter, req *http.Request) {
 	// asked alone, or when nothing else names the person; otherwise the page
 	// asks it next, without waiting for it to show the films of the library.
 	c, saved := r.readPerson(id)
-	if (saved && time.Since(c.Fetched) < personTTL) || v.Online || v.Name == "" {
+	var tmdbPerson *Person
+	if saved {
+		tmdbPerson = c.Person
+	}
+	if (saved && c.fresh(time.Now())) || v.Online || v.Name == "" {
 		p, note, err := r.loadPerson(ctx, id)
 		if ctx.Err() != nil {
 			return
 		}
 		v.TMDB = r.online(p, note, err, v.Library)
 		if p != nil {
+			tmdbPerson = p
 			if v.Name == "" {
 				v.Name = p.Name
 			}
@@ -411,9 +463,34 @@ func (r *running) personDetails(w http.ResponseWriter, req *http.Request) {
 	} else {
 		v.Later = "personnes/fiche?reference=" + strconv.Itoa(id) + "&en-ligne=1"
 	}
+	// The user's changes go before TMDB's name and portrait.
+	custom, revision, _ := r.custom.get(id)
+	sp := r.showPerson(id, v.Name, v.Portrait)
+	v.Name, v.Portrait, v.Custom, v.TMDBName, v.SortName, v.Revision = sp.Name, sp.Portrait, sp.Custom, sp.TMDBName, sp.SortName, revision
+	if tmdbPerson != nil {
+		v.Portraits = portraitsOf(tmdbPerson, custom.Portrait)
+	}
 	// The index follows what was just read.
 	r.publishPeople()
 	r.personFragment(w, http.StatusOK, v)
+}
+
+// portraitsOf lists the portraits TMDB offers for p, TMDB's own first, the
+// one chosen marked.
+func portraitsOf(p *Person, chosen string) *portraitChoice {
+	out := &portraitChoice{Default: chosen == ""}
+	seen := map[string]bool{}
+	add := func(file string) {
+		if file = imagePath(file); file == "" || seen[file] {
+			return
+		}
+		seen[file] = true
+		out.Items = append(out.Items, portraitItem{File: file, Thumb: "affiche/w185/" + strings.TrimPrefix(file, "/"), Selected: file == chosen})
+	}
+	for _, im := range p.Images.Profiles {
+		add(im.FilePath)
+	}
+	return out
 }
 
 func isJobGroup(role string) bool {
@@ -458,7 +535,7 @@ func (r *running) online(p *Person, note string, err error, listed []personFilm)
 		}
 		return &onlineView{Message: msg}
 	}
-	o := &onlineView{Note: note, Biography: strings.TrimSpace(p.Biography), Place: strings.TrimSpace(p.Birthplace)}
+	o := &onlineView{Note: note, Biography: cleanBiography(p.Biography), Place: strings.TrimSpace(p.Birthplace)}
 	o.Born, o.Died = frenchDate(p.Birthday), frenchDate(p.Deathday)
 	shown := map[string]bool{}
 	for _, f := range listed {
@@ -554,28 +631,41 @@ var fragmentFuncs = template.FuncMap{
 	},
 }
 
-// The fragment fills the slots of Films' person page, like the film
-// fragment (extension.FilmDetails). The part from TMDB ("tmdb") is the last
-// block of the page: when it comes after the rest, nothing above it moves.
+// personTemplate is the fragment of a person's page. The biography goes to
+// the right of the portrait ([data-tmdb-personne-cible="biographie"], kept
+// within the portrait's height by the kernel's mosaune-repliable); the edit
+// window gets its tabs (place "onglets"); the films of the library and the
+// rest of TMDB go below. When TMDB's part comes later, its pieces marked
+// data-tmdb-personne-place go to the matching places (fiche.js).
 var personTemplate = template.Must(template.New("person").Funcs(fragmentFuncs).Parse(`
-{{- define "tmdb"}}
+{{- define "tmdb-bio"}}{{with .TMDB}}{{if and (not .Message) (or .Born .Place)}}<p class="mosaune-discret">Naissance : {{with .Born}}{{.}}{{end}}{{if and .Born .Place}}, {{end}}{{.Place}}{{with .Died}}. Décès : {{.}}{{end}}.</p>{{end}}{{if not .Message}}{{with .Biography}}<p>{{.}}</p>{{end}}{{end}}{{end}}{{end}}
+{{- define "portraits"}}
+{{- with .Portraits}}
+<form method="post" action="{{$.Prefix}}personnes/portrait" class="mosaune-formulaire">
+<input type="hidden" name="reference" value="{{$.ID}}">
+<input type="hidden" name="revision" value="{{$.Revision}}">
+<div class="mosaune-images" role="radiogroup" aria-label="Portrait">
+<label class="mosaune-image-choix mosaune-image-defaut"><input type="radio" name="image" value="defaut"{{if .Default}} checked{{end}}><span>Celui de TMDB</span></label>
+{{- range .Items}}
+<label class="mosaune-image-choix"><input type="radio" name="image" value="{{.File}}"{{if .Selected}} checked{{end}}><img src="{{$.Prefix}}{{.Thumb}}" alt="Portrait proposé par TMDB" loading="lazy"></label>
+{{- end}}
+</div>
+{{- if not .Items}}
+<p class="mosaune-discret">TMDB ne propose pas d’autre portrait pour cette personne.</p>
+{{- end}}
+<p class="mosaune-fenetre-pied"><button type="submit" class="mosaune-bouton mosaune-bouton-principal">Enregistrer</button></p>
+</form>
+{{- else}}
+<p class="mosaune-discret">Les portraits proposés par TMDB s’afficheront une fois sa fiche chargée.</p>
+{{- end}}
+{{- end}}
+{{- define "tmdb-reste"}}
 {{- with .TMDB}}
 {{- if .Message}}
 <p class="mosaune-discret tmdb-message">{{.Message}}</p>
 {{- else}}
 {{- with .Note}}
 <p class="mosaune-discret tmdb-message">{{.}}</p>
-{{- end}}
-{{- if or .Born .Place .Biography}}
-<section class="mosaune-section" aria-labelledby="tmdb-biographie">
-<h2 id="tmdb-biographie">Biographie</h2>
-{{- if or .Born .Place}}
-<p class="mosaune-discret">Naissance : {{with .Born}}{{.}}{{end}}{{if and .Born .Place}}, {{end}}{{.Place}}{{with .Died}}. Décès : {{.}}{{end}}.</p>
-{{- end}}
-{{- with .Biography}}
-<p class="mosaune-resume">{{.}}</p>
-{{- end}}
-</section>
 {{- end}}
 {{- with .Others}}
 <section class="mosaune-section" aria-labelledby="tmdb-filmographie">
@@ -592,6 +682,11 @@ var personTemplate = template.Must(template.New("person").Funcs(fragmentFuncs).P
 <p class="mosaune-source"><a href="https://www.themoviedb.org/person/{{.ID}}" target="_blank" rel="noopener noreferrer" data-icone="lien">Voir sur TMDB</a></p>
 {{attribution}}
 {{- end}}
+{{- define "tmdb"}}
+<div data-tmdb-personne-place="biographie">{{template "tmdb-bio" .}}</div>
+<div data-tmdb-personne-place="portraits">{{template "portraits" .}}</div>
+{{- template "tmdb-reste" .}}
+{{- end}}
 {{- if .Message}}
 <p class="mosaune-discret tmdb-message">{{.Message}}{{if .Settings}} <a href="{{.Prefix}}">Réglages TMDB</a>{{end}}</p>
 {{attribution}}
@@ -600,19 +695,49 @@ var personTemplate = template.Must(template.New("person").Funcs(fragmentFuncs).P
 <div data-mosaune-place="affiche"><img src="{{$.Prefix}}affiche/h632/{{trimSlash .}}" alt="Portrait de {{$.Name}}" width="342" height="513"></div>
 {{- end}}
 <div data-mosaune-place="titre">{{.Name}}</div>
-{{- with .Jobs}}
-<div data-mosaune-place="sous-titre">{{.}}</div>
+{{- if or .Jobs .TMDBName}}
+<div data-mosaune-place="sous-titre">{{.Jobs}}{{if and .Jobs .TMDBName}} · {{end}}{{with .TMDBName}}<span class="mosaune-fiche-provenance">Sur TMDB : {{.}}</span>{{end}}</div>
 {{- end}}
 <ul data-mosaune-place="meta">
 {{- if .Library}}<li>{{len .Library}} film{{if gt (len .Library) 1}}s{{end}} dans la bibliothèque</li>{{end}}
 </ul>
+<div id="personne-biographie" class="mosaune-biographie mosaune-repliable" data-tmdb-personne-cible="biographie">{{if not .Later}}{{template "tmdb-bio" .}}{{end}}</div>
+<div data-mosaune-place="onglets">
+<section class="mosaune-onglet" id="onglet-personne" data-nom-onglet="Général">
+<h3 class="mosaune-onglet-titre">Général</h3>
+<form method="post" action="{{.Prefix}}personnes/modifier" class="mosaune-formulaire">
+<input type="hidden" name="reference" value="{{.ID}}">
+<input type="hidden" name="revision" value="{{.Revision}}">
+<p><label for="personne-nom">Nom affiché</label>
+<input type="text" id="personne-nom" name="nom" value="{{.Name}}" required maxlength="200" autocomplete="off"></p>
+<p><label for="personne-tri">Nom pour le tri</label>
+<input type="text" id="personne-tri" name="tri" value="{{.SortName}}" maxlength="200" autocomplete="off" placeholder="Comme le nom" aria-describedby="personne-tri-aide">
+<small id="personne-tri-aide" class="mosaune-discret">Par exemple « Diesel, Vin ». Vide : classé à son nom.</small></p>
+<p class="mosaune-discret">Sur TMDB : {{if .TMDBName}}{{.TMDBName}}{{else}}{{.Name}}{{end}}. Vos choix passent avant ceux de TMDB, partout où la personne apparaît.</p>
+<p class="mosaune-fenetre-pied"><button type="submit" class="mosaune-bouton mosaune-bouton-principal">Enregistrer</button></p>
+</form>
+{{- if .Custom}}
+<form method="post" action="{{.Prefix}}personnes/retablir">
+<input type="hidden" name="reference" value="{{.ID}}">
+<input type="hidden" name="revision" value="{{.Revision}}">
+<p><button type="submit" class="mosaune-bouton">Revenir aux informations de TMDB</button></p>
+</form>
+{{- end}}
+</section>
+<section class="mosaune-onglet" id="onglet-portrait" data-nom-onglet="Portrait">
+<h3 class="mosaune-onglet-titre">Portrait</h3>
+<div data-tmdb-personne-cible="portraits">{{if not .Later}}{{template "portraits" .}}{{else}}<p class="mosaune-discret">Les portraits proposés par TMDB s’afficheront une fois sa fiche chargée.</p>{{end}}</div>
+</section>
+</div>
 <div data-mosaune-place="suite">
 <section class="mosaune-section" aria-labelledby="personne-bibliotheque">
 <h2 id="personne-bibliotheque">Dans la bibliothèque</h2>
 {{- if .Library}}
 <ul id="personne-films" class="mosaune-grille">
 {{- range .Library}}
-<li><a class="mosaune-carte" href="{{.Href}}"><span class="mosaune-jaquette" data-teinte="{{.Tint}}">{{if .Image}}<img src="{{.Image}}" alt="" loading="lazy">{{else}}<span aria-hidden="true">{{.Title}}</span>{{end}}</span><span class="mosaune-carte-titre">{{.Title}}</span>{{with .Year}}<span class="mosaune-carte-annee">{{.}}</span>{{end}}<span class="mosaune-carte-role">{{.Roles}}</span></a></li>
+<li><a class="mosaune-carte" href="{{.Href}}"><span class="mosaune-jaquette" data-teinte="{{.Tint}}">{{if .Image}}<img src="{{.Image}}" alt="" loading="lazy">{{else}}<span aria-hidden="true">{{.Title}}</span>{{end}}</span><span class="mosaune-carte-sous"><span class="mosaune-carte-titre">{{.Title}}</span>{{with .Year}}<span class="mosaune-carte-annee">{{.}}</span>{{end}}</span>
+{{- range .Characters}}<span class="mosaune-invisible">Personnage : </span><span class="mosaune-carte-personnage">{{.}}</span>{{end}}
+{{- with .Jobs}}<span class="mosaune-invisible">Fonctions : </span><ul class="mosaune-carte-fonctions">{{range .}}<li>{{.}}</li>{{end}}</ul>{{end}}</a></li>
 {{- end}}
 </ul>
 {{- else}}
@@ -622,7 +747,7 @@ var personTemplate = template.Must(template.New("person").Funcs(fragmentFuncs).P
 {{- if .Later}}
 <div data-tmdb-personne-suite data-adresse="{{.Prefix}}{{.Later}}"><span class="mosaune-attente" data-mosaune-attente role="status"><span class="mosaune-invisible">Chargement des informations TMDB…</span></span></div>
 {{- else}}
-{{- template "tmdb" .}}
+{{- template "tmdb-reste" .}}
 {{- end}}
 </div>
 {{- end}}

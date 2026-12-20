@@ -367,3 +367,41 @@ func TestSearchSourceTimeout(t *testing.T) {
 	}
 	exts.Close()
 }
+
+// A sort title orders the item by title, without changing its title nor
+// what the search finds; one that cannot be used is dropped.
+func TestCatalogSortTitle(t *testing.T) {
+	c := newCatalog()
+	(&publisher{c: c, ext: "source"}).Publish([]extension.Item{
+		{ID: "p1", Kind: extension.KindActor, Title: "Vin Diesel", SortTitle: "Diesel, Vin", Page: "/x/films/personne/1"},
+		{ID: "p2", Kind: extension.KindActor, Title: "Charlize Theron", Page: "/x/films/personne/2"},
+		{ID: "p3", Kind: extension.KindActor, Title: "Alex Martin", SortTitle: "Martin\x00", Page: "/x/films/personne/3"},
+		{ID: "p4", Kind: extension.KindActor, Title: "Bea Zed", SortTitle: "  ", Page: "/x/films/personne/4"},
+	})
+	var order []string
+	for _, e := range c.search(query{Order: orderTitle}) {
+		order = append(order, e.ID+"="+e.Title+"/"+e.SortTitle)
+	}
+	if got := strings.Join(order, " "); got != "p3=Alex Martin/ p4=Bea Zed/ p2=Charlize Theron/ p1=Vin Diesel/Diesel, Vin" {
+		t.Fatal(got)
+	}
+	// Found by its title, not by its sort title alone.
+	if got := searchIn2(c, "vin"); got != "p1" {
+		t.Fatal(got)
+	}
+	// The version follows the sort title.
+	before, _ := c.entry("source/p1")
+	(&publisher{c: c, ext: "source"}).Publish([]extension.Item{{ID: "p1", Kind: extension.KindActor, Title: "Vin Diesel", Page: "/x/films/personne/1"}})
+	after, _ := c.entry("source/p1")
+	if before.Version == after.Version {
+		t.Fatal("same version without the sort title")
+	}
+}
+
+func searchIn2(c *catalog, text string) string {
+	var out []string
+	for _, e := range c.search(query{Text: text, Order: orderRelevance}) {
+		out = append(out, e.ID)
+	}
+	return strings.Join(out, ",")
+}

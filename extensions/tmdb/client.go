@@ -362,6 +362,11 @@ type Person struct {
 		Cast []PersonFilm `json:"cast"`
 		Crew []PersonFilm `json:"crew"`
 	} `json:"movie_credits"`
+	// Portraits offered in the edit window of the person, TMDB's order
+	// (best rated first).
+	Images struct {
+		Profiles []Image `json:"profiles"`
+	} `json:"images"`
 }
 
 // PersonFilm is a film in the credits of a person: Character for the cast,
@@ -382,7 +387,7 @@ const maxPersonFilms = 40 // films of a person kept, in each list
 // person fetches what the page of a person shows.
 func (c *client) person(ctx context.Context, key Key, id int) (Person, error) {
 	var p Person
-	params := url.Values{"language": {language}, "append_to_response": {"movie_credits"}}
+	params := url.Values{"language": {language}, "append_to_response": {"movie_credits,images"}}
 	if err := c.get(ctx, key, fmt.Sprintf("/3/person/%d", id), params, &p); err != nil {
 		return Person{}, err
 	}
@@ -414,6 +419,14 @@ func trimPerson(p *Person) {
 	}
 	p.Credits.Cast = keep(p.Credits.Cast, false)
 	p.Credits.Crew = keep(p.Credits.Crew, true)
+	profiles := []Image{}
+	for _, im := range p.Images.Profiles {
+		if im.FilePath = imagePath(im.FilePath); im.FilePath != "" && len(profiles) < maxImages {
+			profiles = append(profiles, im)
+		}
+	}
+	p.Images.Profiles = profiles
+	p.Biography = cleanBiography(p.Biography)
 }
 
 // choose takes the first result of the right year. TMDB already sorts by

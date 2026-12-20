@@ -2,9 +2,21 @@
 // concerné, y compris ceux ajoutés plus tard (fiche en ligne, page chargée
 // sur place) :
 //
-// - .mosaune-rangee : rangée défilante sans barre de défilement ; deux
-//   flèches la font défiler d'une largeur. Le glissement au doigt et le
-//   passage au clavier d'un lien à l'autre restent possibles.
+// - .mosaune-rangee : rangée défilante sans barre de défilement. Au survol
+//   de la souris, ou au clavier, une flèche de chaque côté où il reste du
+//   contenu la fait défiler d'une largeur. La molette verticale, pointeur
+//   sur la rangée, la fait défiler en largeur ; arrivée au bout, elle rend
+//   le défilement à la page. Le glissement au doigt, le pavé tactile et le
+//   passage au clavier d'un lien à l'autre restent ceux du navigateur.
+// - <html data-mosaune-pointeur="souris|tactile"> : le dernier pointeur
+//   utilisé. Les commandes montrées au survol (flèches des rangées, rond de
+//   lecture sur l'affiche) suivent ce pointeur réel, pas la déclaration du
+//   navigateur (hover: none), fausse sur les appareils hybrides : souris,
+//   elles viennent au survol ; doigt, elles ne restent pas affichées.
+// - .mosaune-repliable : texte limité à la place que lui donne la page (sa
+//   hauteur vient du thème et de la mise en page). S'il dépasse, et
+//   seulement alors, un bouton discret « Voir plus » le montre en entier,
+//   puis « Voir moins » le replie.
 // - .mosaune-onglets : chaque .mosaune-onglet (attribut data-nom-onglet : son
 //   nom) devient un onglet. Sans script, les panneaux restent les uns sous
 //   les autres, chacun avec son titre.
@@ -41,11 +53,67 @@ function equiperRangee(rangee) {
   arriere.addEventListener("click", () => defiler(-1));
   avant.addEventListener("click", () => defiler(1));
   rangee.addEventListener("scroll", etat, { passive: true });
+  rangee.addEventListener("wheel", (ev) => molette(rangee, ev), { passive: false });
   new ResizeObserver(etat).observe(rangee);
+  // Contenu ajouté ou retiré plus tard (rangée remplie après coup).
+  new MutationObserver(etat).observe(rangee, { childList: true });
   etat();
 }
 
+// Molette verticale sur une rangée : défilement en largeur, tant qu'il en
+// reste dans ce sens ; au bout, la page défile comme d'habitude. Un geste
+// surtout horizontal (pavé tactile, molette inclinable), Ctrl (zoom) ou
+// Maj (le navigateur le fait déjà) sont laissés au navigateur.
+function molette(rangee, ev) {
+  if (ev.ctrlKey || ev.shiftKey || Math.abs(ev.deltaX) >= Math.abs(ev.deltaY) || ev.deltaY === 0) return;
+  const pas = ev.deltaY * (ev.deltaMode === 1 ? 40 : ev.deltaMode === 2 ? rangee.clientWidth : 1);
+  const max = rangee.scrollWidth - rangee.clientWidth;
+  if ((pas < 0 && rangee.scrollLeft <= 0) || (pas > 0 && rangee.scrollLeft >= max - 1)) return;
+  ev.preventDefault();
+  rangee.scrollLeft = Math.max(0, Math.min(max, rangee.scrollLeft + pas));
+}
+
+// Le dernier pointeur utilisé. pointerdown précède le survol simulé d'un
+// toucher : le rond de lecture ne s'allume pas sous le doigt.
+function pointeur(ev) {
+  const type = ev.pointerType === "mouse" ? "souris" : ev.pointerType === "touch" || ev.pointerType === "pen" ? "tactile" : "";
+  if (type && document.documentElement.dataset.mosaunePointeur !== type) document.documentElement.dataset.mosaunePointeur = type;
+}
+document.addEventListener("pointerdown", pointeur, { capture: true, passive: true });
+document.addEventListener("pointermove", pointeur, { capture: true, passive: true });
+
 let suivant = 0;
+
+// Texte repliable : le bouton suit le texte et n'apparaît que si le texte,
+// replié, dépasse sa place. Il est recalculé quand la place change (taille
+// de la fenêtre, contenu chargé ensuite).
+function equiperRepliable(texte) {
+  texte.dataset.mosauneEquipee = "";
+  if (!texte.id) texte.id = `mosaune-repliable-${++suivant}`;
+  const b = document.createElement("button");
+  b.type = "button";
+  b.className = "mosaune-repliable-bouton";
+  b.setAttribute("aria-controls", texte.id);
+  b.hidden = true;
+  texte.after(b);
+  const etat = () => {
+    const deplie = texte.hasAttribute("data-deplie");
+    b.textContent = deplie ? "Voir moins" : "Voir plus";
+    b.setAttribute("aria-expanded", String(deplie));
+    // Replié, le texte déborde-t-il de sa place ?
+    if (!deplie) b.hidden = texte.scrollHeight <= texte.clientHeight + 1;
+    // Le texte coupé s'efface vers le bas (thème : mosaune-repliable).
+    texte.toggleAttribute("data-deborde", !deplie && !b.hidden);
+  };
+  b.addEventListener("click", () => {
+    texte.toggleAttribute("data-deplie");
+    etat();
+    if (!texte.hasAttribute("data-deplie")) texte.scrollIntoView({ block: "nearest" });
+  });
+  new ResizeObserver(etat).observe(texte);
+  new MutationObserver(etat).observe(texte, { childList: true, subtree: true, characterData: true });
+  etat();
+}
 
 function equiperOnglets(boite) {
   const panneaux = [...boite.querySelectorAll(".mosaune-onglet")].filter((p) => p.closest(".mosaune-onglets") === boite);
@@ -108,6 +176,7 @@ function choisir(boite, id, focus) {
 
 function tout() {
   for (const r of document.querySelectorAll(".mosaune-rangee:not([data-mosaune-equipee])")) equiperRangee(r);
+  for (const t of document.querySelectorAll(".mosaune-repliable:not([data-mosaune-equipee])")) equiperRepliable(t);
   for (const o of document.querySelectorAll(".mosaune-onglets")) {
     const nombre = [...o.querySelectorAll(".mosaune-onglet")].filter((p) => p.closest(".mosaune-onglets") === o).length;
     if (Number(o.dataset.mosauneOnglets || -1) !== nombre) {

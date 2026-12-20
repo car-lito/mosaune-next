@@ -668,13 +668,6 @@ body.mosaune {
   color: var(--mosaune-texte-doux);
   font-size: 0.9rem;
 }
-/* Rôle d'une personne dans ce film (page d'une personne). */
-.mosaune-carte-role {
-  display: block;
-  color: var(--mosaune-texte-doux);
-  font-size: 0.9rem;
-  font-style: italic;
-}
 .mosaune-carte .mosaune-jaquette { transition: transform 0.15s ease, box-shadow 0.15s ease; }
 .mosaune-carte:hover .mosaune-jaquette, .mosaune-carte:focus-visible .mosaune-jaquette {
   transform: translateY(-3px);
@@ -794,15 +787,15 @@ body.mosaune {
   transition: opacity 0.18s ease;
 }
 .mosaune-affiche-lecture .mosaune-rond-lecture { --taille: 4.75rem; transition: transform 0.18s ease; transform: scale(0.85); }
-.mosaune-fiche-affiche:hover .mosaune-affiche-lecture,
+/* Le rond apparaît au survol de la souris et au clavier, et disparaît quand
+   la souris quitte l'affiche. Le survol suit le pointeur réellement utilisé
+   (data-mosaune-pointeur, interface.js), pas la media query hover, fausse
+   sur les appareils hybrides. Au doigt, il ne s'affiche pas : le bouton Lire
+   est sous l'affiche, et toucher l'affiche lance quand même la lecture. */
+:root:not([data-mosaune-pointeur="tactile"]) .mosaune-fiche-affiche:hover .mosaune-affiche-lecture,
 .mosaune-fiche-affiche:focus-visible .mosaune-affiche-lecture { opacity: 1; }
-.mosaune-fiche-affiche:hover .mosaune-rond-lecture,
+:root:not([data-mosaune-pointeur="tactile"]) .mosaune-fiche-affiche:hover .mosaune-rond-lecture,
 .mosaune-fiche-affiche:focus-visible .mosaune-rond-lecture { transform: scale(1); }
-/* Écrans tactiles : pas de survol, le rond reste visible. */
-@media (hover: none) {
-  .mosaune-affiche-lecture { opacity: 1; background: none; }
-  .mosaune-affiche-lecture .mosaune-rond-lecture { --taille: 3.5rem; transform: none; }
-}
 
 /* Bouton rond de lecture : une icône, sans texte (nom donné par aria-label). */
 .mosaune-rond-lecture {
@@ -897,7 +890,7 @@ button.mosaune-rond-lecture:hover { transform: scale(1.06); }
 /* Colonne de l’affiche, avec les commandes dessous : le texte de la fiche,
    quelle que soit sa longueur, ne les déplace pas. */
 .mosaune-fiche-cote { display: flex; flex-direction: column; gap: 1rem; min-width: 0; }
-.mosaune-fiche-cote .mosaune-actions { justify-content: center; margin: 0; }
+.mosaune-fiche-cote .mosaune-actions { justify-content: flex-start; margin: 0; }
 .mosaune-actions {
   display: flex;
   flex-wrap: wrap;
@@ -935,9 +928,12 @@ button.mosaune-rond-lecture:hover { transform: scale(1.06); }
   scrollbar-width: none;
 }
 .mosaune-rangee::-webkit-scrollbar { display: none; }
-/* Cadre posé par /noyau/interface.js : deux flèches au bord de la rangée,
-   montrées au survol (toujours sur écran tactile, où elles restent
-   facultatives : le doigt fait défiler). */
+/* Cadre posé par /noyau/interface.js : une flèche de chaque côté où il
+   reste du contenu, montrée au survol de la souris et quand le clavier est
+   dans la rangée. Le survol suit le pointeur réellement utilisé
+   (data-mosaune-pointeur, posé par interface.js), pas la media query
+   hover, fausse sur les appareils hybrides ; au doigt, les flèches ne
+   s'affichent pas : le glissement fait défiler. */
 .mosaune-rangee-cadre { position: relative; }
 .mosaune .mosaune-rangee-fleche {
   position: absolute;
@@ -957,13 +953,14 @@ button.mosaune-rond-lecture:hover { transform: scale(1.06); }
 .mosaune-rangee-fleche::before { width: 1.4rem; height: 1.4rem; }
 .mosaune-rangee-arriere { left: -0.6rem; }
 .mosaune-rangee-avant { right: -0.6rem; }
-.mosaune-rangee-cadre:hover .mosaune-rangee-fleche, .mosaune-rangee-cadre:focus-within .mosaune-rangee-fleche { opacity: 1; }
+:root:not([data-mosaune-pointeur="tactile"]) .mosaune-rangee-cadre:hover .mosaune-rangee-fleche,
+.mosaune-rangee-cadre:has(:focus-visible) .mosaune-rangee-fleche { opacity: 1; }
 .mosaune .mosaune-rangee-fleche[hidden] { display: none; }
+/* Une flèche cachée ne reçoit pas de clic. */
+.mosaune-rangee-fleche { pointer-events: none; }
+:root:not([data-mosaune-pointeur="tactile"]) .mosaune-rangee-cadre:hover .mosaune-rangee-fleche { pointer-events: auto; }
 /* Rangée d'affiches : flèches au milieu des affiches, pas des légendes. */
 .mosaune-rangee-cadre:has(.mosaune-rangee-affiches) .mosaune-rangee-fleche { top: calc(var(--mosaune-affiche-largeur) * 0.75 - 1.3rem); }
-@media (hover: none) {
-  .mosaune .mosaune-rangee-fleche { display: none; }
-}
 @media (prefers-reduced-motion: reduce) {
   .mosaune .mosaune-rangee-fleche { transition: none; }
 }
@@ -1206,7 +1203,136 @@ button.mosaune-rond-lecture:hover { transform: scale(1.06); }
   .mosaune-fiche { grid-template-columns: minmax(0, 1fr); }
   .mosaune .mosaune-fiche-affiche { max-width: 12rem; }
   .mosaune-fiche-cote { align-items: flex-start; }
-  .mosaune-fiche-cote .mosaune-actions { justify-content: flex-start; }
+}
+
+/* Texte repliable (/noyau/interface.js) : il prend la place que la page lui
+   laisse, et le bouton « Voir plus », discret, n'apparaît que s'il dépasse.
+   Hors d'une fiche, il est limité à --mosaune-repliable-lignes lignes. */
+.mosaune-repliable {
+  max-height: calc(var(--mosaune-repliable-lignes, 8) * 1lh);
+  overflow: hidden;
+}
+.mosaune-repliable[data-deplie] { max-height: none; overflow: visible; }
+/* Replié et trop long : la dernière ligne s'efface au lieu d'être coupée. */
+.mosaune-repliable[data-deborde] {
+  -webkit-mask-image: linear-gradient(to bottom, #000 calc(100% - 2lh), transparent);
+  mask-image: linear-gradient(to bottom, #000 calc(100% - 2lh), transparent);
+}
+.mosaune .mosaune-repliable-bouton {
+  align-self: flex-start;
+  margin: 0.35rem 0 0;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--mosaune-accent);
+  font: inherit;
+  font-size: 0.92rem;
+  font-weight: 600;
+  cursor: pointer;
+}
+.mosaune .mosaune-repliable-bouton:hover { background: none; text-decoration: underline; }
+.mosaune .mosaune-repliable-bouton[hidden] { display: none; }
+/* Fiche d'une personne : la biographie se place à droite du portrait, sous
+   le nom, et remplit la hauteur du portrait sans la dépasser ; « Voir
+   plus » la montre en entier. Sur petit écran, sous le portrait, quelques
+   lignes. */
+.mosaune-fiche-personne > .mosaune-fiche-corps {
+  align-self: stretch;
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+}
+.mosaune-fiche-personne #fiche-en-ligne {
+  flex: 1 1 auto;
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+}
+.mosaune-fiche-personne .mosaune-biographie {
+  /* Sa propre hauteur n'agrandit pas la fiche : elle prend la place qui
+     reste à côté du portrait (cinq lignes au moins). */
+  flex: 1 1 0;
+  min-height: 5lh;
+  max-height: none;
+  contain: size;
+  max-width: 72ch;
+  font-size: 1.02rem;
+  line-height: 1.6;
+}
+.mosaune-fiche-personne .mosaune-biographie[data-deplie] { flex: none; contain: none; }
+.mosaune-biographie:empty { display: none; }
+.mosaune-biographie p { margin: 0 0 0.75rem; }
+.mosaune-biographie .mosaune-discret { margin-bottom: 0.5rem; }
+@media (max-width: 40rem) {
+  .mosaune-fiche-personne .mosaune-biographie { flex: none; contain: none; min-height: 0; max-height: calc(7 * 1lh); }
+  .mosaune-fiche-personne .mosaune-biographie[data-deplie] { max-height: none; }
+}
+
+/* Films d'une personne : sous l'affiche, le personnage joué en texte, les
+   fonctions (Réalisation, Production…) en petites étiquettes, l'année à
+   part, discrète. */
+.mosaune-carte-sous {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 0.5rem;
+}
+.mosaune-carte-sous .mosaune-carte-titre { min-width: 0; }
+.mosaune-carte-sous .mosaune-carte-annee { flex: none; margin-top: 0.55rem; font-size: 0.82rem; font-variant-numeric: tabular-nums; }
+.mosaune-carte-personnage {
+  display: block;
+  margin-top: 0.15rem;
+  color: var(--mosaune-texte);
+  font-size: 0.9rem;
+  font-style: italic;
+  line-height: 1.3;
+}
+.mosaune-carte-personnage::before { content: "« "; color: var(--mosaune-texte-doux); font-style: normal; }
+.mosaune-carte-personnage::after { content: " »"; color: var(--mosaune-texte-doux); font-style: normal; }
+.mosaune-carte-fonctions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.3rem;
+  margin: 0.35rem 0 0;
+  padding: 0;
+  list-style: none;
+}
+.mosaune-carte-fonctions li {
+  padding: 0.05rem 0.45rem;
+  border: 1px solid var(--mosaune-bordure);
+  border-radius: var(--mosaune-rayon);
+  color: var(--mosaune-texte-doux);
+  font-size: 0.72rem;
+  font-weight: 600;
+  letter-spacing: 0.03em;
+  text-transform: uppercase;
+}
+
+/* Bouton Modifier posé dans le coin du portrait d'une personne : discret,
+   montré au survol de la souris et au clavier, toujours au doigt (il n'y a
+   pas de survol). Il reste caché tant qu'aucune source ne propose de quoi
+   modifier. */
+.mosaune-fiche-personne > .mosaune-fiche-affiche { position: relative; }
+.mosaune .mosaune-affiche-modifier {
+  position: absolute;
+  z-index: 1;
+  top: 0.5rem;
+  right: 0.5rem;
+  width: 2.4rem;
+  height: 2.4rem;
+  opacity: 0;
+  transition: opacity 0.15s ease;
+}
+.mosaune .mosaune-affiche-modifier::before { width: 1.1rem; height: 1.1rem; }
+.mosaune .mosaune-affiche-modifier[hidden] { display: none; }
+:root:not([data-mosaune-pointeur="tactile"]) .mosaune-fiche-affiche:hover .mosaune-affiche-modifier,
+.mosaune .mosaune-affiche-modifier:focus-visible,
+:root[data-mosaune-pointeur="tactile"] .mosaune-affiche-modifier { opacity: 1; }
+@media (hover: none) {
+  :root:not([data-mosaune-pointeur="souris"]) .mosaune-affiche-modifier { opacity: 1; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .mosaune .mosaune-affiche-modifier { transition: none; }
 }
 
 /* Avis d’une demande au résultat incertain (navigation avec le bandeau). */

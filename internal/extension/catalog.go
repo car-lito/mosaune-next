@@ -25,7 +25,10 @@ type Item struct {
 	ID    string // stable within the extension: letters, digits, _ and -, at most 64
 	Kind  string // KindFilm…
 	Title string // as shown
-	Year  int    // 0 when unknown
+	// SortTitle, when set, is the title the order by title uses (a person
+	// sorted by family name, a film without its number…); "" sorts by Title.
+	SortTitle string
+	Year      int // 0 when unknown
 	// Other titles the search also finds, for example the title read from
 	// the folder when the user changed it.
 	Other []string

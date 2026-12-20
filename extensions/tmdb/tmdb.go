@@ -81,6 +81,8 @@ type running struct {
 	// credits read so far, and the actors published in the index (people.go).
 	credits creditStore
 	pub     publisher
+	// custom: what the user changed on people (custom.go).
+	custom *peopleCustom
 
 	stop context.CancelFunc
 	wg   sync.WaitGroup
@@ -97,6 +99,12 @@ func (t tmdb) Start(env extension.Env) (extension.Running, error) {
 	if r.films, err = r.loadFilms(); err != nil {
 		return nil, err
 	}
+	// An unreadable file is kept as it is: shown without changes, never
+	// written over.
+	r.custom = openPeopleCustom(env.Data)
+	if r.custom.problem != nil {
+		env.Log.Printf("personnalisation des personnes : %v", r.custom.problem)
+	}
 	r.mux.HandleFunc("GET /{$}", r.settings)
 	r.mux.HandleFunc("POST /cle", r.setKey)
 	r.mux.HandleFunc("POST /cle/retirer", r.removeKey)
@@ -105,6 +113,9 @@ func (t tmdb) Start(env extension.Env) (extension.Running, error) {
 	r.mux.HandleFunc("POST /films/correspondance", r.rematch)
 	r.mux.HandleFunc("POST /films/choix", r.chooseImage)
 	r.mux.HandleFunc("GET /personnes/fiche", r.personDetails)
+	r.mux.HandleFunc("POST /personnes/modifier", r.customizePerson)
+	r.mux.HandleFunc("POST /personnes/portrait", r.choosePortrait)
+	r.mux.HandleFunc("POST /personnes/retablir", r.restorePerson)
 	r.mux.HandleFunc("GET /affiche/{size}/{file}", r.poster)
 	r.mux.Handle("GET /fiche.js", extension.StaticFiles(webFiles))
 	r.mux.Handle("GET /tmdb-logo.svg", extension.StaticFiles(webFiles))
