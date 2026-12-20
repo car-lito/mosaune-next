@@ -74,6 +74,9 @@ try {
   async function ouvrirFilm() {
     await page.aller(film);
     await page.jusqua(`document.readyState === "complete" && !!document.querySelector("#fiche-en-ligne [data-fiche-chargee]") && !!${DISTRIB}?.hasAttribute("data-mosaune-equipee")`, "fiche chargée");
+    // De la place sous la page : elle peut toujours défiler, quelle que soit
+    // la hauteur du texte (polices du système).
+    await page.eval(`(document.body.style.paddingBottom = "150vh", true)`);
   }
 
   // 1. Rangées, avec la souris, sur ordinateur puis sur un appareil hybride.
@@ -117,7 +120,7 @@ try {
     const y1 = await page.eval(`scrollY`);
     const fin = await page.eval(`${DISTRIB}.scrollLeft`);
     await molette(r.x, r.y, 120);
-    await page.jusqua(`scrollY > ${y1}`, `${nom} : au bout de la rangée, la page défile`);
+    await page.jusqua(`scrollY > ${y1}`, `${nom} : au bout de la rangée, la page défile`, 10000, `[scrollY, document.documentElement.scrollHeight - innerHeight, ${DISTRIB}.scrollLeft, ${DISTRIB}.scrollWidth - ${DISTRIB}.clientWidth]`);
     page.verifier((await page.eval(`${DISTRIB}.scrollLeft`)) === fin, `${nom} : la rangée est restée au bout`);
 
     // Au-dessus de la rangée, la page défile normalement.
@@ -135,8 +138,6 @@ try {
   // Rangée courte : aucune flèche.
   await mode("affiche=ok");
   await ouvrirFilm();
-  // De la place sous la page, pour qu'elle puisse défiler.
-  await page.eval(`(document.body.style.paddingBottom = "150vh", true)`);
   await auCentre(SUGGESTIONS);
   let r = await boite(SUGGESTIONS);
   await souris(r.x, r.y);
