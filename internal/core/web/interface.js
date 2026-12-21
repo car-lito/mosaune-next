@@ -6,8 +6,10 @@
 //   de la souris, ou au clavier, une flèche de chaque côté où il reste du
 //   contenu la fait défiler d'une largeur. La molette verticale, pointeur
 //   sur la rangée, la fait défiler en largeur ; arrivée au bout, elle rend
-//   le défilement à la page. Le glissement au doigt, le pavé tactile et le
-//   passage au clavier d'un lien à l'autre restent ceux du navigateur.
+//   le défilement à la page ; elle agit aussi au-dessus des flèches. Les
+//   cartes s'aimantent au doigt seulement. Le glissement au doigt, le pavé
+//   tactile et le passage au clavier d'un lien à l'autre restent ceux du
+//   navigateur.
 // - <html data-mosaune-pointeur="souris|tactile"> : le dernier pointeur
 //   utilisé. Les commandes montrées au survol (flèches des rangées, rond de
 //   lecture sur l'affiche) suivent ce pointeur réel, pas la déclaration du
@@ -53,7 +55,9 @@ function equiperRangee(rangee) {
   arriere.addEventListener("click", () => defiler(-1));
   avant.addEventListener("click", () => defiler(1));
   rangee.addEventListener("scroll", etat, { passive: true });
-  rangee.addEventListener("wheel", (ev) => molette(rangee, ev), { passive: false });
+  // Sur tout le cadre : la molette au-dessus d'une flèche fait aussi
+  // défiler la rangée.
+  cadre.addEventListener("wheel", (ev) => molette(rangee, ev), { passive: false });
   new ResizeObserver(etat).observe(rangee);
   // Contenu ajouté ou retiré plus tard (rangée remplie après coup).
   new MutationObserver(etat).observe(rangee, { childList: true });
@@ -68,6 +72,9 @@ function equiperRangee(rangee) {
 // ou Maj (le navigateur le fait déjà) sont laissés au navigateur.
 function molette(rangee, ev) {
   if (ev.ctrlKey || ev.shiftKey || Math.abs(ev.deltaX) >= Math.abs(ev.deltaY) || ev.deltaY === 0) return;
+  // Une molette vient de la souris (ou du pavé tactile), même sans mouvement
+  // avant : l'aimantation, propre au doigt, est levée avant de défiler.
+  if (document.documentElement.dataset.mosaunePointeur !== "souris") document.documentElement.dataset.mosaunePointeur = "souris";
   const pas = ev.deltaY * (ev.deltaMode === 1 ? 40 : ev.deltaMode === 2 ? innerHeight : 1);
   const max = rangee.scrollWidth - rangee.clientWidth;
   if ((pas < 0 && rangee.scrollLeft > 0.5) || (pas > 0 && rangee.scrollLeft < max - 1)) {

@@ -363,8 +363,9 @@ func (r *running) fill(v *view, d *Details, st filmState) {
 			// The name the user chose for this person, if any.
 			v.Directors = append(v.Directors, person{ID: p.ID, Name: r.showPerson(p.ID, p.Name, "").Name})
 		}
-		if g != "" && !contains(groups[g], p.Name) {
-			groups[g] = append(groups[g], p.Name)
+		// Groups of the Étiquettes tab too.
+		if name := r.showPerson(p.ID, p.Name, "").Name; g != "" && !contains(groups[g], name) {
+			groups[g] = append(groups[g], name)
 		}
 	}
 	v.Genres = strings.Join(genres, ", ")

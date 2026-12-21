@@ -22,11 +22,13 @@ const peopleCustomFile = "personnes-personnalisees.json"
 
 const maxPersonName = 200
 
-// personCustom is what the user changed on one person. Name is never empty;
-// SortName "" means: sorted by Name (declared, not a removal); Portrait ""
-// means: TMDB's own.
+// personCustom is what the user changed on one person. Each field holds only
+// what the user chose: "" means TMDB's own (Name, Portrait) or sorted by
+// the name shown (SortName), so that a name TMDB corrects later is followed
+// as long as the user did not choose another. A person with nothing chosen
+// has no entry.
 type personCustom struct {
-	Name     string `json:"name"`
+	Name     string `json:"name,omitempty"`
 	SortName string `json:"sortName,omitempty"`
 	Portrait string `json:"portrait,omitempty"`
 	// Revision counts the changes of this person, so that a form shown
@@ -104,6 +106,9 @@ func (c *peopleCustom) all() map[int]personCustom {
 var (
 	errEmptyName = errors.New("nom vide")
 	errPortrait  = errors.New("portrait non proposé")
+	// errUnknown: nothing known here names this person (no film of the
+	// library, no page saved); nothing is written for it.
+	errUnknown = errors.New("personne inconnue")
 )
 
 // change applies f to the changes of a person shown at revision, writes the
@@ -143,9 +148,15 @@ func (c *peopleCustom) change(id, revision int, remove bool, f func(*personCusto
 		if err := f(&p); err != nil {
 			return err
 		}
-		p.Revision = rev + 1
-		next.People[key] = p
-		delete(next.Removed, key)
+		if p.Name == "" && p.SortName == "" && p.Portrait == "" {
+			// Back to all of TMDB's: no entry, the revision kept.
+			delete(next.People, key)
+			next.Removed[key] = rev + 1
+		} else {
+			p.Revision = rev + 1
+			next.People[key] = p
+			delete(next.Removed, key)
+		}
 	}
 	raw, err := json.MarshalIndent(next, "", "  ")
 	if err != nil {
@@ -185,6 +196,7 @@ type shownPerson struct {
 func (r *running) showPerson(id int, name, portrait string) shownPerson {
 	out := shownPerson{Name: name, Portrait: portrait}
 	if c, _, ok := r.custom.get(id); ok {
+		// Only what the user chose; the rest stays TMDB's.
 		out.Custom = true
 		if c.Name != "" && c.Name != name {
 			out.TMDBName = name
@@ -203,6 +215,10 @@ func (r *running) showPerson(id int, name, portrait string) shownPerson {
 // backToPerson sends the browser to the person's page in Films, with a fixed
 // state that Films shows.
 func (r *running) backToPerson(w http.ResponseWriter, req *http.Request, id int, state string, err error) {
+	if errors.Is(err, errUnknown) {
+		http.Error(w, "Personne inconnue.", http.StatusNotFound)
+		return
+	}
 	switch {
 	case errors.Is(err, errStale):
 		state = "probleme=conflit"
@@ -239,8 +255,9 @@ func readPersonForm(values map[string]string) (id, revision int, ok bool) {
 
 // customizePerson saves the name shown and the name for sorting (POST
 // personnes/modifier). An empty name is refused, never taken as a removal;
-// an empty sort name means: sorted by the name shown. The portrait chosen
-// is kept.
+// the name TMDB gives is kept as TMDB's (not chosen), so that TMDB may still
+// correct it; an empty sort name, or the name shown, means: sorted by the
+// name shown. The portrait chosen is kept.
 func (r *running) customizePerson(w http.ResponseWriter, req *http.Request) {
 	values, ok := form(w, req, "reference", "revision", "nom", "tri")
 	if !ok {
@@ -257,7 +274,16 @@ func (r *running) customizePerson(w http.ResponseWriter, req *http.Request) {
 	err := errEmptyName
 	if name != "" {
 		err = r.custom.change(id, revision, false, func(p *personCustom) error {
-			p.Name = name
+			// Read under the lock of the change, from what is known here
+			// only: no call to TMDB.
+			tmdb := r.tmdbName(id)
+			if tmdb == "" {
+				return errUnknown
+			}
+			p.Name = ""
+			if name != tmdb {
+				p.Name = name
+			}
 			p.SortName = ""
 			if sortName != name {
 				p.SortName = sortName
@@ -273,7 +299,8 @@ func (r *running) customizePerson(w http.ResponseWriter, req *http.Request) {
 
 // choosePortrait saves the portrait (POST personnes/portrait): image the
 // name of a portrait TMDB offers for this person, as saved with its page, or
-// "defaut" for TMDB's own. No call to TMDB.
+// "defaut" for TMDB's own. The name and sort name stay as they were: a
+// portrait chosen alone never fixes TMDB's name. No call to TMDB.
 func (r *running) choosePortrait(w http.ResponseWriter, req *http.Request) {
 	values, ok := form(w, req, "reference", "revision", "image")
 	if !ok {
@@ -287,6 +314,9 @@ func (r *running) choosePortrait(w http.ResponseWriter, req *http.Request) {
 		return
 	}
 	err := r.custom.change(id, revision, false, func(p *personCustom) error {
+		if r.tmdbName(id) == "" {
+			return errUnknown
+		}
 		file := ""
 		if image != "defaut" {
 			// Read under the lock of the change: the choice is checked
@@ -296,13 +326,6 @@ func (r *running) choosePortrait(w http.ResponseWriter, req *http.Request) {
 				return errPortrait
 			}
 			file = image
-		}
-		if p.Name == "" {
-			// First change of this person: the name stays TMDB's.
-			p.Name = r.tmdbName(id)
-			if p.Name == "" {
-				return errPortrait
-			}
 		}
 		p.Portrait = file
 		return nil

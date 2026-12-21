@@ -257,3 +257,77 @@ func TestPersonPageLayout(t *testing.T) {
 	_, page = personPage(t, run, "reference=501")
 	has(t, page, `data-tmdb-personne-cible="biographie"></div>`)
 }
+
+// Only what the user chose is kept: a portrait or a sort name chosen alone
+// never fixes the name TMDB gives, which TMDB may still correct; the name
+// TMDB gives, typed back, is TMDB's again.
+func TestPersonCustomizationInherits(t *testing.T) {
+	run, _, cat := startPeople(t)
+	personPage(t, run, "reference=502&en-ligne=1")
+	if _, at := post(t, run, "/personnes/portrait", url.Values{"reference": {"502"}, "revision": {"0"}, "image": {"/alex-deux-b.jpg"}}); at != "/x/films/personne/502?etat=enregistre" {
+		t.Fatal(at)
+	}
+	if c, _, _ := run.custom.get(502); c.Name != "" || c.SortName != "" || c.Portrait != "/alex-deux-b.jpg" {
+		t.Fatalf("portrait alone: %+v", c)
+	}
+	if sp := run.showPerson(502, "Alex Martin Nouveau", "/alex-deux.jpg"); sp.Name != "Alex Martin Nouveau" || sp.TMDBName != "" || sp.Portrait != "/alex-deux-b.jpg" {
+		t.Fatalf("TMDB corrects the name: %+v", sp)
+	}
+	// The sort name alone, the name shown left as TMDB gives it.
+	if _, at := post(t, run, "/personnes/modifier", url.Values{"reference": {"502"}, "revision": {"1"}, "nom": {"Alex Martin"}, "tri": {"Martin, Alex"}}); at != "/x/films/personne/502?etat=enregistre" {
+		t.Fatal(at)
+	}
+	if c, _, _ := run.custom.get(502); c.Name != "" || c.SortName != "Martin, Alex" || c.Portrait != "/alex-deux-b.jpg" {
+		t.Fatalf("sort name alone: %+v", c)
+	}
+	if sp := run.showPerson(502, "Alex Martin Nouveau", ""); sp.Name != "Alex Martin Nouveau" || sp.SortName != "Martin, Alex" {
+		t.Fatalf("TMDB corrects the name: %+v", sp)
+	}
+	if it, ok := actor(cat, "p502"); !ok || it.Title != "Alex Martin" || it.SortTitle != "Martin, Alex" || len(it.Other) != 0 {
+		t.Fatalf("index: %+v", it)
+	}
+	// Back to TMDB's portrait and to the sort by name: nothing chosen is
+	// left, no entry, the revision kept.
+	post(t, run, "/personnes/portrait", url.Values{"reference": {"502"}, "revision": {"2"}, "image": {"defaut"}})
+	post(t, run, "/personnes/modifier", url.Values{"reference": {"502"}, "revision": {"3"}, "nom": {"Alex Martin"}, "tri": {""}})
+	if _, rev, ok := run.custom.get(502); ok || rev != 4 {
+		t.Fatalf("still customized: %v, revision %d", ok, rev)
+	}
+	if _, at := post(t, run, "/personnes/modifier", url.Values{"reference": {"502"}, "revision": {"3"}, "nom": {"Ancien"}, "tri": {""}}); at != "/x/films/personne/502?probleme=conflit" {
+		t.Fatal("old form accepted:", at)
+	}
+}
+
+// The groups of the Étiquettes tab show the name chosen, like the subtitle.
+func TestPersonCustomizationCrewTags(t *testing.T) {
+	run, _, _ := startPeople(t)
+	if _, at := post(t, run, "/personnes/modifier", url.Values{"reference": {"600"}, "revision": {"0"}, "nom": {"Camille Alias"}, "tri": {""}}); at != "/x/films/personne/600?etat=enregistre" {
+		t.Fatal(at)
+	}
+	body := element(t, run, "films/a")
+	if !strings.Contains(body, "Camille Alias") || strings.Contains(body, "Camille Réal") {
+		t.Fatal("TMDB's name still shown")
+	}
+}
+
+// Nothing is written for a person that nothing known here names (no film of
+// the library, no page saved), and TMDB is not asked.
+func TestPersonCustomizationUnknown(t *testing.T) {
+	run, fake, _ := startPeople(t)
+	before := fake.calls.Load()
+	if code, _ := post(t, run, "/personnes/modifier", url.Values{"reference": {"1234567"}, "revision": {"0"}, "nom": {"Nom local"}, "tri": {""}}); code != http.StatusNotFound {
+		t.Fatal("modifier:", code)
+	}
+	if code, _ := post(t, run, "/personnes/portrait", url.Values{"reference": {"1234567"}, "revision": {"0"}, "image": {"defaut"}}); code != http.StatusNotFound {
+		t.Fatal("portrait:", code)
+	}
+	if _, _, ok := run.custom.get(1234567); ok {
+		t.Fatal("unknown person saved")
+	}
+	if _, err := os.Stat(filepath.Join(run.env.Data, peopleCustomFile)); !os.IsNotExist(err) {
+		t.Fatal("file written", err)
+	}
+	if fake.calls.Load() != before {
+		t.Fatal("TMDB asked")
+	}
+}

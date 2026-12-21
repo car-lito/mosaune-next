@@ -924,9 +924,12 @@ button.mosaune-rond-lecture:hover { transform: scale(1.06); }
   gap: 0.75rem;
   overflow-x: auto;
   overscroll-behavior-x: contain;
-  scroll-snap-type: x proximity;
   scrollbar-width: none;
 }
+/* Aimantation sur une carte au doigt seulement. À la souris, elle ramènerait
+   la rangée en arrière après chaque petit pas de molette (interface.js
+   pose « souris » dès le survol ou la première molette). */
+:root:not([data-mosaune-pointeur="souris"]) .mosaune-rangee { scroll-snap-type: x proximity; }
 .mosaune-rangee::-webkit-scrollbar { display: none; }
 /* Cadre posé par /noyau/interface.js : une flèche de chaque côté où il
    reste du contenu, montrée au survol de la souris et quand le clavier est

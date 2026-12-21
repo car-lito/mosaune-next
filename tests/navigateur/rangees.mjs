@@ -4,8 +4,9 @@
 // - rangées horizontales (distribution, suggestions, filmographie) : flèches
 //   au survol de la souris, seulement vers où il reste du contenu ; molette
 //   verticale qui fait défiler la rangée survolée, puis rend la main à la
-//   page au bout ; page qui défile normalement hors de la rangée ; flèches
-//   au clavier ; rien d'affiché au doigt ;
+//   page au bout ; petits pas de molette tous comptés ; molette au-dessus
+//   des flèches ; page qui défile normalement hors de la rangée ; flèches
+//   au clavier ; rien d'affiché au doigt, où les cartes s'aimantent ;
 // - rond de lecture sur l'affiche : au survol et au clavier seulement, sur
 //   ordinateur comme sur un appareil hybride qui se dit sans survol ; au
 //   doigt, jamais affiché, et toucher l'affiche lance quand même la lecture ;
@@ -132,6 +133,40 @@ try {
     await molette(r.x, titre.y, 120);
     await page.jusqua(`scrollY > ${y2}`, `${nom} : hors de la rangée, la page défile`);
     page.verifier((await page.eval(`${DISTRIB}.scrollLeft`)) === 0, `${nom} : hors de la rangée, la rangée ne bouge pas`);
+
+    // Petits pas de molette : chacun compte, l'aimantation des cartes (au
+    // doigt seulement) ne ramène pas la rangée en arrière. Et la molette
+    // au-dessus d'une flèche fait défiler la rangée, pas la page.
+    for (const [rangee, nomRangee] of [[DISTRIB, "distribution"], [SUGGESTIONS, "suggestions"]]) {
+      for (const pas of [15, 40, 60]) {
+        await page.eval(`(${rangee}.scrollLeft = 0, true)`);
+        await auCentre(rangee);
+        const b = await boite(rangee);
+        await souris(b.x, b.y);
+        await apres();
+        const y = await page.eval(`scrollY`);
+        for (let i = 0; i < 8; i++) {
+          await molette(b.x, b.y, pas);
+          await attendre(50);
+        }
+        await apres();
+        const x = await page.eval(`${rangee}.scrollLeft`);
+        const dy = (await page.eval(`scrollY`)) - y;
+        page.verifier(Math.abs(x - 8 * pas) <= 2 && dy === 0, `${nom}, ${nomRangee} : huit pas de ${pas} font avancer la rangée de ${8 * pas} px`, [x, dy, await page.eval(`getComputedStyle(${rangee}).scrollSnapType`)]);
+      }
+      await page.eval(`(${rangee}.scrollLeft = 0, true)`);
+      await apres();
+      const f = await boite(fleche(rangee, "avant"));
+      await souris(f.x, f.y);
+      await apres();
+      const surFleche = await page.eval(`document.elementFromPoint(${f.x}, ${f.y})?.closest(".mosaune-rangee-fleche") === ${fleche(rangee, "avant")}`);
+      const y = await page.eval(`scrollY`);
+      await molette(f.x, f.y, 120);
+      await apres();
+      const x = await page.eval(`${rangee}.scrollLeft`);
+      const dy = (await page.eval(`scrollY`)) - y;
+      page.verifier(surFleche && Math.abs(x - 120) <= 2 && dy === 0, `${nom}, ${nomRangee} : la molette sur la flèche fait défiler la rangée`, [surFleche, x, dy]);
+    }
   }
   await page.envoyer("Emulation.setEmulatedMedia", { features: [] });
 
@@ -199,6 +234,8 @@ try {
   await toucher(r.x, r.y);
   await apres();
   page.verifier((await page.eval(`document.documentElement.dataset.mosaunePointeur`)) === "tactile" && (await opacite(fleche(DISTRIB, "avant"))) === 0, "doigt : pas de flèche sur la rangée touchée", [await page.eval(`document.documentElement.dataset.mosaunePointeur`), await opacite(fleche(DISTRIB, "avant")), await page.eval(`location.pathname`)]);
+  // Au doigt, les cartes s'aimantent toujours.
+  page.verifier((await page.eval(`getComputedStyle(${DISTRIB}).scrollSnapType`)).startsWith("x"), "doigt : les cartes de la rangée s’aimantent", await page.eval(`getComputedStyle(${DISTRIB}).scrollSnapType`));
   await page.eval(`(scrollTo(0, 0), true)`);
   const p = await boite(AFFICHE);
   await toucher(p.x, p.y);
