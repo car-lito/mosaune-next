@@ -254,12 +254,14 @@ func readPersonForm(values map[string]string) (id, revision int, ok bool) {
 }
 
 // customizePerson saves the name shown and the name for sorting (POST
-// personnes/modifier). An empty name is refused, never taken as a removal;
-// the name TMDB gives is kept as TMDB's (not chosen), so that TMDB may still
-// correct it; an empty sort name, or the name shown, means: sorted by the
+// personnes/modifier). An empty name is refused, never taken as a removal.
+// The form also sends the name it was filled with (nom-initial): a name left
+// as shown is not a choice, whatever TMDB says since, and what was chosen
+// before stays. A name typed is the user's, except the one TMDB gives, which
+// is TMDB's again. An empty sort name, or the name shown, means: sorted by the
 // name shown. The portrait chosen is kept.
 func (r *running) customizePerson(w http.ResponseWriter, req *http.Request) {
-	values, ok := form(w, req, "reference", "revision", "nom", "tri")
+	values, ok := form(w, req, "reference", "revision", "nom", "nom-initial", "tri")
 	if !ok {
 		http.Error(w, "Formulaire incomplet ou inattendu.", http.StatusBadRequest)
 		return
@@ -280,9 +282,11 @@ func (r *running) customizePerson(w http.ResponseWriter, req *http.Request) {
 			if tmdb == "" {
 				return errUnknown
 			}
-			p.Name = ""
-			if name != tmdb {
-				p.Name = name
+			if name != strings.TrimSpace(values["nom-initial"]) {
+				p.Name = ""
+				if name != tmdb {
+					p.Name = name
+				}
 			}
 			p.SortName = ""
 			if sortName != name {
@@ -370,9 +374,13 @@ func offersPortrait(p *Person, file string) bool {
 	return false
 }
 
-// tmdbName is the name TMDB gives a person, from the credits read or the
-// saved page; "" when unknown.
+// tmdbName is the name TMDB gives a person, chosen as for their page: the
+// films of the library, then the other credits read, then the saved page;
+// "" when unknown.
 func (r *running) tmdbName(id int) string {
+	if p := r.people()[id]; p != nil {
+		return p.Name
+	}
 	if n, _ := r.knownPerson(id); n != "" {
 		return n
 	}

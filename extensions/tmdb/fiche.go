@@ -61,6 +61,7 @@ func (r *running) readCache(name string) (cached, bool) {
 	if json.Unmarshal(raw, &c) != nil || (c.Format != cacheFormat && c.Format != oldCacheFormat) || c.Details == nil {
 		return cached{}, false
 	}
+	c.Details.fetched = c.Fetched
 	return c, true
 }
 
@@ -126,6 +127,7 @@ func (r *running) fetchDetails(ctx context.Context, id int, force bool) (d *Deta
 		// is still the one of the call; otherwise it is dropped like a
 		// failed one, and the details saved before stay shown.
 		accepted := false
+		fetched.fetched = now.UTC().Round(0)
 		if raw, jerr := json.Marshal(cached{Format: cacheFormat, Fetched: now.UTC(), Details: &fetched}); jerr == nil {
 			accepted = r.saveCache(s.rev, detailsDir, name, raw)
 		} else {

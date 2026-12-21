@@ -32,6 +32,35 @@ type credit struct {
 	Photo  string // TMDB image name, "" without
 	Role   string // the character played, or the group of the job (Réalisation…)
 	Cast   bool
+
+	// Where it was read: the film, and when TMDB gave its details.
+	Film    int
+	Fetched time.Time
+}
+
+// newer orders the credits of one person when they disagree on the name or
+// the portrait: what TMDB gave last goes first; at the same time, the
+// smallest film identifier. Never the order of a map.
+func (c credit) newer(o credit) bool {
+	if !c.Fetched.Equal(o.Fetched) {
+		return c.Fetched.After(o.Fetched)
+	}
+	return c.Film < o.Film
+}
+
+// identity is the name and portrait TMDB gives a person, from the newest of
+// the credits added.
+type identity struct {
+	name, photo credit
+}
+
+func (i *identity) add(c credit) {
+	if i.name.Person == 0 || c.newer(i.name) {
+		i.name = c
+	}
+	if c.Photo != "" && (i.photo.Person == 0 || c.newer(i.photo)) {
+		i.photo = c
+	}
 }
 
 // creditStore keeps in memory the credits of the films whose details were
@@ -69,12 +98,12 @@ func (s *creditStore) remember(d *Details) {
 	list := []credit{}
 	for _, p := range d.Credits.Cast {
 		if p.ID > 0 && strings.TrimSpace(p.Name) != "" {
-			list = append(list, credit{Person: p.ID, Name: p.Name, Photo: p.ProfilePath, Role: strings.TrimSpace(p.Character), Cast: true})
+			list = append(list, credit{Person: p.ID, Name: strings.TrimSpace(p.Name), Photo: p.ProfilePath, Role: strings.TrimSpace(p.Character), Cast: true, Film: d.ID, Fetched: d.fetched})
 		}
 	}
 	for _, p := range d.Credits.Crew {
 		if g := crewJobs[p.Job]; p.ID > 0 && g != "" && strings.TrimSpace(p.Name) != "" {
-			list = append(list, credit{Person: p.ID, Name: p.Name, Photo: p.ProfilePath, Role: g})
+			list = append(list, credit{Person: p.ID, Name: strings.TrimSpace(p.Name), Photo: p.ProfilePath, Role: g, Film: d.ID, Fetched: d.fetched})
 		}
 	}
 	s.mu.Lock()
@@ -127,16 +156,15 @@ type personInLibrary struct {
 func (r *running) people() map[int]*personInLibrary {
 	byID, _ := r.library()
 	out := map[int]*personInLibrary{}
+	who := map[int]*identity{}
 	for film, e := range byID {
 		for _, c := range r.creditsOf(film) {
 			p := out[c.Person]
 			if p == nil {
-				p = &personInLibrary{Name: c.Name}
-				out[c.Person] = p
+				p = &personInLibrary{}
+				out[c.Person], who[c.Person] = p, &identity{}
 			}
-			if p.Photo == "" {
-				p.Photo = c.Photo
-			}
+			who[c.Person].add(c)
 			var f *libraryFilm
 			for i := range p.Films {
 				if p.Films[i].Entry.Ref == e.Ref {
@@ -159,7 +187,8 @@ func (r *running) people() map[int]*personInLibrary {
 			}
 		}
 	}
-	for _, p := range out {
+	for id, p := range out {
+		p.Name, p.Photo = who[id].name.Name, who[id].photo.Photo
 		sort.SliceStable(p.Films, func(i, j int) bool {
 			a, b := p.Films[i].Entry, p.Films[j].Entry
 			if a.Year != b.Year {
@@ -450,7 +479,7 @@ func (r *running) personDetails(w http.ResponseWriter, req *http.Request) {
 		if p != nil {
 			tmdbPerson = p
 			if v.Name == "" {
-				v.Name = p.Name
+				v.Name = strings.TrimSpace(p.Name)
 			}
 			if v.Portrait == "" {
 				v.Portrait = p.ProfilePath
@@ -506,20 +535,15 @@ func isJobGroup(role string) bool {
 func (r *running) knownPerson(id int) (name, photo string) {
 	r.credits.mu.RLock()
 	defer r.credits.mu.RUnlock()
+	var who identity
 	for _, list := range r.credits.films {
 		for _, c := range list {
 			if c.Person == id {
-				if photo == "" {
-					photo = c.Photo
-				}
-				name = c.Name
-				if photo != "" {
-					return name, photo
-				}
+				who.add(c)
 			}
 		}
 	}
-	return name, photo
+	return who.name.Name, who.photo.Photo
 }
 
 // online is the part of the page that comes from TMDB: its films, those of
@@ -708,6 +732,7 @@ var personTemplate = template.Must(template.New("person").Funcs(fragmentFuncs).P
 <form method="post" action="{{.Prefix}}personnes/modifier" class="mosaune-formulaire">
 <input type="hidden" name="reference" value="{{.ID}}">
 <input type="hidden" name="revision" value="{{.Revision}}">
+<input type="hidden" name="nom-initial" value="{{.Name}}">
 <p><label for="personne-nom">Nom affiché</label>
 <input type="text" id="personne-nom" name="nom" value="{{.Name}}" required maxlength="200" autocomplete="off"></p>
 <p><label for="personne-tri">Nom pour le tri</label>

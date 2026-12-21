@@ -88,17 +88,17 @@ func TestPersonCustomization(t *testing.T) {
 		return v
 	}
 	// Refused before anything is read: an unknown or missing field.
-	if code, _ := post(t, run, "/personnes/modifier", form("reference", "502", "revision", "0", "nom", "X", "tri", "", "titre", "Y")); code != http.StatusBadRequest {
+	if code, _ := post(t, run, "/personnes/modifier", form("reference", "502", "revision", "0", "nom-initial", "Alex Martin", "nom", "X", "tri", "", "titre", "Y")); code != http.StatusBadRequest {
 		t.Fatal(code)
 	}
-	if code, _ := post(t, run, "/personnes/modifier", form("reference", "502", "revision", "0", "nom", "X")); code != http.StatusBadRequest {
+	if code, _ := post(t, run, "/personnes/modifier", form("reference", "502", "revision", "0", "nom-initial", "Alex Martin", "nom", "X")); code != http.StatusBadRequest {
 		t.Fatal(code)
 	}
-	if code, _ := post(t, run, "/personnes/modifier", form("reference", "abc", "revision", "0", "nom", "X", "tri", "")); code != http.StatusBadRequest {
+	if code, _ := post(t, run, "/personnes/modifier", form("reference", "abc", "revision", "0", "nom-initial", "Alex Martin", "nom", "X", "tri", "")); code != http.StatusBadRequest {
 		t.Fatal(code)
 	}
 	// An empty name is not a removal: nothing is written.
-	if code, at := post(t, run, "/personnes/modifier", form("reference", "502", "revision", "0", "nom", "  ", "tri", "")); code != http.StatusSeeOther || at != "/x/films/personne/502?probleme=nom" {
+	if code, at := post(t, run, "/personnes/modifier", form("reference", "502", "revision", "0", "nom-initial", "Alex Martin", "nom", "  ", "tri", "")); code != http.StatusSeeOther || at != "/x/films/personne/502?probleme=nom" {
 		t.Fatal(code, at)
 	}
 	if _, rev, ok := run.custom.get(502); ok || rev != 0 {
@@ -106,11 +106,11 @@ func TestPersonCustomization(t *testing.T) {
 	}
 
 	// Name and sort name.
-	if code, at := post(t, run, "/personnes/modifier", form("reference", "502", "revision", "0", "nom", "Alex Martin II", "tri", "Martin, Alex")); code != http.StatusSeeOther || at != "/x/films/personne/502?etat=enregistre" {
+	if code, at := post(t, run, "/personnes/modifier", form("reference", "502", "revision", "0", "nom-initial", "Alex Martin", "nom", "Alex Martin II", "tri", "Martin, Alex")); code != http.StatusSeeOther || at != "/x/films/personne/502?etat=enregistre" {
 		t.Fatal(code, at)
 	}
 	// A form shown before that change is refused.
-	if _, at := post(t, run, "/personnes/modifier", form("reference", "502", "revision", "0", "nom", "Autre", "tri", "")); at != "/x/films/personne/502?probleme=conflit" {
+	if _, at := post(t, run, "/personnes/modifier", form("reference", "502", "revision", "0", "nom-initial", "Alex Martin", "nom", "Autre", "tri", "")); at != "/x/films/personne/502?probleme=conflit" {
 		t.Fatal(at)
 	}
 
@@ -196,7 +196,7 @@ func TestPersonCustomization(t *testing.T) {
 		t.Fatal(at)
 	}
 	check(run, "Alex Martin", "", "alex-deux.jpg")
-	if _, at := post(t, run, "/personnes/modifier", form("reference", "502", "revision", "2", "nom", "Ancien", "tri", "")); at != "/x/films/personne/502?probleme=conflit" {
+	if _, at := post(t, run, "/personnes/modifier", form("reference", "502", "revision", "2", "nom-initial", "Alex Martin", "nom", "Ancien", "tri", "")); at != "/x/films/personne/502?probleme=conflit" {
 		t.Fatal(at)
 	}
 	_, page = personPage(t, run, "reference=502")
@@ -218,7 +218,7 @@ func TestPersonCustomizationUnreadable(t *testing.T) {
 		t.Fatal(err)
 	}
 	run = restartPeople(t, run, cat)
-	if _, at := post(t, run, "/personnes/modifier", url.Values{"reference": {"502"}, "revision": {"0"}, "nom": {"X"}, "tri": {""}}); at != "/x/films/personne/502?probleme=echec" {
+	if _, at := post(t, run, "/personnes/modifier", url.Values{"reference": {"502"}, "revision": {"0"}, "nom-initial": {"Alex Martin"}, "nom": {"X"}, "tri": {""}}); at != "/x/films/personne/502?probleme=echec" {
 		t.Fatal(at)
 	}
 	if raw, _ := os.ReadFile(file); string(raw) != "{pas du json" {
@@ -274,7 +274,7 @@ func TestPersonCustomizationInherits(t *testing.T) {
 		t.Fatalf("TMDB corrects the name: %+v", sp)
 	}
 	// The sort name alone, the name shown left as TMDB gives it.
-	if _, at := post(t, run, "/personnes/modifier", url.Values{"reference": {"502"}, "revision": {"1"}, "nom": {"Alex Martin"}, "tri": {"Martin, Alex"}}); at != "/x/films/personne/502?etat=enregistre" {
+	if _, at := post(t, run, "/personnes/modifier", url.Values{"reference": {"502"}, "revision": {"1"}, "nom-initial": {"Alex Martin"}, "nom": {"Alex Martin"}, "tri": {"Martin, Alex"}}); at != "/x/films/personne/502?etat=enregistre" {
 		t.Fatal(at)
 	}
 	if c, _, _ := run.custom.get(502); c.Name != "" || c.SortName != "Martin, Alex" || c.Portrait != "/alex-deux-b.jpg" {
@@ -289,11 +289,11 @@ func TestPersonCustomizationInherits(t *testing.T) {
 	// Back to TMDB's portrait and to the sort by name: nothing chosen is
 	// left, no entry, the revision kept.
 	post(t, run, "/personnes/portrait", url.Values{"reference": {"502"}, "revision": {"2"}, "image": {"defaut"}})
-	post(t, run, "/personnes/modifier", url.Values{"reference": {"502"}, "revision": {"3"}, "nom": {"Alex Martin"}, "tri": {""}})
+	post(t, run, "/personnes/modifier", url.Values{"reference": {"502"}, "revision": {"3"}, "nom-initial": {"Alex Martin"}, "nom": {"Alex Martin"}, "tri": {""}})
 	if _, rev, ok := run.custom.get(502); ok || rev != 4 {
 		t.Fatalf("still customized: %v, revision %d", ok, rev)
 	}
-	if _, at := post(t, run, "/personnes/modifier", url.Values{"reference": {"502"}, "revision": {"3"}, "nom": {"Ancien"}, "tri": {""}}); at != "/x/films/personne/502?probleme=conflit" {
+	if _, at := post(t, run, "/personnes/modifier", url.Values{"reference": {"502"}, "revision": {"3"}, "nom-initial": {"Alex Martin"}, "nom": {"Ancien"}, "tri": {""}}); at != "/x/films/personne/502?probleme=conflit" {
 		t.Fatal("old form accepted:", at)
 	}
 }
@@ -301,7 +301,7 @@ func TestPersonCustomizationInherits(t *testing.T) {
 // The groups of the Étiquettes tab show the name chosen, like the subtitle.
 func TestPersonCustomizationCrewTags(t *testing.T) {
 	run, _, _ := startPeople(t)
-	if _, at := post(t, run, "/personnes/modifier", url.Values{"reference": {"600"}, "revision": {"0"}, "nom": {"Camille Alias"}, "tri": {""}}); at != "/x/films/personne/600?etat=enregistre" {
+	if _, at := post(t, run, "/personnes/modifier", url.Values{"reference": {"600"}, "revision": {"0"}, "nom-initial": {"Camille Réal"}, "nom": {"Camille Alias"}, "tri": {""}}); at != "/x/films/personne/600?etat=enregistre" {
 		t.Fatal(at)
 	}
 	body := element(t, run, "films/a")
@@ -315,7 +315,7 @@ func TestPersonCustomizationCrewTags(t *testing.T) {
 func TestPersonCustomizationUnknown(t *testing.T) {
 	run, fake, _ := startPeople(t)
 	before := fake.calls.Load()
-	if code, _ := post(t, run, "/personnes/modifier", url.Values{"reference": {"1234567"}, "revision": {"0"}, "nom": {"Nom local"}, "tri": {""}}); code != http.StatusNotFound {
+	if code, _ := post(t, run, "/personnes/modifier", url.Values{"reference": {"1234567"}, "revision": {"0"}, "nom-initial": {"Alex Martin"}, "nom": {"Nom local"}, "tri": {""}}); code != http.StatusNotFound {
 		t.Fatal("modifier:", code)
 	}
 	if code, _ := post(t, run, "/personnes/portrait", url.Values{"reference": {"1234567"}, "revision": {"0"}, "image": {"defaut"}}); code != http.StatusNotFound {
@@ -330,4 +330,95 @@ func TestPersonCustomizationUnknown(t *testing.T) {
 	if fake.calls.Load() != before {
 		t.Fatal("TMDB asked")
 	}
+}
+
+// creditsAt keeps the credits of a film as TMDB gave them at that time, with
+// another name for Alex Martin.
+func creditsAt(t *testing.T, run *running, film, name string, at time.Time) {
+	t.Helper()
+	var d Details
+	if err := json.Unmarshal([]byte(strings.ReplaceAll(film, "Alex Martin", name)), &d); err != nil {
+		t.Fatal(err)
+	}
+	d.fetched = at
+	run.credits.remember(&d)
+}
+
+// A name left as the form showed it is not a choice, even when TMDB corrects
+// it between the page and the save; a name chosen before stays.
+func TestPersonCustomizationNameUntouched(t *testing.T) {
+	run, _, cat := startPeople(t)
+	_, page := personPage(t, run, "reference=501")
+	has(t, page, `name="nom-initial" value="Alex Martin"`, `name="nom" value="Alex Martin"`)
+	creditsAt(t, run, peopleFilm101, "Alexandre Martin", time.Now().Add(time.Hour))
+	save := func(revision, initial, name, sort string) personCustom {
+		t.Helper()
+		if _, at := post(t, run, "/personnes/modifier", url.Values{"reference": {"501"}, "revision": {revision}, "nom-initial": {initial}, "nom": {name}, "tri": {sort}}); at != "/x/films/personne/501?etat=enregistre" {
+			t.Fatal(at)
+		}
+		c, _, _ := run.custom.get(501)
+		return c
+	}
+	if c := save("0", "Alex Martin", "Alex Martin", "Martin, A."); c.Name != "" || c.SortName != "Martin, A." {
+		t.Fatalf("name left as shown: %+v", c)
+	}
+	if it, _ := actor(cat, "p501"); it.Title != "Alexandre Martin" || it.SortTitle != "Martin, A." {
+		t.Fatalf("index: %+v", it)
+	}
+	if c := save("1", "Alexandre Martin", "Alias", ""); c.Name != "Alias" {
+		t.Fatalf("name chosen: %+v", c)
+	}
+	if c := save("2", "Alias", "Alias", "Tri"); c.Name != "Alias" || c.SortName != "Tri" {
+		t.Fatalf("sort alone lost the name chosen: %+v", c)
+	}
+	if c := save("3", "Alias", "Alexandre Martin", "Tri"); c.Name != "" || c.SortName != "Tri" {
+		t.Fatalf("TMDB's name typed back: %+v", c)
+	}
+	// Without the name first shown, the form cannot tell a choice.
+	if code, _ := post(t, run, "/personnes/modifier", url.Values{"reference": {"501"}, "revision": {"4"}, "nom": {"X"}, "tri": {""}}); code != http.StatusBadRequest {
+		t.Fatal("nom-initial missing:", code)
+	}
+}
+
+// Films whose saved credits disagree: the name TMDB gave last, everywhere
+// and after a restart; at the same time, the smallest film identifier.
+func TestPersonNameFromNewestCredits(t *testing.T) {
+	run, _, cat := startPeople(t)
+	check := func(want string) {
+		t.Helper()
+		for i := 0; i < 50; i++ { // the order of a map changes
+			known, _ := run.knownPerson(502)
+			if p := run.people()[502]; p.Name != want || known != want || run.tmdbName(502) != want {
+				t.Fatalf("want %q: library %q, credits %q, form %q", want, p.Name, known, run.tmdbName(502))
+			}
+		}
+		_, page := personPage(t, run, "reference=502")
+		has(t, page, `name="nom" value="`+want+`"`)
+		if it, _ := actor(cat, "p502"); it.Title != want {
+			t.Fatalf("index: %+v", it)
+		}
+	}
+	now := time.Now().UTC().Round(0)
+	creditsAt(t, run, peopleFilm102, "Alex Martin", now)
+	creditsAt(t, run, peopleFilm103, "Alexandre Martin", now.Add(time.Hour))
+	check("Alexandre Martin")
+	creditsAt(t, run, peopleFilm102, "Alex Martin", now.Add(2*time.Hour))
+	check("Alex Martin")
+	creditsAt(t, run, peopleFilm103, "Alexandre Martin", now.Add(2*time.Hour))
+	check("Alex Martin")
+
+	// After a restart, the dates come from the saved details.
+	var d Details
+	if err := json.Unmarshal([]byte(strings.ReplaceAll(peopleFilm103, "Alex Martin", "Alexandre Martin")), &d); err != nil {
+		t.Fatal(err)
+	}
+	raw, err := json.Marshal(cached{Format: cacheFormat, Fetched: now.Add(time.Hour), Details: &d})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := writeFile(filepath.Join(run.env.Data, detailsDir), detailsName(103), raw); err != nil {
+		t.Fatal(err)
+	}
+	run = restartPeople(t, run, cat)
+	check("Alexandre Martin")
 }

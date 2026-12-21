@@ -197,6 +197,10 @@ const (
 
 // Details is what the detail page shows.
 type Details struct {
+	// fetched: when TMDB gave these details, kept beside them in the cache;
+	// the zero time when unknown.
+	fetched time.Time
+
 	ID            int     `json:"id"`
 	Title         string  `json:"title"`
 	OriginalTitle string  `json:"original_title"`
