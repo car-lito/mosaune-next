@@ -35,6 +35,19 @@ sudo chmod 700 <dossier-de-données>
 
 Le fichier `instance.json` reste lisible par toutes les versions. Plus tard, quand Mosaune aura une vraie base de données, le retour arrière devra être vérifié séparément pour chaque changement de format.
 
+## Version 0.14.0 : rangées, lecture et personnalisation des personnes
+
+Passer à `0.14.0`. Même volume. Retour arrière possible vers `0.13.0` : les pages des personnes y sont redemandées à TMDB, et les noms et portraits choisis pour des personnes n’y sont plus appliqués. Ils restent sur le volume et reviennent avec la 0.14.0.
+
+1. **Version.** L’accueil affiche `0.14.0` ; « Démarrage précédent » donne `0.13.0`. Films et TMDB sont toujours installés et en marche.
+2. **Rangées.** Sur ordinateur, dans la distribution d’un film : une flèche apparaît au survol, seulement vers où il reste du contenu. La molette fait avancer la rangée, même par petits pas et au-dessus d’une flèche ; au bout, la page défile.
+3. **Lecture.** Le rond de lecture apparaît au survol de l’affiche et disparaît quand la souris la quitte. Sur téléphone, il n’est jamais affiché, et toucher l’affiche lance la lecture.
+4. **Fiche d’une personne.** La biographie est à côté du portrait ; « Voir plus » n’apparaît que si elle dépasse. Celle de Vin Diesel ne commence plus par « Web recherché ».
+5. **Modifier une personne.** Avec le bouton du portrait, changer seulement le nom pour le tri : le nom affiché ne change pas. Choisir ensuite un autre nom et un autre portrait : ils apparaissent sur sa page, dans la distribution et dans la recherche.
+6. **Redémarrage.** Redémarrer le conteneur : ces choix sont toujours là. « Revenir aux informations de TMDB » les retire.
+
+À rapporter : une rangée qui n’avance pas, un rond de lecture qui reste affiché, un choix perdu après redémarrage, un nom différent d’une page à l’autre.
+
 ## Version 0.13.0 : fiches des personnes et filtre Acteurs
 
 Passer à `0.13.0`. Même volume. Retour arrière possible vers `0.12.0` : les fiches TMDB enregistrées par la 0.13.0 (format 5) y sont simplement redemandées à TMDB, et les pages des personnes enregistrées sont ignorées. Aucune donnée choisie par l’utilisateur ne change.

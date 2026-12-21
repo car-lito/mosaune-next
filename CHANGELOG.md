@@ -1,6 +1,6 @@
 # Historique
 
-## Prochaine version
+## 0.14.0 — rangées, lecture et personnalisation des personnes
 
 Les pages TMDB des personnes enregistrées passent au format 2 (avec les portraits proposés) : celles du format 1 restent montrées, puis sont redemandées à TMDB. Retour arrière possible vers la 0.13.0 : elle redemande simplement ces pages, et ignore les personnalisations des personnes (`personnes-personnalisees.json`), qu’elle ne supprime pas.
 

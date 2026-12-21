@@ -10,7 +10,7 @@
 name: mosaune-next
 services:
   mosaune-next:
-    image: ghcr.io/car-lito/mosaune-next:0.13.0
+    image: ghcr.io/car-lito/mosaune-next:0.14.0
     container_name: mosaune-next
     user: "65532:65532"
     environment:
