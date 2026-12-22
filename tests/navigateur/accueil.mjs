@@ -1,0 +1,177 @@
+// Pages Découvrir et Bibliothèque de Films, dans un vrai navigateur, sur le
+// vrai noyau : petite bibliothèque sans source, grande bibliothèque avec une
+// source fictive (Informer), ordinateur et téléphone.
+//
+//   node tests/navigateur/accueil.mjs [navigateur] [dossier des captures]
+//
+// À lancer depuis la racine du dépôt, avec Go.
+
+import { spawn, spawnSync } from "node:child_process";
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { attendre, ouvrir } from "./cdp.mjs";
+
+const dossier = mkdtempSync(join(tmpdir(), "mosaune-accueil-"));
+const binaire = join(dossier, process.platform === "win32" ? "serveur.exe" : "serveur");
+const construit = spawnSync("go", ["build", "-o", binaire, "./tests/navigateur/serveur-fiche"], { stdio: "inherit", env: { ...process.env, CGO_ENABLED: "0" } });
+if (construit.status !== 0) process.exit(1);
+
+function demarrer(...args) {
+  const proc = spawn(binaire, args, { stdio: ["pipe", "pipe", "inherit"] });
+  return new Promise((resoudre, rejeter) => {
+    let texte = "";
+    const minuterie = setTimeout(() => rejeter(new Error(`le serveur d’essai ne démarre pas : ${texte}`)), 60000);
+    proc.stdout.on("data", (d) => {
+      const m = (texte += d).match(/PRET (http:\/\/\S+)/);
+      if (m) resoudre((clearTimeout(minuterie), { proc, base: m[1] }));
+    });
+    proc.on("exit", (c) => rejeter(new Error(`le serveur d’essai s’est arrêté (${c})`)));
+  });
+}
+
+const [petite, grande] = await Promise.all([demarrer("-films", "2", "-sans-faits"), demarrer("-films", "400")]);
+const { page, fermer } = await ouvrir("Accueil Films", process.argv[2]);
+const captures = process.argv[3];
+
+try {
+  const capture = async (nom) => {
+    if (!captures) return;
+    const { data } = await page.envoyer("Page.captureScreenshot", { format: "png" });
+    writeFileSync(join(captures, `${nom}.png`), Buffer.from(data, "base64"));
+  };
+  const ecran = (width, height, mobile = false) => page.envoyer("Emulation.setDeviceMetricsOverride", { width, height, deviceScaleFactor: 1, mobile });
+  const RANGEES = `[...document.querySelectorAll(".mosaune-rangee")].map((r) => r.id.replace("rangee-", "")).join(" ")`;
+  const cartes = () => page.eval(`document.querySelectorAll("#films > li").length`);
+  const sansDebord = async (nom) => page.verifier(await page.eval(`document.documentElement.scrollWidth <= innerWidth`), `${nom} : rien ne dépasse en largeur`, await page.eval(`[document.documentElement.scrollWidth, innerWidth]`));
+  const proche = (a, b) => Math.abs(a - b) <= 40;
+  const choisir = async (nom, valeur) => {
+    await page.eval(`(() => { window.__avant = true; const s = document.querySelector('select[name="${nom}"]'); s.value = ${JSON.stringify(valeur)}; s.dispatchEvent(new Event("change", { bubbles: true })); return true; })()`);
+    await page.jusqua(`!window.__avant && document.readyState === "complete" && document.querySelector('select[name="${nom}"]')?.value === ${JSON.stringify(valeur)}`, `${nom} : ${valeur || "tous"}`);
+  };
+
+  // 1. Trois films, aucune information d’une source : une seule rangée.
+  await ecran(1280, 800);
+  await page.aller(`${petite.base}/x/films/`);
+  page.verifier((await page.eval(RANGEES)) === "ajouts", "trois films : une seule rangée", await page.eval(RANGEES));
+  page.verifier((await page.eval(`document.querySelectorAll(".mosaune-carte").length`)) === 3, "trois films : trois affiches");
+  await capture("petite");
+  await page.cliquer(`document.querySelector('.mosaune-pages a[href="bibliotheque"]')`);
+  await page.jusqua(`location.pathname === "/x/films/bibliotheque" && document.querySelector('.mosaune-pages [aria-current]')?.textContent === "Bibliothèque"`, "onglet Bibliothèque à sa propre adresse");
+  page.verifier((await cartes()) === 3 && !(await page.eval(`!!document.querySelector('select[name="genre"]')`)), "sans source : tous les films, pas de filtre vide");
+
+  // 2. Découvrir, grande bibliothèque.
+  const base = grande.base;
+  await page.aller(`${base}/x/films/`);
+  const rangees = await page.eval(RANGEES);
+  page.verifier(rangees === "ajouts sorties notes realisateur genre-1 genre-2 genre-3 acteur hasard suggestions", "grande bibliothèque : les rangées prévues", rangees);
+  page.verifier(await page.eval(`[...document.querySelectorAll("#rangee-suggestions > li")].every((l) => l.hasAttribute("data-absent")) && !document.querySelector("#rangee-ajouts [data-absent]")`), "les films hors bibliothèque sont distingués");
+  page.verifier(await page.eval(`[...document.querySelectorAll(".mosaune-rangee img")].every((i) => i.loading === "lazy")`), "images chargées à la demande");
+  await capture("decouvrir");
+
+  // Retour d’une fiche : page et rangée où on les avait laissées.
+  const GENRE = `document.getElementById("rangee-genre-2")`;
+  await page.eval(`(() => { ${GENRE}.scrollIntoView({ block: "center" }); ${GENRE}.scrollLeft = 500; return true; })()`);
+  await attendre(400);
+  const avant = await page.eval(`({ y: scrollY, x: ${GENRE}.scrollLeft })`);
+  page.verifier(avant.y > 300 && avant.x > 300, "page et rangée défilées", avant);
+  const premiere = `[...${GENRE}.querySelectorAll("a")].find((a) => a.getBoundingClientRect().left > ${GENRE}.getBoundingClientRect().left + 60)`;
+  const ouvrirFiche = async (lien) => {
+    await page.cliquer(lien);
+    await page.jusqua(`location.pathname.includes("/fiche/") && document.readyState === "complete" && !!document.querySelector("[data-fiche-chargee]")`, "fiche ouverte");
+  };
+  const revenu = async (nom) => {
+    await page.jusqua(`location.pathname === "/x/films/" && document.readyState === "complete" && Math.abs(scrollY - ${avant.y}) <= 40 && Math.abs((${GENRE}?.scrollLeft ?? -1) - ${avant.x}) <= 2`, `${nom} : page et rangée à leur place`, 5000, `[location.href, scrollY, ${GENRE}?.scrollLeft, ${JSON.stringify(avant)}]`);
+    page.verifier(true, `${nom} : page et rangée à leur place`);
+  };
+  await ouvrirFiche(premiere);
+  await page.eval(`history.back()`);
+  await revenu("retour du navigateur");
+  await ouvrirFiche(premiere);
+  await page.cliquer(`document.querySelector(".mosaune-fil a")`);
+  await revenu("lien « Films »");
+
+  // 3. Bibliothèque : tri, filtres, préférences.
+  await page.cliquer(`document.querySelector('#titre-notes + a')`);
+  await page.jusqua(`location.search === "?tri=note" && document.querySelector('select[name="tri"]')?.value === "note"`, "Tout voir : bibliothèque triée");
+  await page.aller(`${base}/x/films/bibliotheque`);
+  page.verifier((await page.eval(`document.querySelector('select[name="tri"]').value`)) === "titre", "suivre Tout voir ne change pas la préférence");
+  await capture("bibliotheque");
+  await choisir("tri", "sortie");
+  page.verifier((await page.eval(`document.activeElement?.name`)) === "tri", "le choix garde le clavier");
+  page.verifier((await page.eval(`document.querySelector("#films .mosaune-carte-annee").textContent`)) === "2026", "date de sortie : les plus récents d’abord");
+  await page.eval(`(document.querySelector("details").open = true)`);
+  await choisir("genre", "Drame");
+  const drames = await page.eval(`document.getElementById("count").textContent`);
+  await choisir("decennie", "1990");
+  page.verifier((await page.eval(`document.querySelectorAll(".mosaune-puce").length`)) === 2 && (await page.eval(`document.getElementById("count").textContent`)) !== drames, "deux filtres combinés", drames);
+  page.verifier(await page.eval(`[...document.querySelectorAll("#films .mosaune-carte-annee")].every((a) => a.textContent.startsWith("199"))`), "seulement la décennie choisie");
+  await capture("filtres");
+  await page.cliquer(`document.querySelector("#reinitialiser")`);
+  await page.jusqua(`!document.querySelector(".mosaune-puce") && document.getElementById("count").textContent.startsWith("401")`, "filtres réinitialisés");
+  await page.aller(`${base}/x/films/bibliotheque`);
+  page.verifier((await page.eval(`document.querySelector('select[name="tri"]').value`)) === "sortie", "tri gardé à la visite suivante");
+
+  // Chargement progressif, puis retour à la même hauteur.
+  page.verifier((await cartes()) === 120, "120 films d’abord", await cartes());
+  await page.eval(`(window.scrollTo(0, document.documentElement.scrollHeight), true)`);
+  await page.jusqua(`document.querySelectorAll("#films > li").length === 240`, "la suite arrive en défilant");
+  page.verifier((await page.eval(`new Set([...document.querySelectorAll("#films a")].map((a) => a.href)).size`)) === 240, "aucun film répété");
+  const LOIN = `document.querySelectorAll("#films a")[200]`;
+  await page.eval(`(${LOIN}.scrollIntoView({ block: "center" }), true)`);
+  await attendre(500);
+  const y = await page.eval(`scrollY`);
+  await ouvrirFiche(LOIN);
+  await page.eval(`history.back()`);
+  await page.jusqua(`document.querySelectorAll("#films > li").length >= 240 && document.readyState === "complete" && Math.abs(scrollY - ${y}) <= 40`, "retour à la même hauteur", 5000, `[location.href, scrollY, ${y}, document.querySelectorAll("#films > li").length]`);
+  page.verifier(true, "retour au 200e film, à la même hauteur");
+
+  // 4. Pendant une lecture, les pages changent sur place : même retour.
+  await ouvrirFiche(LOIN);
+  await page.cliquer(`document.querySelector("#lire")`);
+  await page.jusqua(`document.querySelector("mosaune-lecteur")?.getAttribute("mode") === "grand"`, "lecteur ouvert");
+  await page.touche("Escape");
+  await page.jusqua(`document.querySelector("mosaune-lecteur")?.getAttribute("mode") === "bandeau"`, "lecteur en bandeau");
+  await page.eval(`window.__meme = true`);
+  await page.cliquer(`document.querySelector(".mosaune-fil a")`);
+  await page.jusqua(`window.__meme && location.pathname === "/x/films/bibliotheque" && !!document.querySelector("#films")`, "retour sur place vers la bibliothèque");
+  await page.eval(`(document.querySelectorAll("#films a")[60].scrollIntoView({ block: "center" }), true)`);
+  await attendre(500);
+  const y2 = await page.eval(`scrollY`);
+  await page.cliquer(`document.querySelectorAll("#films a")[60]`);
+  await page.jusqua(`window.__meme && location.pathname.includes("/fiche/") && !!document.querySelector("[data-fiche-chargee]")`, "fiche ouverte sur place");
+  await page.eval(`history.back()`);
+  await page.jusqua(`window.__meme && location.pathname === "/x/films/bibliotheque" && Math.abs(scrollY - ${y2}) <= 40`, "retour sur place à la même hauteur", 5000, `[scrollY, ${y2}]`);
+  page.verifier(await page.eval(`!!document.querySelector("mosaune-lecteur")`), "retour sur place à la même hauteur, lecteur gardé");
+
+  // 5. Téléphone.
+  await ecran(375, 812, true);
+  await page.aller(`${base}/x/films/`);
+  await sansDebord("téléphone, Découvrir");
+  await capture("telephone-decouvrir");
+  for (const [taille, colonnes] of [["petite", 3], ["normale", 2], ["grande", 2]]) {
+    await page.aller(`${base}/x/films/bibliotheque?taille=${taille}`);
+    await sansDebord(`téléphone, affiches ${taille}`);
+    const n = await page.eval(`getComputedStyle(document.getElementById("films")).gridTemplateColumns.split(" ").length`);
+    page.verifier(n === colonnes, `téléphone, affiches ${taille} : ${colonnes} colonnes`, n);
+  }
+  await page.aller(`${base}/x/films/bibliotheque?genre=Drame`);
+  await sansDebord("téléphone, filtres ouverts");
+  await capture("telephone-filtres");
+  if (captures) {
+    await ecran(1280, 800);
+    for (const theme of ["terre", "canard", "sapin", "brique"]) {
+      for (const mode of ["clair", "sombre"]) {
+        await page.aller(`${base}/x/films/bibliotheque?genre=Drame`);
+        await page.eval(`(() => { const d = document.documentElement.dataset; d.mosauneTheme = "${theme}"; d.mosauneMode = "${mode}"; return true; })()`);
+        await attendre(200);
+        await capture(`theme-${theme}-${mode}`);
+      }
+    }
+  }
+  console.log("Pages Découvrir et Bibliothèque vérifiées.");
+} finally {
+  await fermer();
+  await Promise.all([petite, grande].map(({ proc }) => new Promise((r) => (proc.once("exit", r), proc.stdin.end("\n")))));
+  rmSync(dossier, { recursive: true, force: true });
+}

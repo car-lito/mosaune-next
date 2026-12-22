@@ -86,7 +86,7 @@ has "$home" '<a href="/x/films/" data-icone="films">Films</a>' "rubrique Films d
 has "$home" "Utilisée par Films : installée avec" "lecteur vidéo installé avec Films"
 [ "$(code /x/lecteur/lecteur.js)" = 200 ] || fail "lecteur vidéo servi"
 [ "$(post /extensions/lecteur/remove)" = 409 ] || fail "lecteur retiré alors que Films en a besoin"
-films=$(page /x/films/)
+films=$(page /x/films/bibliotheque)
 has "$films" '<span class="mosaune-carte-titre">Film d&#39;essai</span><span class="mosaune-carte-annee">2026</span>' "film du dossier d'essai"
 has "$films" "1 film(s)" "un seul film (fichiers cachés et non vidéo ignorés)"
 fiche=$(sed -n 's/.*href="\(fiche\/[0-9a-f]*\)".*/\1/p' <<<"$films" | head -n1)
@@ -96,8 +96,10 @@ has "$detail" "Film d&#39;essai (2026)/Film d&#39;essai (2026).mp4" "fiche : fic
 has "$detail" '<dd id="year">2026</dd>' "fiche : année"
 has "$detail" 'data-mosaune-lire data-src="../fichier/' "fiche : bouton Lire"
 [ "$(curl -s -o /dev/null -w '%{http_code}' -H 'Range: bytes=0-99' "$base/x/films/fichier/${fiche#fiche/}")" = 206 ] || fail "fichier servi par plages"
+has "$(page /x/films/)" 'id="rangee-ajouts"' "Découvrir : rangée des ajouts"
+sudo test -s "$data/extensions/films/ajouts.json" || fail "dates d'ajout enregistrées"
 [ "$(post /x/films/reindex)" = 303 ] || fail "réindexer"
-has "$(page /x/films/)" "1 film(s)" "film après réindexation"
+has "$(page /x/films/bibliotheque)" "1 film(s)" "film après réindexation"
 
 echo "== TMDB, sans clé"
 # HTTPS needs root certificates, absent from an empty image (FROM scratch).

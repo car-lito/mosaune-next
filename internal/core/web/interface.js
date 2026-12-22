@@ -22,6 +22,14 @@
 // - .mosaune-onglets : chaque .mosaune-onglet (attribut data-nom-onglet : son
 //   nom) devient un onglet. Sans script, les panneaux restent les uns sous
 //   les autres, chacun avec son titre.
+// - form[data-mosaune-auto] : envoyé dès qu’un choix change ; le contrôle
+//   utilisé reprend le focus sur la page suivante. Sans script, un bouton
+//   dans <noscript> l’envoie.
+// - [data-mosaune-suite="<id>"] : contient un lien vers la même page avec
+//   plus d’éléments. Quand il approche de l’écran, les éléments qui manquent
+//   à la liste <id> sont ajoutés (paramètre depuis=<nombre affiché>) et
+//   l’adresse suit, pour qu’un retour arrière retrouve la même longueur. Sans
+//   script, ou après un échec, le lien fonctionne normalement.
 
 const reduit = matchMedia("(prefers-reduced-motion: reduce)");
 
@@ -42,8 +50,11 @@ function equiperRangee(rangee) {
   cadre.className = "mosaune-rangee-cadre";
   const arriere = bouton("arriere", "Défiler vers la gauche");
   const avant = bouton("avant", "Défiler vers la droite");
+  // Déplacer la rangée remettrait son défilement au début.
+  const position = rangee.scrollLeft;
   rangee.before(cadre);
   cadre.append(arriere, rangee, avant);
+  rangee.scrollLeft = position;
   const etat = () => {
     const max = rangee.scrollWidth - rangee.clientWidth - 2;
     arriere.hidden = rangee.scrollLeft <= 2;
@@ -201,7 +212,73 @@ function choisir(boite, id, focus) {
   }
 }
 
+const CLE_CHOIX = "mosaune-dernier-choix";
+
+function equiperAuto(form) {
+  form.dataset.mosauneEquipee = "";
+  try {
+    const nom = sessionStorage.getItem(CLE_CHOIX);
+    if (nom) {
+      sessionStorage.removeItem(CLE_CHOIX);
+      form.elements.namedItem(nom)?.focus({ preventScroll: true });
+    }
+  } catch {}
+  form.addEventListener("change", (ev) => {
+    try {
+      sessionStorage.setItem(CLE_CHOIX, ev.target.name);
+    } catch {}
+    form.requestSubmit();
+  });
+}
+
+function equiperSuite(bloc) {
+  bloc.dataset.mosauneEquipee = "";
+  let encours = false;
+  const veille = new IntersectionObserver((vus) => vus.some((v) => v.isIntersecting) && charger(), { rootMargin: "800px 0px" });
+  async function charger() {
+    const lien = bloc.querySelector("a[href]");
+    const liste = document.getElementById(bloc.dataset.mosauneSuite);
+    if (encours || !lien || !liste) return;
+    encours = true;
+    bloc.setAttribute("aria-busy", "true");
+    const cible = new URL(lien.href);
+    const demande = new URL(cible);
+    demande.searchParams.set("depuis", String(liste.children.length));
+    let doc;
+    try {
+      const reponse = await fetch(demande, { credentials: "same-origin", headers: { Accept: "text/html" } });
+      if (!reponse.ok) throw new Error(String(reponse.status));
+      doc = new DOMParser().parseFromString(await reponse.text(), "text/html");
+    } catch {
+      veille.disconnect(); // le lien reste, à cliquer
+      bloc.removeAttribute("aria-busy");
+      return;
+    }
+    // La page a pu changer pendant la demande.
+    if (!bloc.isConnected || !liste.isConnected) return;
+    const recus = [...(doc.getElementById(liste.id)?.children || [])];
+    liste.append(...recus.map((n) => document.adoptNode(n)));
+    history.replaceState(history.state, "", cible);
+    document.dispatchEvent(new CustomEvent("mosaune:suite"));
+    const suivante = doc.querySelector(`[data-mosaune-suite="${CSS.escape(liste.id)}"] a[href]`);
+    bloc.removeAttribute("aria-busy");
+    encours = false;
+    if (!suivante || recus.length === 0) {
+      veille.disconnect();
+      bloc.remove();
+      return;
+    }
+    lien.href = new URL(suivante.getAttribute("href"), cible).href;
+    // Toujours en vue après l’ajout : l’observateur le dit à nouveau.
+    veille.unobserve(bloc);
+    veille.observe(bloc);
+  }
+  veille.observe(bloc);
+}
+
 function tout() {
+  for (const f of document.querySelectorAll("form[data-mosaune-auto]:not([data-mosaune-equipee])")) equiperAuto(f);
+  for (const s of document.querySelectorAll("[data-mosaune-suite]:not([data-mosaune-equipee])")) equiperSuite(s);
   for (const r of document.querySelectorAll(".mosaune-rangee:not([data-mosaune-equipee])")) equiperRangee(r);
   for (const t of document.querySelectorAll(".mosaune-repliable:not([data-mosaune-equipee])")) equiperRepliable(t);
   for (const o of document.querySelectorAll(".mosaune-onglets")) {

@@ -198,6 +198,13 @@ type Services interface {
 	// Image returns the image of an item of the index given by an
 	// Illustrator, or "". It must not be called from Start.
 	Image(ctx context.Context, ref string) string
+	// Facts gathers what the running Informers know of the items of one kind,
+	// by Ref; empty without one. It must not be called from Start.
+	Facts(ctx context.Context, kind string) map[string]Facts
+	// Suggest lists what the Informers associate with the library and that it
+	// does not have, every result checked like those of a search. It must not
+	// be called from Start.
+	Suggest(ctx context.Context, kind string, limit int) []Result
 	// Sources lists the running Searchers, for the search filters.
 	Sources() []Source
 }

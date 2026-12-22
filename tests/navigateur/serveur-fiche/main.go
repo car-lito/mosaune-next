@@ -10,6 +10,7 @@ package main
 
 import (
 	"bufio"
+	"context"
 	"flag"
 	"fmt"
 	"log"
@@ -30,6 +31,8 @@ import (
 
 func main() {
 	addr := flag.String("addr", "127.0.0.1:0", "listening address")
+	extra := flag.Int("films", 0, "synthetic films added to the library, known to the source unless -sans-faits")
+	plain := flag.Bool("sans-faits", false, "the source knows nothing of the added films")
 	flag.Parse()
 	root, err := os.Getwd()
 	if err != nil {
@@ -52,6 +55,15 @@ func main() {
 	if err := os.WriteFile(filepath.Join(folder, "Film d'essai (2026).mp4"), []byte("essai"), 0o600); err != nil {
 		log.Fatal(err)
 	}
+	for i := range *extra {
+		name := fmt.Sprintf("Essai %04d (%d)", i, 1960+i%67)
+		if err := os.MkdirAll(filepath.Join(media, name), 0o700); err != nil {
+			log.Fatal(err)
+		}
+		if err := os.WriteFile(filepath.Join(media, name, name+".mp4"), []byte("essai"), 0o600); err != nil {
+			log.Fatal(err)
+		}
+	}
 	if err := os.MkdirAll(data, 0o700); err != nil {
 		log.Fatal(err)
 	}
@@ -61,7 +73,7 @@ func main() {
 	volume := core.OpenInstance(data, build.Version, started)
 	m := core.OpenMedia(media)
 	defer m.Close()
-	exts := core.OpenExtensions(data, m.FS, []extension.Extension{films.New(), lecteur.New(), source{script: script}})
+	exts := core.OpenExtensions(data, m.FS, []extension.Extension{films.New(), lecteur.New(), source{script: script, facts: *extra > 0 && !*plain}})
 	defer exts.Close()
 	for _, id := range []string{"films", "faux"} {
 		if err := exts.Install(id, started); err != nil {
@@ -83,18 +95,22 @@ func main() {
 // source is the fake details source: capability fiche-film@2, a fixed
 // fragment, a logo the test turns on with POST /x/faux/logo, and a slow or
 // failing answer, with or without images, set with POST /x/faux/mode.
-type source struct{ script []byte }
+type source struct {
+	script []byte
+	facts  bool // knows the added films (-films)
+}
 
 func (source) Manifest() extension.Manifest {
 	return extension.Manifest{ID: "faux", Name: "Source fictive", Provides: []string{extension.FilmDetails}}
 }
 
 func (s source) Start(env extension.Env) (extension.Running, error) {
-	return &running{script: s.script, env: env}, nil
+	return &running{script: s.script, facts: s.facts, env: env}, nil
 }
 
 type running struct {
 	script []byte
+	facts  bool
 	env    extension.Env
 	// Pages of people: two homonyms (501, 502) in the synthetic film; with
 	// horsLigne, the part asked to TMDB fails, the rest stays.
@@ -298,6 +314,38 @@ func (r *running) filmography() string {
 	}
 	b.WriteString(`</ul>`)
 	return b.String()
+}
+
+// Facts, Suggest and Image are those of a source knowing the added films
+// (extension.Informer, extension.Illustrator).
+func (r *running) Facts(_ context.Context, kind string) map[string]extension.Facts {
+	if !r.facts {
+		return nil
+	}
+	genres := []string{"Action", "Comédie", "Drame", "Science-Fiction", "Western"}
+	out := map[string]extension.Facts{}
+	for i, e := range r.env.Services.Library(kind) {
+		f := extension.Facts{Released: fmt.Sprintf("%d-03-01", e.Year), Minutes: 80 + i%60, Rating: float64(50+i%45) / 10, Votes: 200, Genres: []string{genres[i%5]}}
+		f.Actors = []extension.Named{{ID: strconv.Itoa(500 + i%40), Name: fmt.Sprintf("Acteur %d", i%40)}}
+		f.Directors = []extension.Named{{ID: strconv.Itoa(700 + i%30), Name: fmt.Sprintf("Cinéaste %d", i%30)}}
+		out[e.Ref] = f
+	}
+	return out
+}
+
+func (r *running) Suggest(_ context.Context, kind string, limit int) []extension.Result {
+	var out []extension.Result
+	for i := 0; r.facts && i < limit; i++ {
+		out = append(out, extension.Result{Title: fmt.Sprintf("Absent %d", i), Year: 2000 + i, Kind: kind, Href: fmt.Sprintf("/x/films/externe/%d", 900+i)})
+	}
+	return out
+}
+
+func (r *running) Image(_ context.Context, e extension.Entry) string {
+	if !r.facts || e.Year%2 == 1 {
+		return ""
+	}
+	return "/x/faux/affiche.png"
 }
 
 func (*running) Sections() []extension.Section { return nil }

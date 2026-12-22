@@ -111,7 +111,7 @@ func TestPages(t *testing.T) {
 	if s := run.Sections(); len(s) != 1 || s[0].Title != "Films" {
 		t.Fatal(s)
 	}
-	code, body := get(t, run, "/")
+	code, body := get(t, run, "/bibliotheque")
 	if code != 200 || !strings.Contains(body, "6 film(s)") || !strings.Contains(body, `<span class="mosaune-carte-titre">Film d&#39;essai</span><span class="mosaune-carte-annee">2026</span>`) {
 		t.Fatal(code, body)
 	}
@@ -132,7 +132,7 @@ func TestPages(t *testing.T) {
 	}
 	w := httptest.NewRecorder()
 	run.ServeHTTP(w, httptest.NewRequest(http.MethodPost, "/reindex", nil))
-	if w.Code != http.StatusSeeOther || w.Header().Get("Location") != "./" {
+	if w.Code != http.StatusSeeOther || w.Header().Get("Location") != "bibliotheque" {
 		t.Fatal(w.Code, w.Header())
 	}
 }
@@ -142,11 +142,11 @@ func TestPages(t *testing.T) {
 func TestMissingMedia(t *testing.T) {
 	_, data := start(t, extension.Env{Media: sampleMedia()})
 	run, _ := start(t, extension.Env{Data: data})
-	if _, body := get(t, run, "/"); !strings.Contains(body, "Aucun dossier médias") || !strings.Contains(body, "Dernier index") || !strings.Contains(body, "6 film(s)") {
+	if _, body := get(t, run, "/bibliotheque"); !strings.Contains(body, "Aucun dossier médias") || !strings.Contains(body, "Dernier index") || !strings.Contains(body, "6 film(s)") {
 		t.Fatal(body)
 	}
 	run, _ = start(t, extension.Env{})
-	if _, body := get(t, run, "/"); !strings.Contains(body, "Aucun dossier médias") || !strings.Contains(body, "Aucun film trouvé") {
+	if _, body := get(t, run, "/bibliotheque"); !strings.Contains(body, "Aucun dossier médias") || !strings.Contains(body, "Aucun film trouvé") {
 		t.Fatal(body)
 	}
 }
@@ -162,7 +162,7 @@ func TestScanDoesNotWriteMedia(t *testing.T) {
 	}
 	before := snapshot(t, dir)
 	run, _ := start(t, extension.Env{Media: os.DirFS(dir)})
-	if _, body := get(t, run, "/"); !strings.Contains(body, `<span class="mosaune-carte-titre">Essai</span><span class="mosaune-carte-annee">2026</span>`) {
+	if _, body := get(t, run, "/bibliotheque"); !strings.Contains(body, `<span class="mosaune-carte-titre">Essai</span><span class="mosaune-carte-annee">2026</span>`) {
 		t.Fatal(body)
 	}
 	if after := snapshot(t, dir); after != before {
@@ -192,6 +192,15 @@ func (player) Sources() []extension.Source          { return nil }
 
 // Image gives a poster to one film only.
 func (player) CommitEntry(string, string, func() error) error { return extension.ErrEntryChanged }
+
+// facts and suggested stand for a details source.
+func (p player) Facts(context.Context, string) map[string]extension.Facts { return testFacts }
+func (p player) Suggest(context.Context, string, int) []extension.Result  { return testSuggested }
+
+var (
+	testFacts     map[string]extension.Facts
+	testSuggested []extension.Result
+)
 
 func (player) Image(_ context.Context, ref string) string {
 	if strings.HasSuffix(ref, "/"+posterFilm) {
@@ -294,10 +303,10 @@ func TestCancelledReindexWritesNothing(t *testing.T) {
 	if _, err := os.Stat(filepath.Join(data, indexFile)); !os.IsNotExist(err) {
 		t.Fatal("cancelled reindex wrote its index", err)
 	}
-	if entries, _ := os.ReadDir(data); len(entries) != 0 {
+	if entries, _ := os.ReadDir(data); len(entries) != 1 || entries[0].Name() != addedFile {
 		t.Fatal("cancelled reindex left files", entries)
 	}
-	if _, body := get(t, run, "/"); !strings.Contains(body, "6 film(s)") {
+	if _, body := get(t, run, "/bibliotheque"); !strings.Contains(body, "6 film(s)") {
 		t.Fatal(body)
 	}
 	if _, err := Scan(ctx, sampleMedia(), defaultLimits); err != context.Canceled {

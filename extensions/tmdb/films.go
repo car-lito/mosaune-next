@@ -186,8 +186,18 @@ func (r *running) flush() {
 // waiting for each page to be opened. It stops when ctx is cancelled.
 func (r *running) resolve(ctx context.Context, every time.Duration) {
 	defer r.wg.Done()
-	t := time.NewTimer(10 * time.Second)
+	// What is already on the server first, soon; TMDB a little later.
+	t := time.NewTimer(time.Second)
 	defer t.Stop()
+	select {
+	case <-ctx.Done():
+		return
+	case <-t.C:
+	}
+	r.forgetOlder(r.summarySaved)
+	r.publishPeople()
+	r.saveSummary()
+	t.Reset(9 * time.Second)
 	for {
 		select {
 		case <-ctx.Done():
@@ -201,6 +211,7 @@ func (r *running) resolve(ctx context.Context, every time.Duration) {
 			pause = r.prefetchPass(ctx)
 		}
 		r.publishPeople()
+		r.saveSummary()
 		if pause < every {
 			pause = every
 		}

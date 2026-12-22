@@ -659,6 +659,7 @@ func take(ctx context.Context, id string, in *instance) held {
 
 func isIllustrator(r extension.Running) bool { _, ok := r.(extension.Illustrator); return ok }
 func isSearcher(r extension.Running) bool    { _, ok := r.(extension.Searcher); return ok }
+func isInformer(r extension.Running) bool    { _, ok := r.(extension.Informer); return ok }
 
 // CommitEntry implements extension.Services.
 func (e *Extensions) CommitEntry(ref, version string, commit func() error) error {
@@ -690,6 +691,59 @@ func (e *Extensions) Image(ctx context.Context, ref string) string {
 		}
 	}
 	return ""
+}
+
+// Facts implements extension.Services. Only items of the index are kept; when
+// two sources know the same item, the first of the image answers for it.
+func (e *Extensions) Facts(ctx context.Context, kind string) map[string]extension.Facts {
+	out := map[string]extension.Facts{}
+	for _, id := range e.wanted(isInformer) {
+		h, ok := e.holdOne(ctx, id, isInformer)
+		if !ok {
+			continue
+		}
+		found := h.run.(extension.Informer).Facts(h.ctx, kind)
+		gone := h.ctx.Err() != nil
+		h.release()
+		if gone {
+			continue
+		}
+		for ref, f := range found {
+			if _, seen := out[ref]; seen {
+				continue
+			}
+			if it, ok := e.catalog.entry(ref); ok && it.Kind == kind {
+				out[ref] = f
+			}
+		}
+	}
+	return out
+}
+
+// Suggest implements extension.Services. A result leading to an item of the
+// index is not a suggestion: it is left out.
+func (e *Extensions) Suggest(ctx context.Context, kind string, limit int) []extension.Result {
+	var out []extension.Result
+	for _, id := range e.wanted(isInformer) {
+		h, ok := e.holdOne(ctx, id, isInformer)
+		if !ok {
+			continue
+		}
+		found := h.run.(extension.Informer).Suggest(h.ctx, kind, limit)
+		gone := h.ctx.Err() != nil
+		h.release()
+		if gone {
+			continue
+		}
+		for _, r := range keepResults(ofKinds(found, []string{kind}), limit) {
+			if _, in := e.catalog.at(r.Href); in || len(out) >= limit {
+				continue
+			}
+			r.InLibrary = false
+			out = append(out, r)
+		}
+	}
+	return out
 }
 
 // Sources implements extension.Services. The names are asked without the

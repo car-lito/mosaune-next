@@ -27,15 +27,15 @@ import (
 
 // credit is one person in the credits of one film.
 type credit struct {
-	Person int
-	Name   string
-	Photo  string // TMDB image name, "" without
-	Role   string // the character played, or the group of the job (Réalisation…)
-	Cast   bool
+	Person int    `json:"id"`
+	Name   string `json:"name"`
+	Photo  string `json:"photo,omitempty"` // TMDB image name, "" without
+	Role   string `json:"role,omitempty"`  // the character played, or the group of the job (Réalisation…)
+	Cast   bool   `json:"cast,omitempty"`
 
 	// Where it was read: the film, and when TMDB gave its details.
-	Film    int
-	Fetched time.Time
+	Film    int       `json:"-"`
+	Fetched time.Time `json:"-"`
 }
 
 // newer orders the credits of one person when they disagree on the name or
@@ -72,6 +72,34 @@ type creditStore struct {
 	// checked: films whose saved details are of the current format, so that
 	// the background pass does not read them again.
 	checked map[int]bool
+
+	// What the lists show of the same films, and the films suggested next to
+	// them (summary.go). dirty: changed since the summary was written.
+	facts     map[int]filmFacts
+	fetched   map[int]time.Time
+	suggested map[int]Suggestion
+	dirty     bool
+}
+
+// init is called with the write lock held.
+func (s *creditStore) init() {
+	if s.films == nil {
+		s.films, s.checked = map[int][]credit{}, map[int]bool{}
+		s.facts, s.fetched, s.suggested = map[int]filmFacts{}, map[int]time.Time{}, map[int]Suggestion{}
+	}
+}
+
+// forget drops a film, read again from its details when needed.
+func (s *creditStore) forget(film int) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if _, ok := s.films[film]; ok {
+		delete(s.films, film)
+		delete(s.checked, film)
+		delete(s.facts, film)
+		delete(s.fetched, film)
+		s.dirty = true
+	}
 }
 
 func (s *creditStore) current(film int) bool {
@@ -83,10 +111,10 @@ func (s *creditStore) current(film int) bool {
 func (s *creditStore) markCurrent(film int) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	if s.checked == nil {
-		s.checked = map[int]bool{}
+	s.init()
+	if !s.checked[film] {
+		s.checked[film], s.dirty = true, true
 	}
-	s.checked[film] = true
 }
 
 // remember keeps the credits of d. People without identifier (details of the
@@ -108,10 +136,15 @@ func (s *creditStore) remember(d *Details) {
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	if s.films == nil {
-		s.films = map[int][]credit{}
+	s.init()
+	// The same answer of TMDB, seen again at each view of the film.
+	if at, ok := s.fetched[d.ID]; !ok || at.IsZero() || !at.Equal(d.fetched) {
+		s.dirty = true
 	}
-	s.films[d.ID] = list
+	s.films[d.ID], s.facts[d.ID], s.fetched[d.ID] = list, factsOf(d), d.fetched
+	for _, sg := range d.Recommendations.Results {
+		s.suggested[sg.ID] = sg
+	}
 }
 
 func (s *creditStore) get(film int) ([]credit, bool) {

@@ -156,8 +156,10 @@ func (*services) Provider(c string) (string, bool) {
 	return "", false
 }
 
-func (*services) Navigation() []extension.NavEntry     { return nil }
-func (*services) Image(context.Context, string) string { return "" }
+func (*services) Navigation() []extension.NavEntry                         { return nil }
+func (*services) Image(context.Context, string) string                     { return "" }
+func (*services) Facts(context.Context, string) map[string]extension.Facts { return nil }
+func (*services) Suggest(context.Context, string, int) []extension.Result  { return nil }
 
 // CommitEntry runs commit while the entry is at version, the index locked.
 func (s *services) CommitEntry(ref, version string, commit func() error) error {

@@ -66,7 +66,7 @@ jobs:
         env:
           CGO_ENABLED: '0'
         run: |
-          for essai in tests/navigateur/recherche.mjs tests/navigateur/fiche.mjs tests/navigateur/rangees.mjs; do
+          for essai in tests/navigateur/recherche.mjs tests/navigateur/fiche.mjs tests/navigateur/rangees.mjs tests/navigateur/accueil.mjs; do
             node "$essai" "$(command -v google-chrome)"
           done
 

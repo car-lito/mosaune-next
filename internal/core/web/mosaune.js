@@ -7,6 +7,12 @@
 // Avec un élément persistant, les pages de Mosaune sont chargées sur place :
 // le corps de la page est remplacé, l’élément persistant reste, et
 // l’événement « mosaune:page » est émis sur document.
+//
+// Positions : le défilement de la page et de ses rangées (celles qui ont un
+// identifiant) est gardé dans l’historique du navigateur. Revenir en arrière
+// depuis une fiche retrouve la liste où on l’avait laissée. Un lien
+// [data-mosaune-retour] (« ← Films ») ramène à la dernière page de la rubrique
+// visitée dans cet onglet (celles qui portent [data-mosaune-pages]).
 
 const PERSISTANT = "[data-mosaune-persistant]";
 let numero = 0;
@@ -14,6 +20,65 @@ let numero = 0;
 function actif() {
   return document.querySelector(PERSISTANT) !== null;
 }
+
+// ——— Positions ———
+
+let enVisite = false; // la page affichée n’est plus celle de l’adresse
+let minuteriePosition = 0;
+
+function noter() {
+  clearTimeout(minuteriePosition);
+  minuteriePosition = 0;
+  if (enVisite) return;
+  const rangees = {};
+  for (const r of document.querySelectorAll(".mosaune-rangee[id]")) if (r.scrollLeft > 0) rangees[r.id] = Math.round(r.scrollLeft);
+  history.replaceState({ ...history.state, y: Math.round(scrollY), rangees }, "");
+}
+
+// Les rangées d’abord ; en hauteur, le navigateur le fait lui-même quand il
+// charge une page entière.
+function replacer(etat, hauteur) {
+  for (const [id, x] of Object.entries(etat?.rangees || {})) {
+    const r = document.getElementById(id);
+    if (r) r.scrollLeft = x;
+  }
+  if (hauteur) window.scrollTo(0, etat?.y || 0);
+}
+
+document.addEventListener("scroll", () => (minuteriePosition ||= setTimeout(noter, 250)), { capture: true, passive: true });
+// Avant de quitter la page : un clic peut suivre le défilement de près.
+document.addEventListener("click", noter, { capture: true });
+
+const CLE_RETOUR = "mosaune-retour";
+
+function retours() {
+  let derniere;
+  try {
+    if (document.querySelector("[data-mosaune-pages]")) sessionStorage.setItem(CLE_RETOUR, location.href);
+    derniere = sessionStorage.getItem(CLE_RETOUR);
+  } catch {
+    return; // stockage refusé : le lien garde son adresse
+  }
+  if (!derniere) return;
+  for (const a of document.querySelectorAll("a[data-mosaune-retour]")) if (derniere.startsWith(a.href)) a.href = derniere;
+}
+
+// La liste est juste avant dans l’historique : y revenir garde sa position.
+document.addEventListener("click", (ev) => {
+  if (actif() || ev.button !== 0 || ev.metaKey || ev.ctrlKey || ev.shiftKey || ev.altKey) return;
+  const lien = ev.target instanceof Element ? ev.target.closest("a[data-mosaune-retour]") : null;
+  const nav = window.navigation;
+  if (!lien || !nav?.entries) return;
+  const avant = nav.entries()[(nav.currentEntry?.index ?? 0) - 1];
+  if (avant?.url !== lien.href) return;
+  ev.preventDefault();
+  history.back();
+});
+
+replacer(history.state, false);
+retours();
+// Une liste prolongée change d’adresse (interface.js).
+document.addEventListener("mosaune:suite", retours);
 
 function interne(url) {
   return url.origin === location.origin && (url.protocol === "http:" || url.protocol === "https:");
@@ -53,13 +118,16 @@ document.addEventListener("submit", (ev) => {
 });
 
 window.addEventListener("popstate", (ev) => {
-  if (ev.state && ev.state.mosaune) visiter(new URL(location.href), { ajouter: false });
+  if (ev.state && ev.state.mosaune) visiter(new URL(location.href), { ajouter: false, etat: ev.state });
 });
 
 // Une demande d’action (POST) n’est jamais renvoyée sans un clic : si sa
 // réponse se perd, le serveur l’a peut-être déjà traitée.
-async function visiter(url, { ajouter, methode = "GET", corps }) {
+async function visiter(url, { ajouter, methode = "GET", corps, etat = null }) {
   const moi = ++numero;
+  // Retour arrière : l’adresse a déjà changé, pas encore la page.
+  if (etat) enVisite = true;
+  else noter();
   const action = methode !== "GET";
   let reponse, finale, texte;
   try {
@@ -88,12 +156,15 @@ async function visiter(url, { ajouter, methode = "GET", corps }) {
   // L’adresse change avant l’insertion : les adresses relatives de la
   // nouvelle page se résolvent alors par rapport à elle.
   if (ajouter) {
-    if (!(history.state && history.state.mosaune)) history.replaceState({ mosaune: true }, "");
+    if (!(history.state && history.state.mosaune)) history.replaceState({ ...history.state, mosaune: true }, "");
     history.pushState({ mosaune: true }, "", finale);
   } else if (finale.href !== location.href) {
     history.replaceState({ mosaune: true }, "", finale);
   }
   remplacer(new DOMParser().parseFromString(texte, "text/html"));
+  enVisite = false;
+  replacer(etat, etat !== null);
+  retours();
 }
 
 function remplacer(doc) {

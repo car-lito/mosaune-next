@@ -15,6 +15,8 @@ func (n nav) Navigation() []NavEntry                       { return n }
 func (nav) Library(string) []Entry                         { return nil }
 func (nav) Entry(string) (Entry, bool)                     { return Entry{}, false }
 func (nav) Image(context.Context, string) string           { return "" }
+func (nav) Facts(context.Context, string) map[string]Facts { return nil }
+func (nav) Suggest(context.Context, string, int) []Result  { return nil }
 func (nav) CommitEntry(string, string, func() error) error { return ErrEntryChanged }
 func (nav) Sources() []Source {
 	return []Source{{ID: "tmdb", Name: "TMDB", Kinds: []string{KindFilm}}, {ID: "paroles", Name: "Paroles", Kinds: []string{"musique"}}, {ID: "muet", Name: "Muet"}}

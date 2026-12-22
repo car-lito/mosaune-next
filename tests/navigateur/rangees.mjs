@@ -70,7 +70,7 @@ try {
   const AFFICHE = `document.querySelector(".mosaune-fiche-affiche")`;
   const LECTURE = `document.querySelector(".mosaune-affiche-lecture")`;
 
-  await page.aller(`${base}/x/films/`);
+  await page.aller(`${base}/x/films/bibliotheque`);
   const film = await page.eval(`document.querySelector("#films a").href`);
   async function ouvrirFilm() {
     await page.aller(film);

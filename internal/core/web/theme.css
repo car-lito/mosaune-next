@@ -652,6 +652,91 @@ body.mosaune {
   grid-template-columns: repeat(auto-fill, minmax(var(--mosaune-affiche-largeur), 1fr));
   gap: 1.75rem 1.25rem;
 }
+/* Taille des affiches choisie par l'utilisateur, à partir de celle du
+   thème ; sur un téléphone, trois petites ou deux grandes de front. */
+.mosaune-grille[data-taille="petite"] { --largeur: min(calc(var(--mosaune-affiche-largeur) * 0.7), 30%); gap: 1.25rem 0.9rem; font-size: 0.88rem; }
+.mosaune-grille[data-taille="grande"] { --largeur: min(calc(var(--mosaune-affiche-largeur) * 1.4), 45%); }
+.mosaune-grille[data-taille="petite"], .mosaune-grille[data-taille="grande"] {
+  grid-template-columns: repeat(auto-fill, minmax(var(--largeur), 1fr));
+}
+.mosaune-suite { margin: 2rem 0 0; text-align: center; }
+.mosaune-suite[aria-busy="true"] { opacity: 0.6; }
+.mosaune-pied-liste {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem 1.5rem;
+  margin-top: 2.5rem;
+  font-size: 0.92rem;
+}
+.mosaune-pied-liste p { margin: 0; }
+
+/* Pages d'une rubrique : une ligne de liens sous son titre. */
+.mosaune-entete:has(> .mosaune-pages) { flex-direction: column; align-items: stretch; gap: 0.9rem; margin-bottom: 1.75rem; }
+.mosaune-pages { border-bottom: 1px solid var(--mosaune-bordure); }
+.mosaune-pages ul { display: flex; gap: 0.25rem 1.5rem; margin: 0; padding: 0; list-style: none; overflow-x: auto; scrollbar-width: none; }
+.mosaune-pages ul::-webkit-scrollbar { display: none; }
+.mosaune .mosaune-pages a {
+  display: block;
+  padding: 0.5rem 0.1rem 0.6rem;
+  border-bottom: 3px solid transparent;
+  color: var(--mosaune-texte-doux);
+  font-weight: 600;
+  text-decoration: none;
+  white-space: nowrap;
+}
+.mosaune .mosaune-pages a:hover { color: var(--mosaune-texte); }
+.mosaune .mosaune-pages a[aria-current="page"] { border-color: var(--mosaune-accent); color: var(--mosaune-texte); }
+.mosaune-pages a:focus-visible { outline-offset: -2px; }
+
+/* Affichage et filtres d'une liste. */
+.mosaune-filtres { margin: 0 0 1.5rem; }
+.mosaune-filtres-ligne { display: flex; flex-wrap: wrap; align-items: center; gap: 0.6rem 1rem; }
+.mosaune-filtres-ligne > p { flex: 1 1 8rem; margin: 0; font-weight: 600; }
+.mosaune-filtres-ligne > p .mosaune-discret { font-weight: 400; }
+.mosaune-filtres-ligne > label { display: inline-flex; align-items: center; gap: 0.5rem; }
+.mosaune-filtres-ligne > label > span, .mosaune-filtres-champs > label > span { color: var(--mosaune-texte-doux); font-size: 0.9rem; }
+.mosaune .mosaune-filtres .mosaune-bouton { color: var(--mosaune-texte); text-decoration: none; }
+.mosaune-filtres-choix { margin-top: 0.9rem; }
+.mosaune-filtres-choix > summary {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.5rem;
+  padding: 0.3rem 0;
+  cursor: pointer;
+  font-weight: 600;
+  list-style: none;
+}
+.mosaune-filtres-choix > summary::-webkit-details-marker { display: none; }
+.mosaune-filtres-champs {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 8.5rem), 1fr));
+  gap: 0.8rem 1rem;
+  margin-top: 0.5rem;
+  padding: 1rem 1.1rem 1.1rem;
+  border: 1px solid var(--mosaune-bordure);
+  border-radius: var(--mosaune-rayon-carte);
+  background: var(--mosaune-surface);
+}
+.mosaune-filtres-champs > label { display: grid; gap: 0.25rem; min-width: 0; }
+.mosaune-filtres-champs select { width: 100%; }
+.mosaune-puces { display: flex; flex-wrap: wrap; align-items: center; gap: 0.5rem 0.75rem; margin: -0.5rem 0 1.5rem; padding: 0; list-style: none; font-size: 0.92rem; }
+.mosaune .mosaune-puce {
+  display: inline-flex;
+  flex-direction: row-reverse;
+  align-items: center;
+  gap: 0.45rem;
+  padding: 0.3rem 0.8rem;
+  border: 1px solid var(--mosaune-bordure);
+  border-radius: 99rem;
+  background: var(--mosaune-surface-2);
+  color: var(--mosaune-texte);
+  text-decoration: none;
+}
+.mosaune .mosaune-puce:hover { border-color: var(--mosaune-accent); }
+.mosaune-puce::before { width: 0.85em; height: 0.85em; }
+
 .mosaune-carte {
   display: block;
   text-decoration: none;
@@ -909,6 +994,10 @@ button.mosaune-rond-lecture:hover { transform: scale(1.06); }
 .mosaune-fiche-suite { margin-top: 2.5rem; }
 .mosaune-fiche-suite:empty { display: none; }
 .mosaune-section > h2 { margin-bottom: 1rem; }
+/* Titre d'une rangée et lien vers la liste entière. */
+.mosaune-section-tete { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 0.25rem 1rem; }
+.mosaune-section-tete > h2 { margin-bottom: 0.4rem; }
+.mosaune-section-tete > a { font-size: 0.92rem; }
 
 /* Rangée défilante (distribution, et plus tard d'autres listes). */
 .mosaune-rangee {
@@ -1364,6 +1453,10 @@ body.mosaune > .mosaune-avis {
 /* La page laisse la place du bandeau et ne défile pas sous le lecteur en grand. */
 html[data-mosaune-lecteur="bandeau"] body {
   padding-bottom: calc(var(--lecteur-bandeau-hauteur) + var(--mosaune-espace));
+}
+/* Un élément amené à l'écran (focus au clavier) s'arrête au-dessus. */
+html[data-mosaune-lecteur="bandeau"] {
+  scroll-padding-bottom: calc(var(--lecteur-bandeau-hauteur) + var(--mosaune-espace));
 }
 html[data-mosaune-lecteur="grand"] {
   overflow: hidden;

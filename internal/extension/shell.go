@@ -26,6 +26,13 @@ type Shell struct {
 	sources []Source
 }
 
+// Tab is a page of a section, in the line of links under its title: each has
+// its own address. {{template "pages" .Tabs}} shows them (see Page).
+type Tab struct {
+	Title, Href string
+	Current     bool
+}
+
 // SearchState is a search as the panel shows it.
 type SearchState struct {
 	Query    string
@@ -216,6 +223,13 @@ func Page(name string, funcs template.FuncMap, text string) *template.Template {
 var shell = template.Must(template.New("shell").Parse(`
 {{- define "attente" -}}
 <span class="mosaune-attente" data-mosaune-attente role="status"><span class="mosaune-invisible">{{.}}</span></span>
+{{- end}}
+{{- define "pages" -}}
+<nav class="mosaune-pages" data-mosaune-pages aria-label="Pages de la rubrique"><ul>
+{{- range .}}
+<li><a href="{{.Href}}"{{if .Current}} aria-current="page"{{end}}>{{.Title}}</a></li>
+{{- end}}
+</ul></nav>
 {{- end}}
 {{- define "debut" -}}
 <!doctype html>

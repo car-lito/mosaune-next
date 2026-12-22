@@ -55,7 +55,7 @@ try {
     await charge();
   }
 
-  await page.aller(`${base}/x/films/`);
+  await page.aller(`${base}/x/films/bibliotheque`);
   await page.cliquer(`document.querySelector("#films a")`);
   await charge();
   page.verifier((await page.eval(`${H1}.textContent`)) === "Titre TMDB", "sans personnalisation : titre de la source");

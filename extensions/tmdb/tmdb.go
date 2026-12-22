@@ -83,6 +83,8 @@ type running struct {
 	pub     publisher
 	// custom: what the user changed on people (custom.go).
 	custom *peopleCustom
+	// summarySaved: when the summary read at the start was written.
+	summarySaved time.Time
 
 	stop context.CancelFunc
 	wg   sync.WaitGroup
@@ -99,6 +101,7 @@ func (t tmdb) Start(env extension.Env) (extension.Running, error) {
 	if r.films, err = r.loadFilms(); err != nil {
 		return nil, err
 	}
+	r.summarySaved = r.loadSummary()
 	// An unreadable file is kept as it is: shown without changes, never
 	// written over.
 	r.custom = openPeopleCustom(env.Data)

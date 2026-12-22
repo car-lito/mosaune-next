@@ -1,5 +1,17 @@
 # Historique
 
+## 0.15.0 (en préparation) — Découvrir et Bibliothèque
+
+Nouveaux fichiers dans le volume : `ajouts.json` (Films, dates d’ajout) et `resume-films.json` (TMDB, résumé reconstruit au besoin). Aucun format existant ne change ; la 0.14.0 ignore ces deux fichiers.
+
+- **Films** a deux pages, chacune à son adresse : Découvrir, ouverte par défaut, et Bibliothèque. Collections et Catégories viendront avec leur contenu ([films.md](docs/films.md)).
+- **Découvrir** : rangées d’affiches (ajouts, sorties récentes, mieux notés, réalisateur, genres, acteur, hasard, films hors de la bibliothèque), sans répétitions excessives. Une rangée sans contenu suffisant est masquée.
+- **Bibliothèque** : tri par titre, date d’ajout, date de sortie, note ou durée, dans les deux ordres ; filtres combinables par genre, décennie, année, acteur, réalisateur et collection ; trois tailles d’affiches ; affichage gardé par le navigateur ; films envoyés par 120, la suite en défilant.
+- **Date d’ajout** : enregistrée au premier passage, distincte des dates de fichier et de sortie. Inconnue pour les films déjà présents avant cette version.
+- **Retour d’une fiche** : la page et ses rangées reviennent où elles étaient, y compris pendant une lecture. « ← Films » ramène à la dernière page de la rubrique.
+- **Réindexer** est en bas de la Bibliothèque.
+- **Contrat** : `extension.Informer`, `Services.Facts`, `Services.Suggest`, `extension.Tab` et le gabarit `pages` ; `data-mosaune-auto`, `data-mosaune-suite`, `data-mosaune-retour`.
+
 ## 0.14.0 — rangées, lecture et personnalisation des personnes
 
 Les pages TMDB des personnes enregistrées passent au format 2 (avec les portraits proposés) : celles du format 1 restent montrées, puis sont redemandées à TMDB. Retour arrière possible vers la 0.13.0 : elle redemande simplement ces pages, et ignore les personnalisations des personnes (`personnes-personnalisees.json`), qu’elle ne supprime pas.

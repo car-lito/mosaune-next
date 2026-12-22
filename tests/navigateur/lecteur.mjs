@@ -205,7 +205,7 @@ async function parcours(page) {
   await page.jusqua(`document.querySelector("#extension-films .state")?.textContent === "installée"`, "installation de Films", 10000, `location.href + " " + document.body.innerText.slice(0, 400)`);
   verifier(await page.eval(`document.querySelector("#extension-lecteur").textContent.includes("Utilisée par Films")`), "le lecteur est installé avec Films");
 
-  await aller(page, "/x/films/");
+  await aller(page, "/x/films/bibliotheque");
   await page.cliquer(`document.querySelector('#films a')`);
   await page.jusqua(`document.querySelector("#lire") && customElements.get("mosaune-lecteur")`, "fiche avec le bouton Lire");
   await page.eval(`window.__marque = "même document"`);
@@ -262,8 +262,8 @@ async function parcours(page) {
   // Bandeau pendant la navigation, sans recharger la page.
   await page.cliquer(ombre('[data-commande="reduire"]'));
   await page.jusqua(`${L}.getAttribute("mode") === "bandeau"`, "bandeau");
-  await page.cliquer(`document.querySelector('a[href="../"]')`);
-  await page.jusqua(`location.pathname === "/x/films/" && document.querySelector("h1")?.textContent === "Films"`, "page Films chargée sur place");
+  await page.cliquer(`document.querySelector(".mosaune-fil a")`);
+  await page.jusqua(`location.pathname === "/x/films/bibliotheque" && document.querySelector("h1")?.textContent === "Films"`, "page Films chargée sur place");
   verifier((await page.eval(`window.__marque`)) === "même document", "la page n’a pas été rechargée");
   const t5 = await page.eval(`${V}.currentTime`);
   await page.jusqua(`!${V}.paused && ${V}.currentTime > ${t5} + 0.3`, "la vidéo continue dans le bandeau");
@@ -287,7 +287,7 @@ async function parcours(page) {
   await page.touche("Escape");
   await page.jusqua(`${L}.getAttribute("mode") === "bandeau"`, "Échap : bandeau");
   await page.eval(`history.back()`);
-  await page.jusqua(`location.pathname === "/x/films/" && document.querySelector("h1")?.textContent === "Films"`, "retour arrière sur place");
+  await page.jusqua(`location.pathname === "/x/films/bibliotheque" && document.querySelector("h1")?.textContent === "Films"`, "retour arrière sur place");
   verifier(await page.eval(`!${V}.paused && window.__marque === "même document"`), "la vidéo continue après le retour arrière");
 
   // Un thème peut changer la disposition des commandes.
@@ -347,7 +347,7 @@ async function formulaireIncertain(page) {
   await page.jusqua(`document.querySelector(".mosaune-avis")`, "avis après une réponse perdue");
   await attendre(800);
   verifier(envois === 1 && traitees === 1, "la demande a été traitée une seule fois", { envois, traitees });
-  verifier(await page.eval(`location.pathname === "/x/films/" && ${intact}`), "la page et la vidéo restent en place");
+  verifier(await page.eval(`location.pathname === "/x/films/bibliotheque" && ${intact}`), "la page et la vidéo restent en place");
   await page.capture("4-avis");
   // Vérifier recharge la page sans rien renvoyer.
   await page.cliquer(`document.querySelector('[data-mosaune-avis="verifier"]')`);

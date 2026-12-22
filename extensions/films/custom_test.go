@@ -63,7 +63,7 @@ func TestCustomize(t *testing.T) {
 		}
 	}
 	// The list shows and sorts the new title: Zorro is now last.
-	_, list := get(t, run, "/")
+	_, list := get(t, run, "/bibliotheque")
 	if !strings.Contains(list, `<span class="mosaune-carte-titre">Zorro</span><span class="mosaune-carte-annee">1998</span></a></li>`+"\n</ul>") {
 		t.Fatal(list)
 	}
@@ -72,13 +72,13 @@ func TestCustomize(t *testing.T) {
 	if w.Code != http.StatusSeeOther {
 		t.Fatal(w.Code, w.Body.String())
 	}
-	if _, list = get(t, run, "/"); !strings.Contains(list, `<ul id="films" class="mosaune-grille">`+"\n"+`<li><a class="mosaune-carte" href="fiche/`+id+`">`) {
+	if _, list = get(t, run, "/bibliotheque"); !strings.Contains(list, `<ul id="films" class="mosaune-grille" data-taille="normale">`+"\n"+`<li><a class="mosaune-carte" href="fiche/`+id+`">`) {
 		t.Fatal(list)
 	}
 
 	// The form shown before the second change is refused, not applied.
 	w = post(t, run, "/fiche/"+id+"/modifier", url.Values{"revision": {"1"}, "titre": {"Ancien"}, "tri": {""}, "annee": {""}})
-	if w.Code != http.StatusConflict || !strings.Contains(w.Body.String(), "modifié depuis") || !strings.Contains(w.Body.String(), `href="../../"`) {
+	if w.Code != http.StatusConflict || !strings.Contains(w.Body.String(), "modifié depuis") || !strings.Contains(w.Body.String(), `href="../../" data-icone="retour" data-mosaune-retour`) {
 		t.Fatal(w.Code, w.Body.String())
 	}
 
@@ -206,7 +206,7 @@ func TestExternalPage(t *testing.T) {
 	for _, want := range []string{
 		`<script type="module" src="/x/tmdb/fiche.js"></script>`,
 		`<div id="fiche-en-ligne" data-mosaune-fiche-film data-reference="603" data-externe="./" aria-live="polite"></div>`,
-		`<a href="../" data-icone="retour">Films</a>`,
+		`<a href="../" data-icone="retour" data-mosaune-retour>Films</a>`,
 	} {
 		if !strings.Contains(body, want) {
 			t.Fatalf("missing %s in\n%s", want, body)
@@ -235,7 +235,7 @@ func TestPersonPage(t *testing.T) {
 		`<script type="module" src="/x/tmdb/fiche.js"></script>`,
 		`<div id="fiche-en-ligne" data-mosaune-fiche-personne data-reference="502" aria-live="polite"></div>`,
 		`<span class="mosaune-attente" data-mosaune-attente role="status">`,
-		`<a href="../" data-icone="retour">Films</a>`,
+		`<a href="../" data-icone="retour" data-mosaune-retour>Films</a>`,
 		`<div class="mosaune-fiche-suite" data-mosaune-fiche-suite></div>`,
 	} {
 		if !strings.Contains(body, want) {
@@ -289,8 +289,8 @@ func TestPostersAndNotifications(t *testing.T) {
 	posterFilm = id
 	t.Cleanup(func() { posterFilm = "" })
 	run, _ := start(t, extension.Env{Media: media, Services: player{}})
-	_, list := get(t, run, "/")
-	if !strings.Contains(list, `href="fiche/`+id+`"><span class="mosaune-jaquette" data-teinte="`) || !strings.Contains(list, `aria-hidden="true"><img src="/x/tmdb/affiche/w342/a.jpg" alt="" loading="lazy"></span>`) || strings.Count(list, "<img") != 1 {
+	_, list := get(t, run, "/bibliotheque")
+	if !strings.Contains(list, `href="fiche/`+id+`"><span class="mosaune-jaquette" data-teinte="`) || !strings.Contains(list, `aria-hidden="true"><img src="/x/tmdb/affiche/w342/a.jpg" alt="" loading="lazy" decoding="async"></span>`) || strings.Count(list, "<img") != 1 {
 		t.Fatal(list)
 	}
 	_, body := get(t, run, "/fiche/"+id+"?etat=enregistre")

@@ -65,9 +65,14 @@ type running struct {
 	films   []Film // as indexed, sorted by folder title
 	byID    map[string]int
 	custom  savedCustom
-	shown   []shown // films with the user's changes, in the order of the list
+	shown   []shown              // films with the user's changes, in the order of the list
+	keys    []string             // sort keys of shown
+	added   map[string]addedFilm // replaced, never changed in place; nil before the first scan
 	scanned time.Time
 	problem string
+
+	scan        sync.Mutex // one scan at a time
+	addedBroken bool       // ajouts.json unreadable: kept as it is
 }
 
 func (f films) Start(env extension.Env) (extension.Running, error) {
@@ -77,7 +82,15 @@ func (f films) Start(env extension.Env) (extension.Running, error) {
 		return nil, err
 	}
 	r.custom = custom
-	r.mux.HandleFunc("GET /{$}", r.list)
+	added, _, err := r.loadAdded()
+	if err != nil {
+		// The films stay available, without these dates.
+		r.addedBroken = true
+		env.Log.Printf("dates d’ajout : %v", err)
+	}
+	r.added = added
+	r.mux.HandleFunc("GET /{$}", r.discover)
+	r.mux.HandleFunc("GET /bibliotheque", r.library)
 	r.mux.HandleFunc("GET /fiche/{id}", r.detail)
 	r.mux.HandleFunc("POST /fiche/{id}/modifier", r.customize)
 	r.mux.HandleFunc("POST /fiche/{id}/retablir", r.restore)
@@ -94,6 +107,8 @@ func (f films) Start(env extension.Env) (extension.Running, error) {
 // ctx is cancelled (the extension is being removed), it stops without
 // writing anything and returns false.
 func (r *running) index(ctx context.Context) bool {
+	r.scan.Lock()
+	defer r.scan.Unlock()
 	var found []Film
 	var problem string
 	now := time.Now().UTC()
@@ -123,6 +138,8 @@ func (r *running) index(ctx context.Context) bool {
 	if ctx.Err() != nil {
 		return false
 	}
+	// Before the index: it tells which films were there already.
+	r.noteAdded(found, now)
 	if err := r.save(savedIndex{Format: 1, Scanned: now, Films: found}); err != nil {
 		r.env.Log.Printf("index : %v", err)
 		if problem == "" {
@@ -162,7 +179,11 @@ func (r *running) refresh() {
 		}
 	}
 	sortShown(out)
-	r.shown = out
+	keys := make([]string, len(out))
+	for i := range out {
+		keys[i] = SortKey(out[i].SortTitle)
+	}
+	r.shown, r.keys = out, keys
 	if r.env.Catalog != nil {
 		r.env.Catalog.Publish(items)
 	}
@@ -237,30 +258,8 @@ func (r *running) reindex(w http.ResponseWriter, req *http.Request) {
 		return
 	}
 	// Relative to the page, whatever prefix the kernel mounts us under.
-	w.Header().Set("Location", "./")
+	w.Header().Set("Location", "bibliotheque")
 	w.WriteHeader(http.StatusSeeOther)
-}
-
-func (r *running) list(w http.ResponseWriter, req *http.Request) {
-	r.mu.RLock()
-	data := struct {
-		Shell   extension.Shell
-		Films   []shown
-		Scanned string
-		Problem string
-		Images  map[string]string // posters given by the details source
-	}{extension.NewShell(req, r.env.Services, "Films"), r.shown, formatTime(r.scanned), r.problem, map[string]string{}}
-	r.mu.RUnlock()
-	// Asked without the lock: the source answers from its own state.
-	if r.env.Services != nil {
-		for _, f := range data.Films {
-			if img := r.env.Services.Image(req.Context(), extID+"/"+f.ID); img != "" {
-				data.Images[f.ID] = img
-			}
-		}
-	}
-	w.Header().Set("Content-Type", "text/html; charset=utf-8")
-	_ = listTemplate.Execute(w, data)
 }
 
 // Fixed messages after a change: nothing typed by the user is echoed. The
@@ -503,35 +502,6 @@ func teinte(id string) int {
 
 var funcs = template.FuncMap{"teinte": teinte}
 
-// The pages use the kernel's shell and theme classes (docs/themes.md). Links
-// to Films' own pages are relative so they work under any prefix.
-var listTemplate = extension.Page("list", funcs, `
-{{- template "debut" .Shell}}
-<header class="mosaune-entete">
-<div>
-<h1>Films</h1>
-{{- if .Films}}
-<p id="count" class="mosaune-discret">{{len .Films}} film(s){{with .Scanned}}, index du {{.}}{{end}}.</p>
-{{- else}}
-<p id="count" class="mosaune-discret">Aucun film trouvé{{with .Scanned}} (index du {{.}}){{end}}.</p>
-{{- end}}
-</div>
-<form method="post" action="reindex"><button type="submit" class="mosaune-bouton">Réindexer</button></form>
-</header>
-{{- with .Problem}}
-<p class="mosaune-alerte mosaune-bloc"><strong>Problème :</strong> {{.}}</p>
-{{- end}}
-{{- if .Films}}
-<ul id="films" class="mosaune-grille">
-{{- range .Films}}
-<li><a class="mosaune-carte" href="fiche/{{.ID}}"><span class="mosaune-jaquette" data-teinte="{{teinte .ID}}" aria-hidden="true">{{$img := index $.Images .ID}}{{if $img}}<img src="{{$img}}" alt="" loading="lazy">{{else}}{{.Title}}{{end}}</span><span class="mosaune-carte-titre">{{.Title}}</span>{{if .Year}}<span class="mosaune-carte-annee">{{.Year}}</span>{{end}}</a></li>
-{{- end}}
-</ul>
-{{- else}}
-<p class="mosaune-panneau">Rangez chaque film dans un dossier « Titre (Année) » du dossier médias, puis réindexez.</p>
-{{- end}}
-{{- template "fin" .Shell}}`)
-
 // The poster and the round button both start the film. Addresses start
 // from .Base, the folder of the film pages, because the page is also shown
 // at the address of its forms after a refusal.
@@ -540,7 +510,7 @@ var detailTemplate = extension.Page("detail", funcs, `
 {{- template "debut" .Shell}}
 <article class="mosaune-fiche">
 <div class="mosaune-fiche-fond" data-mosaune-fiche-fond aria-hidden="true"></div>
-<p class="mosaune-fil"><a href="{{.Base}}../" data-icone="retour">Films</a></p>
+<p class="mosaune-fil"><a href="{{.Base}}../" data-icone="retour" data-mosaune-retour>Films</a></p>
 {{- with .Message}}
 <p id="message" class="mosaune-alerte mosaune-fiche-avis" role="status" data-mosaune-notification="info" data-mosaune-retirer="etat">{{.}}</p>
 {{- end}}
@@ -634,7 +604,7 @@ var externalTemplate = extension.Page("external", funcs, `
 {{- template "debut" .Shell}}
 <article class="mosaune-fiche">
 <div class="mosaune-fiche-fond" data-mosaune-fiche-fond aria-hidden="true"></div>
-<p class="mosaune-fil"><a href="../" data-icone="retour">Films</a></p>
+<p class="mosaune-fil"><a href="../" data-icone="retour" data-mosaune-retour>Films</a></p>
 <div class="mosaune-fiche-affiche">
 <span class="mosaune-jaquette" data-teinte="{{.Tint}}" data-mosaune-fiche-affiche></span>
 </div>
@@ -657,7 +627,7 @@ var externalTemplate = extension.Page("external", funcs, `
 var personTemplate = extension.Page("person", funcs, `
 {{- template "debut" .Shell}}
 <article class="mosaune-fiche mosaune-fiche-personne">
-<p class="mosaune-fil"><a href="../" data-icone="retour">Films</a></p>
+<p class="mosaune-fil"><a href="../" data-icone="retour" data-mosaune-retour>Films</a></p>
 {{- with .Message}}
 <p id="message" class="mosaune-alerte mosaune-fiche-avis" role="status" data-mosaune-notification="info" data-mosaune-retirer="etat">{{.}}</p>
 {{- end}}

@@ -1,0 +1,104 @@
+package films
+
+import "mosaune/internal/extension"
+
+// The two pages of the section. Their links are relative, so that they work
+// under any prefix. A card is the same in a grid and in a row.
+const cardTemplate = `{{define "carte"}}<a class="mosaune-carte" href="{{.Href}}"><span class="mosaune-jaquette" data-teinte="{{.Tint}}" aria-hidden="true">{{if .Image}}<img src="{{.Image}}" alt="" loading="lazy" decoding="async">{{else}}{{.Title}}{{end}}</span><span class="mosaune-carte-titre">{{.Title}}</span>{{if .Year}}<span class="mosaune-carte-annee">{{.Year}}</span>{{end}}</a>{{end}}
+{{- define "tete"}}
+<header class="mosaune-entete">
+<h1>Films</h1>
+{{template "pages" .Tabs}}
+</header>
+{{- with .Problem}}
+<p class="mosaune-alerte mosaune-bloc"><strong>Problème :</strong> {{.}}</p>
+{{- end}}
+{{- end}}
+{{- define "vide"}}
+<div class="mosaune-panneau">
+<p>Rangez chaque film dans un dossier « Titre (Année) » du dossier médias, puis réindexez.</p>
+<form method="post" action="reindex"><button type="submit" class="mosaune-bouton">Réindexer</button></form>
+</div>
+{{- end}}`
+
+var discoverTemplate = extension.Page("discover", funcs, cardTemplate+`
+{{- template "debut" .Shell}}
+{{- template "tete" .}}
+{{- range .Rows}}
+<section class="mosaune-section" aria-labelledby="titre-{{.ID}}">
+<div class="mosaune-section-tete"><h2 id="titre-{{.ID}}">{{.Title}}</h2>{{if .More}}<a href="{{.More}}">Tout voir<span class="mosaune-invisible"> : {{.Title}}</span></a>{{end}}</div>
+<ul id="rangee-{{.ID}}" class="mosaune-rangee mosaune-rangee-affiches">
+{{- range .Cards}}
+<li class="mosaune-suggestion"{{if .Absent}} data-absent{{end}}>{{template "carte" .}}</li>
+{{- end}}
+</ul>
+</section>
+{{- else}}
+<p id="count" class="mosaune-discret">Aucun film trouvé.</p>
+{{- template "vide"}}
+{{- end}}
+{{- template "fin" .Shell}}`)
+
+var libraryTemplate = extension.Page("library", funcs, cardTemplate+`
+{{- template "debut" .Shell}}
+{{- template "tete" .}}
+{{- if .Total}}
+<form method="get" action="bibliotheque" class="mosaune-filtres" data-mosaune-auto aria-label="Affichage et filtres">
+<input type="hidden" name="garder" value="1">
+<input type="hidden" name="tri-affiche" value="{{.Display.Sort}}">
+<input type="hidden" name="ordre" value="{{.Display.Order}}">
+<div class="mosaune-filtres-ligne">
+<p id="count" role="status">{{.Count}} film(s){{if ne .Count .Total}} <span class="mosaune-discret">sur {{.Total}}</span>{{end}}</p>
+<label><span>Trier par</span> <select name="tri">
+{{- range .Sorts}}<option value="{{.Value}}"{{if eq .Value $.Display.Sort}} selected{{end}}>{{.Title}}</option>{{end -}}
+</select></label>
+<a class="mosaune-bouton" id="ordre" href="{{.Reverse}}">{{if .Reversed}}<span aria-hidden="true">↓</span> Décroissant{{else}}<span aria-hidden="true">↑</span> Croissant{{end}}<span class="mosaune-invisible"> : inverser l’ordre</span></a>
+<label><span>Affiches</span> <select name="taille">
+{{- range .Sizes}}<option value="{{.Value}}"{{if eq .Value $.Display.Size}} selected{{end}}>{{.Title}}</option>{{end -}}
+</select></label>
+</div>
+{{- if .Filters}}
+<details class="mosaune-filtres-choix"{{if .Chips}} open{{end}}>
+<summary data-icone="filtre">Filtres{{with .Chips}} ({{len .}}){{end}}</summary>
+<div class="mosaune-filtres-champs">
+{{- range .Filters}}
+<label><span>{{.Title}}</span> <select name="{{.Name}}"><option value="">{{.All}}</option>
+{{- if .More}}<optgroup label="Les plus présents">{{end}}
+{{- range .Options}}<option value="{{.Value}}"{{if .Selected}} selected{{end}}>{{.Title}} ({{.Count}})</option>{{end}}
+{{- if .More}}</optgroup>{{end -}}
+</select></label>
+{{- end}}
+</div>
+</details>
+{{- end}}
+<noscript><button type="submit" class="mosaune-bouton">Appliquer</button></noscript>
+</form>
+{{- if .Chips}}
+<ul class="mosaune-puces" aria-label="Filtres actifs">
+{{- range .Chips}}
+<li><a class="mosaune-puce" data-icone="fermer" href="{{.Href}}"><span class="mosaune-invisible">Retirer le filtre </span>{{.Title}} : {{.Name}}</a></li>
+{{- end}}
+<li><a id="reinitialiser" href="{{.Reset}}">Réinitialiser les filtres</a></li>
+</ul>
+{{- end}}
+{{- if .Cards}}
+<ul id="films" class="mosaune-grille" data-taille="{{.Display.Size}}">
+{{- range .Cards}}
+<li>{{template "carte" .}}</li>
+{{- end}}
+</ul>
+{{- with .Next}}
+<p class="mosaune-suite" data-mosaune-suite="films"><a class="mosaune-bouton" href="{{.}}">Afficher la suite</a></p>
+{{- end}}
+{{- else}}
+<p class="mosaune-panneau">Aucun film ne répond à ces filtres.</p>
+{{- end}}
+<div class="mosaune-pied-liste">
+<p class="mosaune-discret">{{with .Scanned}}Index du {{.}}.{{end}}</p>
+<form method="post" action="reindex"><button type="submit" class="mosaune-bouton">Réindexer</button></form>
+</div>
+{{- else}}
+<p id="count" class="mosaune-discret">Aucun film trouvé{{with .Scanned}} (index du {{.}}){{end}}.</p>
+{{- template "vide"}}
+{{- end}}
+{{- template "fin" .Shell}}`)
