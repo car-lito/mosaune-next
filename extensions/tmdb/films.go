@@ -198,24 +198,56 @@ func (r *running) resolve(ctx context.Context, every time.Duration) {
 	r.publishPeople()
 	r.saveSummary()
 	t.Reset(9 * time.Second)
+	failures := 0
 	for {
 		select {
 		case <-ctx.Done():
 			return
 		case <-t.C:
+		case <-r.wake:
+			// Another key or region: what failed before may work now.
+			failures = 0
 		}
+		r.failed.Store(false)
 		// The actors known from the saved details, even without a key.
 		r.publishPeople()
 		pause := r.resolvePass(ctx)
-		if pause == 0 && ctx.Err() == nil {
+		// A few calls a day: before the details, which can take long.
+		r.listsPass(ctx, time.Now())
+		if pause == 0 && !r.failed.Load() && ctx.Err() == nil {
 			pause = r.prefetchPass(ctx)
 		}
 		r.publishPeople()
 		r.saveSummary()
-		if pause < every {
-			pause = every
+		if r.failed.Load() {
+			failures++
+		} else {
+			failures = 0
 		}
-		t.Reset(pause)
+		t.Reset(max(pause, retryAfter(every, failures, maxRetry)))
+	}
+}
+
+// maxRetry is the longest wait between two passes while TMDB is down.
+const maxRetry = 30 * time.Minute
+
+// retryAfter is the wait before asking again after that many failures in a
+// row: first, then twice as long each time, up to most.
+func retryAfter(first time.Duration, failures int, most time.Duration) time.Duration {
+	wait := first
+	for range failures - 1 {
+		if wait *= 2; wait >= most {
+			return max(first, most)
+		}
+	}
+	return wait
+}
+
+// poke makes the background work start again now.
+func (r *running) poke() {
+	select {
+	case r.wake <- struct{}{}:
+	default:
 	}
 }
 
@@ -255,9 +287,11 @@ func (r *running) resolvePass(ctx context.Context) time.Duration {
 		case errors.Is(err, errNotFound):
 			found = searchResult{}
 		case errors.Is(err, errBusy):
+			r.failed.Store(true)
 			return time.Minute
 		case err != nil:
-			// Refused key, network: tried again at the next pass.
+			// Refused key, network: tried again at a later pass.
+			r.failed.Store(true)
 			return 0
 		}
 		if _, ok := r.setAuto(e, st.Revision, s.rev, found, false); !ok && s.ctx.Err() != nil {
@@ -291,10 +325,9 @@ func (r *running) prefetchPass(ctx context.Context) time.Duration {
 }
 
 // prefetch saves the details of the matched films that have none yet, or
-// only in the former format without the identifiers of people: the actors
-// of the library are then known for the search and the pages of people
-// without opening each film. It stops at the first failure, tried again at
-// the next pass.
+// only in a former format: the actors, themes and sagas of the library are
+// then known without opening each film. It stops at the first failure, tried
+// again at a later pass; a film TMDB no longer has is only skipped.
 func (r *running) prefetch(c context.Context) time.Duration {
 	byID, _ := r.library()
 	ids := make([]int, 0, len(byID))
@@ -315,9 +348,14 @@ func (r *running) prefetch(c context.Context) time.Duration {
 		switch {
 		case c.Err() != nil:
 			return 0
+		case errors.Is(err, errNotFound):
+			r.credits.markCurrent(id)
+			continue
 		case errors.Is(err, errBusy):
+			r.failed.Store(true)
 			return time.Minute
 		case err != nil || note != "":
+			r.failed.Store(true)
 			return 0
 		}
 		r.credits.remember(d)

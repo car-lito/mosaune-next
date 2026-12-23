@@ -71,6 +71,8 @@ type running struct {
 	scanned time.Time
 	problem string
 
+	day dayLists // lists of the source shown today (cinema.go)
+
 	scan         sync.Mutex // one scan at a time
 	addedBroken  bool       // ajouts.json unreadable: kept as it is
 	addedUnsaved bool       // the last write of ajouts.json failed; held with scan

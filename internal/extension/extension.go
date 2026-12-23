@@ -205,6 +205,10 @@ type Services interface {
 	// does not have, every result checked like those of a search. It must not
 	// be called from Start.
 	Suggest(ctx context.Context, kind string, limit int) []Result
+	// Lists gathers what the running Listers hold, every item checked like
+	// the results of a search, one list of each ID. It must not be called
+	// from Start.
+	Lists(ctx context.Context, kind string) []List
 	// Sources lists the running Searchers, for the search filters.
 	Sources() []Source
 }

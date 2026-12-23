@@ -126,7 +126,7 @@ func (f *fakeTMDB) serve(w http.ResponseWriter, r *http.Request) {
 		}
 	case "/3/movie/42", "/3/movie/43":
 		f.movies.Add(1)
-		if q.Get("append_to_response") != "credits,recommendations,similar,images" || q.Get("include_image_language") != "fr,en,null" {
+		if q.Get("append_to_response") != "credits,recommendations,similar,images,keywords" || q.Get("include_image_language") != "fr,en,null" {
 			http.Error(w, "paramètres", 400)
 			return
 		}
@@ -159,6 +159,7 @@ func (*services) Provider(c string) (string, bool) {
 func (*services) Navigation() []extension.NavEntry                         { return nil }
 func (*services) Image(context.Context, string) string                     { return "" }
 func (*services) Facts(context.Context, string) map[string]extension.Facts { return nil }
+func (*services) Lists(context.Context, string) []extension.List           { return nil }
 func (*services) Suggest(context.Context, string, int) []extension.Result  { return nil }
 
 // CommitEntry runs commit while the entry is at version, the index locked.

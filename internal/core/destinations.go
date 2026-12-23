@@ -4,6 +4,7 @@ import (
 	"net/url"
 	"strconv"
 	"strings"
+	"time"
 	"unicode"
 	"unicode/utf8"
 
@@ -168,6 +169,9 @@ func checkResult(r extension.Result) (extension.Result, bool) {
 	}
 	if r.Year < 0 || r.Year > 9999 {
 		r.Year = 0
+	}
+	if _, err := time.Parse(time.DateOnly, r.Released); err != nil {
+		r.Released = ""
 	}
 	if r.Kind != "" && !extension.ValidKind(r.Kind) {
 		r.Kind = ""

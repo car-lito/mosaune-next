@@ -12,7 +12,12 @@ import { attendre, ouvrir } from "./cdp.mjs";
 import { preparer } from "./serveur.mjs";
 
 const serveurs = preparer();
-const [petite, grande] = await Promise.all([serveurs.demarrer("-films", "2", "-sans-faits"), serveurs.demarrer("-films", "1000")]);
+const [petite, grande, deux, cinema] = await Promise.all([
+  serveurs.demarrer("-films", "2", "-sans-faits"),
+  serveurs.demarrer("-films", "1000"),
+  serveurs.demarrer("-films", "1", "-cinema"),
+  serveurs.demarrer("-films", "1000", "-cinema"),
+]);
 const { page, fermer } = await ouvrir("Accueil Films", process.argv[2]);
 const captures = process.argv[3];
 
@@ -46,13 +51,13 @@ try {
   const base = grande;
   await page.aller(`${base}/x/films/`);
   const rangees = await page.eval(RANGEES);
-  page.verifier(rangees === "ajouts sorties notes realisateur genre-1 genre-2 genre-3 acteur hasard suggestions", "grande bibliothèque : les rangées prévues", rangees);
+  page.verifier(/^ajouts sorties notes( (genre|acteur|decennie|realisateur|courte|classiques)){4} hasard suggestions$/.test(rangees), "grande bibliothèque : les rangées prévues", rangees);
   page.verifier(await page.eval(`[...document.querySelectorAll("#rangee-suggestions > li")].every((l) => l.hasAttribute("data-absent")) && !document.querySelector("#rangee-ajouts [data-absent]")`), "les films hors bibliothèque sont distingués");
   page.verifier(await page.eval(`[...document.querySelectorAll(".mosaune-rangee img")].every((i) => i.loading === "lazy")`), "images chargées à la demande");
   await capture("decouvrir");
 
   // Retour d’une fiche : page et rangée où on les avait laissées.
-  const GENRE = `document.getElementById("rangee-genre-2")`;
+  const GENRE = `document.getElementById("rangee-hasard")`;
   await page.eval(`(() => { ${GENRE}.scrollIntoView({ block: "center" }); ${GENRE}.scrollLeft = 500; return true; })()`);
   await attendre(400);
   const avant = await page.eval(`({ y: scrollY, x: ${GENRE}.scrollLeft })`);
@@ -72,6 +77,31 @@ try {
   await ouvrirFiche(premiere);
   await page.cliquer(`document.querySelector(".mosaune-fil a")`);
   await revenu("lien « Films »");
+
+  // Avec les listes de cinéma : deux films, puis une grande bibliothèque.
+  await page.aller(`${deux}/x/films/`);
+  page.verifier((await page.eval(RANGEES)) === "ajouts cinema prochainement suggestions", "deux films : une page intéressante", await page.eval(RANGEES));
+  page.verifier(await page.eval(`(() => { const c = [...document.querySelectorAll("#rangee-prochainement .mosaune-carte-annee")].map((e) => e.textContent); return c.length === 20 && c.every((t) => /^(1er|\\d+) \\p{L}+$/u.test(t)); })()`), "à venir : date de sortie sous l’affiche", await page.eval(`document.querySelector("#rangee-prochainement .mosaune-carte-annee").textContent`));
+  await capture("decouvrir-deux-films");
+  await page.aller(`${cinema}/x/films/`);
+  const enrichie = await page.eval(RANGEES);
+  page.verifier(enrichie.split(" ").length <= 10 && /^ajouts( saison-\S+){0,2} cinema /.test(enrichie), "grande bibliothèque enrichie : dix rangées au plus", enrichie);
+  page.verifier((await page.eval(`[...document.querySelectorAll(".mosaune-rangee")].filter((r) => r.querySelector("[data-absent]")).length`)) === 3, "trois rangées avec des films extérieurs");
+  page.verifier(await page.eval(`(() => { const l = [...document.querySelectorAll("#rangee-cinema > li")]; const a = l.findIndex((x) => x.hasAttribute("data-absent")); return a > 0 && l.slice(a).every((x) => x.hasAttribute("data-absent") && x.textContent.includes("hors de la bibliothèque")) && l.slice(0, a).every((x) => x.querySelector("a").pathname.includes("/fiche/") && !x.textContent.includes("hors de")); })()`), "au cinéma : films du serveur d’abord, les autres annoncés");
+  page.verifier(await page.eval(`(() => { const h = [...document.querySelectorAll("[data-absent] a")].map((a) => a.href); return new Set(h).size === h.length; })()`), "un film extérieur une seule fois");
+  await capture("decouvrir-enrichi");
+  const contenu = `[...document.querySelectorAll(".mosaune-rangee a")].map((a) => a.href).join()`;
+  const memes = await page.eval(contenu);
+  await page.aller(`${cinema}/x/films/`);
+  page.verifier((await page.eval(contenu)) === memes, "même page à la visite suivante");
+  await page.eval(`fetch("/x/faux/listes", { method: "POST" }).then((r) => r.ok)`);
+  await page.aller(`${cinema}/x/films/`);
+  page.verifier(await page.eval(`document.querySelector("#rangee-cinema [data-absent] a").pathname.includes("/externe/3")`), "région ou clé changée : nouvelles listes aussitôt");
+  await ecran(375, 740, true);
+  await page.aller(`${cinema}/x/films/`);
+  await sansDebord("téléphone, Découvrir enrichi");
+  await capture("telephone-enrichi");
+  await ecran(1280, 800);
 
   // 3. Bibliothèque : tri, filtres, préférences.
   page.verifier(!(await page.eval(`document.querySelector("main").textContent.includes("Tout voir")`)), "Découvrir : pas de lien Tout voir");

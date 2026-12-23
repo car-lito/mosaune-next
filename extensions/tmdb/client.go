@@ -31,6 +31,7 @@ const (
 	maxSuggestions = 12                    // films suggested under the details
 	maxImages      = 30                    // images of each kind offered in the edit window
 	maxCrew        = 6                     // people kept for each job
+	maxKeywords    = 60                    // keywords kept of a film
 	minGap         = 50 * time.Millisecond // TMDB allows about 50 requests per second
 )
 
@@ -215,7 +216,10 @@ type Details struct {
 	Countries     []named `json:"production_countries"`
 	Companies     []named `json:"production_companies"`
 	Collection    *named  `json:"belongs_to_collection"`
-	Credits       struct {
+	Keywords      struct {
+		List []named `json:"keywords"`
+	} `json:"keywords"`
+	Credits struct {
 		// ID is the TMDB person: it tells two people of the same name apart
 		// (0 in the details saved before 0.13.0).
 		Cast []struct {
@@ -248,7 +252,12 @@ type Details struct {
 	} `json:"images"`
 }
 
+// named is a genre, a studio, a collection or a keyword, with its TMDB
+// identifier, or a country, with its code; both unknown in the details saved
+// before 0.15.2.
 type named struct {
+	ID   int    `json:"id,omitempty"`
+	Code string `json:"iso_3166_1,omitempty"`
 	Name string `json:"name"`
 }
 
@@ -338,7 +347,7 @@ func (c *client) details(ctx context.Context, key Key, id int) (Details, error) 
 	var d Details
 	params := url.Values{
 		"language":               {language},
-		"append_to_response":     {"credits,recommendations,similar,images"},
+		"append_to_response":     {"credits,recommendations,similar,images,keywords"},
 		"include_image_language": {imageLanguages},
 	}
 	if err := c.get(ctx, key, fmt.Sprintf("/3/movie/%d", id), params, &d); err != nil {
@@ -461,6 +470,7 @@ func trim(d *Details) {
 		}
 	}
 	d.Credits.Crew = crew
+	d.Keywords.List = d.Keywords.List[:min(len(d.Keywords.List), maxKeywords)]
 	d.Images.Posters = images(d.Images.Posters)
 	d.Images.Backdrops = images(d.Images.Backdrops)
 	d.Images.Logos = images(d.Images.Logos)

@@ -21,9 +21,14 @@ type Searcher interface {
 
 // Result is one result of a Searcher.
 type Result struct {
-	Title string
-	Year  int    // 0 when unknown
-	Kind  string // KindFilm…
+	// ID identifies the thing for its source, qualified by it ("tmdb:42"),
+	// "" when it does not say. Of a Suggest or a List, the kernel drops an ID
+	// qualified otherwise.
+	ID       string
+	Title    string
+	Year     int    // 0 when unknown
+	Released string // "2026-03-04", "" when unknown
+	Kind     string // KindFilm…
 	// Href is an address of this server (a path starting with /) or, when
 	// External, an https address of another site, opened in a new tab.
 	Href     string

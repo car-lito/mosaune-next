@@ -1,5 +1,18 @@
 # Historique
 
+## 0.15.2 — Découvrir enrichi (en préparation)
+
+Les fiches TMDB enregistrées passent au format 6 et leur résumé au format 2. Les anciennes restent affichées, puis sont redemandées une fois, en arrière-plan. Retour arrière possible vers la 0.15.1 : elle redemande simplement ces fiches à TMDB ; films reconnus, images et noms choisis ne changent pas. Nouveaux fichiers de TMDB : `listes.json` et `reglages.json`, ignorés par la 0.15.1.
+
+- **Au cinéma, Prochainement, Populaires en ce moment** : trois rangées, renouvelées une fois par jour. Les films du serveur passent d’abord ; les autres sont atténués et annoncés aux lecteurs d’écran. Prochainement suit les dates de sortie et les affiche.
+- **Pays des sorties** : à choisir dans les réglages de TMDB, France par défaut.
+- **Saisons** : Noël, Halloween, comédies romantiques, aventures de l’été, en famille, à leurs dates, avec les films de la bibliothèque.
+- **Redécouverte** : de deux à quatre rangées parmi un genre, un acteur, un réalisateur, une décennie, une soirée courte et les classiques. Le choix change chaque jour ou chaque semaine.
+- **Suggestions** : tirées chaque jour parmi les soixante plus proches de la bibliothèque.
+- **Limites** : dix rangées au plus, dont trois avec des films extérieurs. Même page toute la journée.
+- **Panne de TMDB** : les nouvelles tentatives s’espacent, et les dernières listes restent affichées sept jours (quatorze pour les films populaires). Un film retiré de TMDB ne bloque plus la mise à jour des autres.
+- **Contrat** : `extension.Lister` et `Services.Lists` ; `Facts` reçoit identifiant, thèmes, pays, studios et identifiant de collection ; `Result` reçoit identifiant et date de sortie. Les identifiants sont qualifiés par leur source.
+
 ## 0.15.1 — menus déroulants et modes d’affichage
 
 Aucun format de données ne change. L’affichage choisi avec la 0.15.0 est gardé. Retour arrière possible : la 0.15.0 montre des affiches moyennes si la liste avait été choisie.

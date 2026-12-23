@@ -155,6 +155,7 @@ func sortEntries(list []entry, by, order string) {
 type card struct {
 	Title, Href, Image string
 	Year               int
+	Date               string // shown in place of the year: a release to come
 	Tint               int
 	Absent             bool // not in the library
 

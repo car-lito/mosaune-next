@@ -37,13 +37,14 @@ type cached struct {
 
 // cacheFormat 4 keeps the details by TMDB identifier, with the images and
 // the tags of the edit window; 5 adds the TMDB identifier of each person of
-// the credits. A file of format 4 is still shown at once while fresh, and
-// replaced in the background (resolvePass), so that the opening of a page
-// already seen never waits for TMDB. The files of the older formats, kept by
-// title, are no longer read.
+// the credits; 6 adds the keywords, the codes of the countries and the
+// identifiers of the genres, studios and collection. A file of format 4 or 5
+// is still shown at once while fresh, and replaced in the background
+// (prefetch), so that the opening of a page already seen never waits for
+// TMDB. The files of the older formats, kept by title, are no longer read.
 const (
-	cacheFormat    = 5
-	oldCacheFormat = 4
+	cacheFormat    = 6
+	oldCacheFormat = 4 // the oldest still read
 )
 
 func (c cached) fresh(now time.Time) bool {
@@ -58,7 +59,7 @@ func (r *running) readCache(name string) (cached, bool) {
 		return cached{}, false
 	}
 	var c cached
-	if json.Unmarshal(raw, &c) != nil || (c.Format != cacheFormat && c.Format != oldCacheFormat) || c.Details == nil {
+	if json.Unmarshal(raw, &c) != nil || c.Format < oldCacheFormat || c.Format > cacheFormat || c.Details == nil {
 		return cached{}, false
 	}
 	c.Details.fetched = c.Fetched

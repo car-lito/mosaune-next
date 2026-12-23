@@ -196,8 +196,10 @@ func (player) CommitEntry(string, string, func() error) error { return extension
 // facts and suggested stand for a details source.
 func (p player) Facts(context.Context, string) map[string]extension.Facts { return testFacts }
 func (p player) Suggest(context.Context, string, int) []extension.Result  { return testSuggested }
+func (p player) Lists(context.Context, string) []extension.List           { return testLists }
 
 var (
+	testLists     []extension.List
 	testFacts     map[string]extension.Facts
 	testSuggested []extension.Result
 )

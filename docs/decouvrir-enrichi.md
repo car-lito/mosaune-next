@@ -1,6 +1,6 @@
 # Découvrir enrichi (0.15.2)
 
-**État : proposition validée, avec les précisions intégrées ci-dessous. Développement après la publication et l’essai de la 0.15.1.** Règles actuelles : [films.md](films.md#découvrir).
+**État : développé, à relire avant publication. Reste à vérifier avec une vraie réponse de TMDB : les mots-clés reçus avec la fiche (`append_to_response`). Sans eux, seule la rangée de Noël manque.** Règles actuelles : [films.md](films.md#découvrir).
 
 But : une page qui change régulièrement et reste intéressante avec peu de films. Elle ne prétend pas connaître les goûts ni ce qui a été vu : aucun « Pour vous », « Parce que vous avez aimé » ou « À revoir » avant les comptes et le suivi de lecture.
 
@@ -20,8 +20,9 @@ type Lister interface {
 	Lists(ctx context.Context, kind string) []List
 }
 type List struct {
-	ID      string    // "a-l-affiche", "a-venir", "populaires"
-	Region  string    // "FR", "" when the list has none
+	ID         string // "a-l-affiche", "a-venir", "populaires"
+	Region     string // "FR", "" when the list has none
+	Generation string // changes when a list shown must be dropped at once
 	Fetched time.Time // Films leaves out a list too old to be true
 	Items   []Result  // in the order of the source, with their release date
 }
@@ -35,13 +36,14 @@ type List struct {
 
 | Rangée | Source | Renouvellement |
 |---|---|---|
-| Au cinéma | TMDB `discover/movie` : `region`, `with_release_type=2\|3`, sortie dans les 45 derniers jours | 24 h |
+| Au cinéma | TMDB `discover/movie` : `region`, `with_release_type=3\|2`, sortie dans les 45 derniers jours | 24 h |
 | Prochainement | même appel, sortie de demain à 60 jours | 24 h |
 | Populaires en ce moment | TMDB `movie/popular` | 24 h |
 | Saisons, redécouverte | fiches déjà enregistrées (`Facts`) | aucun appel |
 
 - **`discover` plutôt que `now_playing` et `upcoming`** : TMDB décrit ces deux services comme un `discover` tout prêt, dont il choisit les dates. L’appel direct fixe la période et la région.
 - **Dates de la région** : sans date connue pour le pays, TMDB peut revenir à la date de sortie d’origine. Un film dont la date reçue sort de la période est écarté.
+- **`3\|2` et non `2\|3`** : TMDB donne la date du premier type écrit ; celle de la sortie nationale est plus utile que celle d’une sortie limitée.
 - **Région** : réglage de la page TMDB, code de pays à deux lettres (ISO 3166-1), France par défaut car les textes sont demandés en français. Formulaire habituel : champ déclaré, valeur inconnue refusée, révision vérifiée. Changer de région écarte les listes de l’ancienne.
 - **Mots-clés** : ils servent à reconnaître un film de Noël, que ni le genre ni le titre ne donnent sûrement. À demander avec la fiche (`append_to_response`), sans appel de plus par film. **À vérifier avec une vraie réponse avant de coder** : la documentation lue ne nomme pas ce cas. Aucun appel supplémentaire systématique par film : si la vérification échoue, la solution est à revoir, sans passer par `movie/{id}/keywords` pour toute la bibliothèque.
 - **Un seul changement de format** : les fiches passeraient au format 6 avec mots-clés, pays, studios et identifiant de collection. La 0.16.0 a besoin des trois derniers ; la bibliothèque ne serait redemandée qu’une fois. Les anciennes fiches restent lues et affichées jusqu’à leur renouvellement. Le résumé (`resume-films.json`) doit aussi être invalidé : sinon ses anciennes entrées cacheraient les données nouvelles.
@@ -53,8 +55,9 @@ type List struct {
 - Un fichier, `listes.json`, écrit en une fois, avec format, région et date. Absent ou illisible, il est refait.
 - Échec : la liste précédente reste. Le délai avant un nouvel essai s’allonge à chaque échec de suite, jusqu’à un plafond, et revient au départ après une réussite : une panne ne provoque pas un appel à chaque passage.
 - Changement de région ou de clé : listes enregistrées, listes gardées en mémoire pour la journée et réponses encore en vol sont toutes écartées. Une réponse n’est acceptée que si région et clé sont encore celles de sa demande, vérifiées au moment d’écrire.
+- Attente après une panne : 5 minutes, puis le double à chaque échec, 6 heures au plus. Pour la reconnaissance des films et les fiches : de 3 à 30 minutes. Changer de clé ou de région relance aussitôt.
 - Âge maximal : une liste de sorties de plus de 7 jours n’est plus montrée ; « Populaires » après 14 jours. Les conditions de TMDB interdisent de garder ses données plus de 6 mois : ces durées en sont loin.
-- Clé retirée : plus d’appel, et les listes s’effacent de la page au même terme.
+- Clé retirée : plus d’appel, et les listes disparaissent aussitôt.
 - Le renouvellement des fiches au format 6 suit le rythme actuel (0,4 s entre deux films, soit environ 7 minutes pour 1 000 films, réponses non comptées). Les anciennes fiches restent affichées pendant ce temps.
 
 ## Rangées et règles
@@ -69,7 +72,7 @@ Ordre de la page, chaque ligne étant masquée si elle n’a pas assez de conten
 6. **Prochainement**, puis **Populaires en ce moment**.
 7. **Au hasard**, puis **À découvrir, hors de votre bibliothèque**.
 
-Dix rangées au plus.
+Dix rangées au plus. S’il en faut une de moins, « Au hasard » cède sa place. « À découvrir » tire chaque jour vingt films parmi les soixante premières suggestions.
 
 ### Saisons
 

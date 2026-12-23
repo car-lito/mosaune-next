@@ -2,18 +2,17 @@ package films
 
 import (
 	"context"
-	"math/rand/v2"
 	"net/http"
-	"sort"
-	"strconv"
 	"time"
 
 	"mosaune/internal/extension"
 )
 
-// Découvrir: rows of films chosen by the rules of this file. A kind of row is
-// a line of rowKinds: its place there is the default order, and its name is
-// what the choices of the user will be kept under (0.17.0).
+// Découvrir: rows of films chosen by the rules of this file, of cinema.go
+// (films in cinemas and outside the library), seasons.go and rediscover.go.
+// A kind of row is a line of rowKinds: its place there is the default order,
+// and its name is what the choices of the user will be kept under (0.17.0).
+// Nothing here knows what the user has watched or likes, and no title says so.
 type rowKind struct {
 	ID    string
 	build func(h *home) []row
@@ -21,13 +20,15 @@ type rowKind struct {
 
 var rowKinds = []rowKind{
 	{"ajouts", (*home).added},
+	{"saison", (*home).season},
+	{"cinema", func(h *home) []row { return h.outside.cinema }},
 	{"sorties", (*home).released},
 	{"notes", (*home).rated},
-	{"realisateur", (*home).director},
-	{"genres", (*home).genres},
-	{"acteur", (*home).actor},
+	{"redecouverte", (*home).rediscover},
+	{"prochainement", func(h *home) []row { return h.outside.upcoming }},
+	{"populaires", func(h *home) []row { return h.outside.popular }},
 	{"hasard", (*home).random},
-	{"suggestions", (*home).suggested},
+	{"suggestions", func(h *home) []row { return h.outside.suggested }},
 }
 
 type row struct {
@@ -37,10 +38,10 @@ type row struct {
 }
 
 const (
+	maxRows     = 10
 	maxRow      = 20
 	smallRow    = 8 // a library up to this size is shown whole in its first row
 	minRow      = 4 // films a row needs, the first one excepted
-	genreRows   = 3
 	recentYears = 2
 	goodRating  = 7
 	goodVotes   = 50
@@ -49,35 +50,40 @@ const (
 // home is one view of Découvrir. seen counts the films already in a row
 // above, so that the rows do not repeat each other.
 type home struct {
-	r    *running
-	ctx  context.Context
-	now  time.Time
-	all  []entry // in the order of the titles
-	size int
-	seen map[string]bool
-	rand *rand.Rand
+	r       *running
+	ctx     context.Context
+	now     time.Time
+	day     int     // days, and weeks from Monday, since a fixed date
+	week    int     // (period.go)
+	all     []entry // in the order of the titles
+	size    int
+	seen    map[string]bool
+	rows    int // rows made so far
+	outside outsideRows
 }
 
 func (r *running) homeRows(ctx context.Context, all []entry, now time.Time) []row {
-	// The choices that vary do so once a day: coming back from a film finds
-	// the same page.
-	y, m, d := now.Date()
-	h := &home{r: r, ctx: ctx, now: now, all: all, size: rowSize(len(all)), seen: map[string]bool{},
-		rand: rand.New(rand.NewPCG(uint64(y)<<16|uint64(m)<<8|uint64(d), 15))}
+	h := &home{r: r, ctx: ctx, now: now, all: all, size: rowSize(len(all)), seen: map[string]bool{}}
+	h.day, h.week = period(now)
+	h.outside = h.findOutside()
 	var out []row
 	for _, k := range rowKinds {
 		for _, line := range k.build(h) {
-			// A row already made of cards (suggestions) was checked by its rule.
+			// A row already made of cards was checked by its rule.
 			if line.Cards == nil {
 				if !h.worth(line.films, len(out) == 0) {
 					continue
 				}
-				for _, e := range line.films {
-					h.seen[e.ID] = true
-				}
 				line.Cards = r.cards(ctx, line.films)
 			}
+			if len(out) == maxRows {
+				return out
+			}
+			for _, e := range line.films {
+				h.seen[e.ID] = true
+			}
 			out = append(out, line)
+			h.rows = len(out)
 		}
 	}
 	return out
@@ -107,22 +113,6 @@ func (h *home) worth(list []entry, first bool) bool {
 		}
 	}
 	return fresh*2 >= len(list)
-}
-
-// worthFresh is worth(h.fresh(list)), without making the row: asked for
-// every person of the library.
-func (h *home) worthFresh(list []int) bool {
-	if len(list) < minRow {
-		return false
-	}
-	fresh := 0
-	for _, i := range list {
-		if !h.seen[h.all[i].ID] {
-			fresh++
-		}
-	}
-	n := min(len(list), h.size)
-	return min(fresh, n)*2 >= n
 }
 
 func (h *home) top(list []entry) []entry { return list[:min(len(list), h.size)] }
@@ -180,115 +170,12 @@ func (h *home) rated() []row {
 }
 
 func (h *home) random() []row {
+	if h.rows+1+len(h.outside.suggested) > maxRows {
+		return nil // the films outside the library say more
+	}
 	list := append([]entry(nil), h.all...)
-	h.rand.Shuffle(len(list), func(i, j int) { list[i], list[j] = list[j], list[i] })
+	h.shuffle("hasard", h.day, list)
 	return []row{{ID: "hasard", Title: "Au hasard aujourd’hui", films: h.fresh(list)}}
-}
-
-// genres: a few genres among those with enough films, others each day.
-func (h *home) genres() []row {
-	by := map[string][]entry{}
-	for _, e := range h.all {
-		for _, g := range e.Facts.Genres {
-			by[g] = append(by[g], e)
-		}
-	}
-	var names []string
-	for g, list := range by {
-		if len(list) >= minRow {
-			names = append(names, g)
-		}
-	}
-	sort.Strings(names)
-	h.rand.Shuffle(len(names), func(i, j int) { names[i], names[j] = names[j], names[i] })
-	var out []row
-	// Those kept here pass worth: the films they show are counted as seen.
-	taken := map[string]bool{}
-	for _, g := range names {
-		if len(out) == genreRows {
-			break
-		}
-		list := by[g]
-		h.rand.Shuffle(len(list), func(i, j int) { list[i], list[j] = list[j], list[i] })
-		var first, then []entry
-		for _, e := range list {
-			if h.seen[e.ID] || taken[e.ID] {
-				then = append(then, e)
-			} else {
-				first = append(first, e)
-			}
-		}
-		if len(first) < minRow {
-			continue
-		}
-		picked := h.top(append(first, then[:min(len(then), len(first))]...))
-		for _, e := range picked {
-			taken[e.ID] = true
-		}
-		out = append(out, row{ID: "genre-" + strconv.Itoa(len(out)+1), Title: g, films: picked})
-	}
-	return out
-}
-
-func (h *home) actor() []row {
-	return h.person("acteur", "Avec ", func(e *entry) []extension.Named { return e.Facts.Actors })
-}
-
-func (h *home) director() []row {
-	return h.person("realisateur", "Réalisé par ", func(e *entry) []extension.Named { return e.Facts.Directors })
-}
-
-// person picks, for the day, someone with enough films to make a row.
-func (h *home) person(id, title string, of func(*entry) []extension.Named) []row {
-	by := map[string][]int{} // places in h.all
-	names := map[string]string{}
-	for i := range h.all {
-		for _, p := range of(&h.all[i]) {
-			if list := by[p.ID]; len(list) > 0 && list[len(list)-1] == i {
-				continue // credited twice for the same film
-			}
-			by[p.ID] = append(by[p.ID], i)
-			names[p.ID] = p.Name
-		}
-	}
-	var ids []string
-	for p, list := range by {
-		if h.worthFresh(list) {
-			ids = append(ids, p)
-		}
-	}
-	if len(ids) == 0 {
-		return nil
-	}
-	sort.Strings(ids)
-	p := ids[h.rand.IntN(len(ids))]
-	list := make([]entry, 0, len(by[p]))
-	for _, i := range by[p] {
-		list = append(list, h.all[i])
-	}
-	return []row{{ID: id, Title: title + names[p], films: h.fresh(list)}}
-}
-
-// suggested: films the source associates with the library, shown as absent.
-func (h *home) suggested() []row {
-	if h.r.env.Services == nil || len(h.all) == 0 {
-		return nil
-	}
-	found := h.r.env.Services.Suggest(h.ctx, extension.KindFilm, maxRow)
-	if len(found) < minRow {
-		return nil
-	}
-	line := row{ID: "suggestions", Title: "À découvrir, hors de votre bibliothèque"}
-	for _, f := range found {
-		if f.External {
-			continue
-		}
-		line.Cards = append(line.Cards, card{Title: f.Title, Href: f.Href, Image: f.Image, Year: f.Year, Tint: teinte(f.Href), Absent: true})
-	}
-	if len(line.Cards) < minRow {
-		return nil
-	}
-	return []row{line}
 }
 
 func (r *running) discover(w http.ResponseWriter, req *http.Request) {

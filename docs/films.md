@@ -15,19 +15,19 @@ Un onglet n’apparaît qu’avec son contenu.
 
 1. **0.15.0** : navigation, Découvrir et ses premières rangées, Bibliothèque triée et filtrée, dates d’ajout.
 2. **0.15.1** : menus déroulants de Mosaune, quatre modes d’affichage dont la liste, Découvrir sans liens « Tout voir ».
-3. **0.15.2** : Découvrir enrichi (cinéma, saisons, redécouverte), [proposition validée](decouvrir-enrichi.md).
-4. **0.16.0** : Collections (saga par identifiant, affiche, fond, description, films manquants) et Catégories (genres, décennies, années, acteurs, réalisateurs, pays, studios), qui ouvrent la Bibliothèque filtrée. À prévoir : pays, studios et identifiant de collection dans `Facts`, un appel TMDB par collection gardé en cache, donc un nouveau format du cache des fiches.
+3. **0.15.2** : Découvrir enrichi (cinéma, saisons, redécouverte), [règles](decouvrir-enrichi.md).
+4. **0.16.0** : Collections (saga par identifiant, affiche, fond, description, films manquants) et Catégories (genres, décennies, années, acteurs, réalisateurs, pays, studios), qui ouvrent la Bibliothèque filtrée. Pays, studios et identifiant de collection sont déjà dans `Facts` (0.15.2). À prévoir : un appel TMDB par collection, gardé en cache.
 5. **0.17.0** : rangées à afficher, masquer et ordonner, disposition initiale, recommandations plus riches. À prévoir : un fichier de préférences avec révision. Chaque rangée a déjà un nom stable (`rowKinds`).
 
 ## Découvrir
 
-Les règles sont dans `extensions/films/discover.go`, une ligne par type de rangée : ajouts, sorties des deux dernières années, mieux notés (7 sur 10 et 50 votes au moins), un réalisateur, jusqu’à trois genres, un acteur, une sélection au hasard, puis des films hors de la bibliothèque.
+L’ordre des rangées est dans `extensions/films/discover.go` ; les saisons dans `seasons.go`, la redécouverte dans `rediscover.go`, le cinéma et les films hors de la bibliothèque dans `cinema.go`, ce qui dépend de la date dans `period.go`. Règles détaillées : [decouvrir-enrichi.md](decouvrir-enrichi.md).
 
-- Une rangée demande au moins 4 films, dont la moitié absents des rangées du dessus. Sinon, elle est masquée. Trois films ne donnent donc qu’une rangée.
+- Une rangée demande au moins 4 films, dont la moitié absents des rangées du dessus. Sinon, elle est masquée. Trois films ne donnent donc qu’une rangée de la bibliothèque ; les rangées de cinéma s’y ajoutent avec TMDB.
 - La longueur des rangées suit la taille de la bibliothèque, de 8 à 20 films.
-- Ce qui varie change une fois par jour : au retour d’une fiche, la page est la même.
+- Ce qui varie change une fois par jour ou par semaine : au retour d’une fiche, la page est la même.
 - Une rangée n’a pas de lien vers une liste complète : trier et filtrer se fait dans la Bibliothèque.
-- Sans source de fiches, restent les ajouts, les sorties (à l’année du dossier) et la sélection au hasard.
+- Sans source de fiches, restent les ajouts, les sorties et une décennie (à l’année du dossier), et la sélection au hasard.
 
 ## Trois dates distinctes
 
@@ -46,6 +46,8 @@ Quatre modes (`taille` dans l’adresse) : petites, moyennes et grandes affiches
 Tri, ordre et mode sont gardés par ce navigateur (cookie `mosaune-films-affichage`, limité à Films) quand ils sont choisis dans la page, pas quand on suit un lien. Les films arrivent par 120. Si le classement change entre deux chargements (titre modifié, note reçue), la liste affichée est reprise en entier, sans doublon ni film oublié.
 
 ## Contrat avec la source
+
+`extension.Lister` : `Lists`, les listes de cinéma que la source garde déjà, demandées par `Services.Lists`. `Generation` change quand une liste montrée doit disparaître aussitôt (autre région, autre clé). Les saisons lisent des thèmes communs (`Facts.Themes`), pas les mots-clés ni les numéros d’une source.
 
 `extension.Informer` : `Facts` (date de sortie, durée, note, genres, collection, réalisation, acteurs) et `Suggest` (éléments hors de la bibliothèque). Films les demande au noyau par `Services.Facts` et `Services.Suggest`, sans connaître la source. La source répond de ce qu’elle garde déjà, sans appel réseau.
 

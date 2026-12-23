@@ -33,6 +33,7 @@ func main() {
 	addr := flag.String("addr", "127.0.0.1:0", "listening address")
 	extra := flag.Int("films", 0, "synthetic films added to the library, known to the source unless -sans-faits")
 	plain := flag.Bool("sans-faits", false, "the source knows nothing of the added films")
+	cinema := flag.Bool("cinema", false, "the source has lists of films in cinemas, and themes for its films")
 	flag.Parse()
 	root, err := os.Getwd()
 	if err != nil {
@@ -73,7 +74,7 @@ func main() {
 	volume := core.OpenInstance(data, build.Version, started)
 	m := core.OpenMedia(media)
 	defer m.Close()
-	exts := core.OpenExtensions(data, m.FS, []extension.Extension{films.New(), lecteur.New(), source{script: script, facts: *extra > 0 && !*plain}})
+	exts := core.OpenExtensions(data, m.FS, []extension.Extension{films.New(), lecteur.New(), source{script: script, facts: *extra > 0 && !*plain, cinema: *cinema}})
 	defer exts.Close()
 	for _, id := range []string{"films", "faux"} {
 		if err := exts.Install(id, started); err != nil {
@@ -98,6 +99,7 @@ func main() {
 type source struct {
 	script []byte
 	facts  bool // knows the added films (-films)
+	cinema bool // has lists (-cinema)
 }
 
 func (source) Manifest() extension.Manifest {
@@ -105,13 +107,16 @@ func (source) Manifest() extension.Manifest {
 }
 
 func (s source) Start(env extension.Env) (extension.Running, error) {
-	return &running{script: s.script, facts: s.facts, env: env}, nil
+	return &running{script: s.script, facts: s.facts, cinema: s.cinema, env: env}, nil
 }
 
 type running struct {
 	script []byte
 	facts  bool
+	cinema bool
 	env    extension.Env
+	// generation of the lists, changed by POST /x/faux/listes.
+	generation atomic.Int64
 	// Pages of people: two homonyms (501, 502) in the synthetic film; with
 	// horsLigne, the part asked to TMDB fails, the rest stays.
 	horsLigne atomic.Bool
@@ -155,6 +160,8 @@ func (r *running) ServeHTTP(w http.ResponseWriter, req *http.Request) {
 		w.Write(pixel)
 	case req.Method == http.MethodPost && req.URL.Path == "/logo":
 		r.logo.Store(req.URL.Query().Get("oui") == "1")
+	case req.Method == http.MethodPost && req.URL.Path == "/listes":
+		r.generation.Add(1)
 	case req.Method == http.MethodPost && req.URL.Path == "/mode":
 		q := req.URL.Query()
 		ms, _ := strconv.ParseInt(q.Get("lent"), 10, 64)
@@ -328,7 +335,43 @@ func (r *running) Facts(_ context.Context, kind string) map[string]extension.Fac
 		f := extension.Facts{Released: fmt.Sprintf("%d-03-01", e.Year), Minutes: 80 + i%60, Rating: float64(50+i%45) / 10, Votes: 200, Genres: []string{genres[i%5]}}
 		f.Actors = []extension.Named{{ID: strconv.Itoa(500 + i%40), Name: fmt.Sprintf("Acteur %d", i%40)}}
 		f.Directors = []extension.Named{{ID: strconv.Itoa(700 + i%30), Name: fmt.Sprintf("Cinéaste %d", i%30)}}
+		if r.cinema {
+			// A theme of every season for each film.
+			f.ID = "faux:l" + strconv.Itoa(i)
+			f.Themes = []string{extension.ThemeChristmas, extension.ThemeHorror, extension.ThemeRomance, extension.ThemeComedy, extension.ThemeAdventure, extension.ThemeFamily}
+		}
 		out[e.Ref] = f
+	}
+	return out
+}
+
+// Lists are those of a source around today: every fifth film is one of the
+// library.
+func (r *running) Lists(_ context.Context, kind string) []extension.List {
+	if !r.cinema {
+		return nil
+	}
+	g, now := r.generation.Load(), time.Now()
+	lib := r.env.Services.Library(kind)
+	var out []extension.List
+	for n, l := range []struct {
+		id    string
+		first int
+	}{{extension.ListInCinemas, 0}, {extension.ListUpcoming, 40}, {extension.ListPopular, -100}} {
+		list := extension.List{ID: l.id, Region: "FR", Generation: fmt.Sprint(g), Fetched: now}
+		for i := range 30 {
+			ref := 2000 + n*100 + i + int(g)*1000
+			it := extension.Result{ID: fmt.Sprintf("faux:%d", ref), Title: fmt.Sprintf("Sortie fictive %d", ref), Kind: kind, Year: now.Year(),
+				Released: now.AddDate(0, 0, l.first-i).Format(time.DateOnly), Href: fmt.Sprintf("/x/films/externe/%d", ref)}
+			if i%3 == 0 {
+				it.Image = "/x/faux/affiche.png"
+			}
+			if i%5 == 4 && len(lib) > i {
+				it.ID, it.Href, it.InLibrary = fmt.Sprintf("faux:l%d", i), lib[i].Href, true
+			}
+			list.Items = append(list.Items, it)
+		}
+		out = append(out, list)
 	}
 	return out
 }
@@ -336,7 +379,7 @@ func (r *running) Facts(_ context.Context, kind string) map[string]extension.Fac
 func (r *running) Suggest(_ context.Context, kind string, limit int) []extension.Result {
 	var out []extension.Result
 	for i := 0; r.facts && i < limit; i++ {
-		out = append(out, extension.Result{Title: fmt.Sprintf("Absent %d", i), Year: 2000 + i, Kind: kind, Href: fmt.Sprintf("/x/films/externe/%d", 900+i)})
+		out = append(out, extension.Result{ID: fmt.Sprintf("faux:%d", 900+i), Title: fmt.Sprintf("Absent %d", i), Year: 2000 + i, Kind: kind, Href: fmt.Sprintf("/x/films/externe/%d", 900+i)})
 	}
 	return out
 }

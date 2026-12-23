@@ -17,6 +17,7 @@ import (
 	"path/filepath"
 	"strconv"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"mosaune/internal/extension"
@@ -70,6 +71,14 @@ type running struct {
 	saved   savedKey
 	keyCtx  context.Context // cancelled when the key changes (session.go)
 	keyStop context.CancelFunc
+	options savedOptions // also under mu (options.go)
+	broken  bool         // reglages.json unreadable: kept as it is
+
+	lists listStore // lists of films in cinemas (lists.go)
+
+	// failed: the pass in progress could not have what it asked of TMDB.
+	failed atomic.Bool
+	wake   chan struct{}
 
 	// fmu protects the state of the films of the library (films.json).
 	fmu   sync.RWMutex
@@ -92,13 +101,15 @@ type running struct {
 }
 
 func (t tmdb) Start(env extension.Env) (extension.Running, error) {
-	r := &running{env: env, client: t.newClient(), mux: http.NewServeMux()}
+	r := &running{env: env, client: t.newClient(), mux: http.NewServeMux(), wake: make(chan struct{}, 1)}
 	saved, err := r.loadKey()
 	if err != nil {
 		return nil, err
 	}
 	r.saved = saved
 	r.newKeySession()
+	r.loadOptions()
+	r.loadLists()
 	if r.films, err = r.loadFilms(); err != nil {
 		return nil, err
 	}
@@ -112,6 +123,7 @@ func (t tmdb) Start(env extension.Env) (extension.Running, error) {
 	r.mux.HandleFunc("GET /{$}", r.settings)
 	r.mux.HandleFunc("POST /cle", r.setKey)
 	r.mux.HandleFunc("POST /cle/retirer", r.removeKey)
+	r.mux.HandleFunc("POST /region", r.setRegion)
 	r.mux.HandleFunc("GET /films/fiche", r.filmDetails)
 	r.mux.HandleFunc("GET /films/correspondances", r.candidates)
 	r.mux.HandleFunc("POST /films/correspondance", r.rematch)
@@ -196,6 +208,8 @@ func (r *running) writeKey(revision int, key *Key) error {
 	r.saved = next
 	r.newKeySession()
 	r.searches.clear()
+	r.dropLists()
+	r.poke()
 	return nil
 }
 
@@ -232,7 +246,10 @@ type settingsPage struct {
 	Revision int
 	Message  string
 	Problem  string
-	Prefix   string // forms and links are absolute: an error page is shown at the address of the form
+	Regions  []regionOption
+	// RegionRevision is the one of the region, apart from the key.
+	RegionRevision int
+	Prefix         string // forms and links are absolute: an error page is shown at the address of the form
 }
 
 func (r *running) settings(w http.ResponseWriter, req *http.Request) {
@@ -243,11 +260,15 @@ func (r *running) settings(w http.ResponseWriter, req *http.Request) {
 var messages = map[string]string{
 	"enregistree": "Clé vérifiée par TMDB et enregistrée.",
 	"retiree":     "Clé retirée. Les fiches déjà enregistrées restent affichées.",
+	"region":      "Pays enregistré. Les sorties au cinéma arrivent dans quelques instants.",
 }
 
 func (r *running) render(w http.ResponseWriter, req *http.Request, code int, message, problem string) {
 	key, revision := r.current()
 	page := settingsPage{Shell: extension.NewShell(req, r.env.Services, "TMDB"), HasKey: key != nil, Revision: revision, Message: message, Problem: problem}
+	var region string
+	region, page.RegionRevision = r.region()
+	page.Regions = regionOptions(region)
 	page.Prefix, _ = r.env.Services.Provider(extension.FilmDetails)
 	if key != nil {
 		page.Kind = map[string]string{"v3": "clé API", "v4": "jeton d’accès en lecture"}[key.Kind]
@@ -385,10 +406,18 @@ var settingsTemplate = extension.Page("settings", template.FuncMap{
 <p><button type="submit" class="mosaune-bouton">Retirer la clé</button></p>
 </form>
 {{- end}}
+<form method="post" action="{{.Prefix}}region">
+<input type="hidden" name="revision" value="{{.RegionRevision}}">
+<p><label for="region">Pays des sorties au cinéma</label><br>
+<select id="region" name="region" data-mosaune-deroulant>
+{{- range .Regions}}<option value="{{.Code}}"{{if .Selected}} selected{{end}}>{{.Name}}</option>{{end -}}
+</select></p>
+<p><button type="submit" class="mosaune-bouton">Enregistrer le pays</button></p>
+</form>
 </section>
 <section>
 <p>TMDB complète la fiche de chaque film : résumé, affiche, genres, réalisation, distribution. Il faut une clé personnelle, gratuite, créée dans les réglages d’un compte TMDB (« API »). Mosaune accepte la clé API ou le jeton d’accès en lecture.</p>
-<p>Avec une clé, Mosaune cherche peu à peu, en arrière-plan, la fiche TMDB de chaque film de la bibliothèque : les films suggérés savent ainsi lesquels sont déjà là.</p>
+<p>Avec une clé, Mosaune cherche peu à peu, en arrière-plan, la fiche TMDB de chaque film de la bibliothèque : les films suggérés savent ainsi lesquels sont déjà là. Une fois par jour, il demande aussi les films au cinéma, les prochaines sorties du pays choisi et les films populaires, pour la page Découvrir.</p>
 <p>La clé reste dans le volume de Mosaune, n’est jamais réaffichée et part avec l’extension si on la retire. Seuls api.themoviedb.org et image.tmdb.org sont appelés.</p>
 <p>La clé gratuite de TMDB n’autorise qu’un usage non commercial, avec mention de TMDB comme source. Un usage commercial demande une licence auprès de TMDB.</p>
 </section>

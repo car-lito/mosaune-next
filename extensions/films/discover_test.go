@@ -81,7 +81,7 @@ func TestDiscoverRows(t *testing.T) {
 		testSuggested = append(testSuggested, extension.Result{Title: fmt.Sprint("Absent ", i), Kind: extension.KindFilm, Href: fmt.Sprint("/x/films/externe/", i)})
 	}
 	rows := rowsOf(t, run)
-	if got := ids(rows); got != "ajouts sorties notes realisateur genre-1 genre-2 genre-3 acteur hasard suggestions" {
+	if got := ids(rows); got != "ajouts sorties notes decennie realisateur courte classiques hasard suggestions" {
 		t.Fatal(got)
 	}
 	// No row is mostly made of films shown above.
@@ -115,7 +115,7 @@ func TestDiscoverRows(t *testing.T) {
 		t.Fatal("a suggestion is not in the library")
 	}
 	// The same page all day long.
-	if again := rowsOf(t, run); fmt.Sprint(again[4].Cards) != fmt.Sprint(rows[4].Cards) || fmt.Sprint(again[8].Cards) != fmt.Sprint(rows[8].Cards) {
+	if again := rowsOf(t, run); content(again) != content(rows) {
 		t.Fatal("rows change at each view")
 	}
 	_, body := get(t, run, "/")
@@ -126,7 +126,7 @@ func TestDiscoverRows(t *testing.T) {
 	}
 	// Without a source, the rows made from the files alone.
 	run, _ = start(t, extension.Env{Media: manyFilms(t, 400, false), Services: player{}})
-	if got := ids(rowsOf(t, run)); got != "ajouts sorties hasard" {
+	if got := ids(rowsOf(t, run)); got != "ajouts sorties decennie hasard" {
 		t.Fatal(got)
 	}
 }

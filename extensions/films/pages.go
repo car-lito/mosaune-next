@@ -4,7 +4,7 @@ import "mosaune/internal/extension"
 
 // The two pages of the section. Their links are relative, so that they work
 // under any prefix. A card is the same in a grid and in a row.
-const cardTemplate = `{{define "carte"}}<a class="mosaune-carte" href="{{.Href}}"><span class="mosaune-jaquette" data-teinte="{{.Tint}}" aria-hidden="true">{{if .Image}}<img src="{{.Image}}" alt="" loading="lazy" decoding="async">{{else}}{{.Title}}{{end}}</span><span class="mosaune-carte-titre">{{.Title}}</span>{{if .Year}}<span class="mosaune-carte-annee">{{.Year}}</span>{{end}}{{template "details" .}}</a>{{end}}
+const cardTemplate = `{{define "carte"}}<a class="mosaune-carte" href="{{.Href}}"><span class="mosaune-jaquette" data-teinte="{{.Tint}}" aria-hidden="true">{{if .Image}}<img src="{{.Image}}" alt="" loading="lazy" decoding="async">{{else}}{{.Title}}{{end}}</span><span class="mosaune-carte-titre">{{.Title}}</span>{{if .Date}}<span class="mosaune-carte-annee">{{.Date}}</span>{{else if .Year}}<span class="mosaune-carte-annee">{{.Year}}</span>{{end}}{{if .Absent}}<span class="mosaune-invisible"> (hors de la bibliothèque)</span>{{end}}{{template "details" .}}</a>{{end}}
 {{- define "details"}}{{if .Length}}<span class="mosaune-carte-duree">{{.Length}}</span>{{end}}{{if .Genres}}<span class="mosaune-carte-genres">{{.Genres}}</span>{{end}}{{if .Rating}}<span class="mosaune-carte-note" data-icone="note"><span class="mosaune-invisible">Note : </span>{{.Rating}}<span class="mosaune-invisible"> sur 10</span></span>{{end}}{{end}}
 {{- define "tete"}}
 <header class="mosaune-entete">

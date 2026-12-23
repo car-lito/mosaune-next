@@ -660,6 +660,7 @@ func take(ctx context.Context, id string, in *instance) held {
 func isIllustrator(r extension.Running) bool { _, ok := r.(extension.Illustrator); return ok }
 func isSearcher(r extension.Running) bool    { _, ok := r.(extension.Searcher); return ok }
 func isInformer(r extension.Running) bool    { _, ok := r.(extension.Informer); return ok }
+func isLister(r extension.Running) bool      { _, ok := r.(extension.Lister); return ok }
 
 // CommitEntry implements extension.Services.
 func (e *Extensions) CommitEntry(ref, version string, commit func() error) error {
@@ -713,6 +714,7 @@ func (e *Extensions) Facts(ctx context.Context, kind string) map[string]extensio
 				continue
 			}
 			if it, ok := e.catalog.entry(ref); ok && it.Kind == kind {
+				f.ID = qualified(id, f.ID)
 				out[ref] = f
 			}
 		}
@@ -739,11 +741,68 @@ func (e *Extensions) Suggest(ctx context.Context, kind string, limit int) []exte
 			if _, in := e.catalog.at(r.Href); in || len(out) >= limit {
 				continue
 			}
-			r.InLibrary = false
+			r.InLibrary, r.ID = false, qualified(id, r.ID)
 			out = append(out, r)
 		}
 	}
 	return out
+}
+
+// Bounds of what a Lister gives.
+const (
+	maxLists     = 8
+	maxListItems = 60
+)
+
+// Lists implements extension.Services. When two sources have the same list,
+// the first of the image gives it.
+func (e *Extensions) Lists(ctx context.Context, kind string) []extension.List {
+	var out []extension.List
+	seen := map[string]bool{}
+	for _, id := range e.wanted(isLister) {
+		h, ok := e.holdOne(ctx, id, isLister)
+		if !ok {
+			continue
+		}
+		found := h.run.(extension.Lister).Lists(h.ctx, kind)
+		gone := h.ctx.Err() != nil
+		h.release()
+		if gone {
+			continue
+		}
+		for _, l := range found[:min(len(found), maxLists)] {
+			if !extension.ValidKind(l.ID) || seen[l.ID] {
+				continue
+			}
+			seen[l.ID] = true
+			if !validRegion(l.Region) {
+				l.Region = ""
+			}
+			// The same words of two sources are not the same generation.
+			l.Generation = id + ":" + l.Generation
+			l.Items = keepResults(ofKinds(l.Items, []string{kind}), maxListItems)
+			for i := range l.Items {
+				it := &l.Items[i]
+				it.ID = qualified(id, it.ID)
+				_, it.InLibrary = e.catalog.at(it.Href)
+			}
+			out = append(out, l)
+		}
+	}
+	return out
+}
+
+func validRegion(s string) bool {
+	return len(s) == 2 && s[0] >= 'A' && s[0] <= 'Z' && s[1] >= 'A' && s[1] <= 'Z'
+}
+
+// qualified returns the identifier a source gives if it is qualified by it
+// ("tmdb:42"), "" otherwise: two sources never name the same thing by chance.
+func qualified(source, id string) string {
+	if rest, ok := strings.CutPrefix(id, source+":"); !ok || rest == "" || len(id) > 100 || !cleanText(id) {
+		return ""
+	}
+	return id
 }
 
 // Sources implements extension.Services. The names are asked without the
