@@ -79,7 +79,8 @@
 
   /* Icônes : une image (souvent SVG) utilisée comme masque, peinte dans la
      couleur du texte. Un thème peut toutes les remplacer. Celles livrées
-     viennent de MingCute (Apache 2.0, voir icones/LICENCE-MingCute.txt). */
+     viennent de MingCute (Apache 2.0, voir icones/LICENCE-MingCute.txt),
+     sauf celles des menus et des modes d'affichage, dessinées pour Mosaune. */
   --mosaune-icone-rubrique: url("icones/rubrique.svg");
   --mosaune-icone-accueil: url("icones/accueil.svg");
   --mosaune-icone-films: url("icones/films.svg");
@@ -100,6 +101,12 @@
   --mosaune-icone-ajouter: url("icones/ajouter.svg");
   --mosaune-icone-gauche: url("icones/gauche.svg");
   --mosaune-icone-droite: url("icones/droite.svg");
+  --mosaune-icone-bas: url("icones/bas.svg");
+  --mosaune-icone-coche: url("icones/coche.svg");
+  --mosaune-icone-grille-petite: url("icones/grille-petite.svg");
+  --mosaune-icone-grille-moyenne: url("icones/grille-moyenne.svg");
+  --mosaune-icone-grille-grande: url("icones/grille-grande.svg");
+  --mosaune-icone-liste: url("icones/liste.svg");
   /* --mosaune-logo : fond (image) qui remplace la marque dessinée. */
 
   --mosaune-voile: rgb(0 0 0 / 0.55); /* derrière une fenêtre ouverte */
@@ -240,6 +247,10 @@ body.mosaune {
 [data-icone="ajouter"] { --icone: var(--mosaune-icone-ajouter); }
 [data-icone="gauche"] { --icone: var(--mosaune-icone-gauche); }
 [data-icone="droite"] { --icone: var(--mosaune-icone-droite); }
+[data-icone="grille-petite"] { --icone: var(--mosaune-icone-grille-petite); }
+[data-icone="grille-moyenne"] { --icone: var(--mosaune-icone-grille-moyenne); }
+[data-icone="grille-grande"] { --icone: var(--mosaune-icone-grille-grande); }
+[data-icone="liste"] { --icone: var(--mosaune-icone-liste); }
 
 /* Recherche : un bouton de la barre (comme un lien) ouvre un panneau en haut
    de l'écran, avec les résultats pendant la frappe. */
@@ -563,6 +574,155 @@ body.mosaune {
   color: var(--mosaune-texte);
   font: inherit;
 }
+
+/* Menu déroulant (deroulant.js) : le bouton remplace le select, qui reste
+   dans la page pour garder la valeur. Sans script, le select est utilisé. */
+select[data-mosaune-deroulant] { padding-right: 2.2rem; }
+.mosaune select[data-mosaune-deroulant]:has(+ .mosaune-deroulant) {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  border: 0;
+  overflow: hidden;
+  opacity: 0;
+  pointer-events: none;
+}
+.mosaune .mosaune-deroulant {
+  display: inline-flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.6rem;
+  box-sizing: border-box;
+  max-width: 100%;
+  min-width: 0;
+  padding: 0.5rem 0.7rem 0.5rem 0.85rem;
+  border: 1px solid var(--mosaune-bordure);
+  border-radius: var(--mosaune-rayon);
+  background: var(--mosaune-fond);
+  color: var(--mosaune-texte);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+.mosaune .mosaune-deroulant:hover, .mosaune .mosaune-deroulant[aria-expanded="true"] { border-color: var(--mosaune-accent); }
+.mosaune .mosaune-deroulant:disabled { opacity: 0.5; cursor: default; }
+.mosaune-deroulant::after {
+  content: "";
+  flex: none;
+  width: 1.1em;
+  height: 1.1em;
+  background: var(--mosaune-texte-doux);
+  -webkit-mask: var(--mosaune-icone-bas) center / contain no-repeat;
+  mask: var(--mosaune-icone-bas) center / contain no-repeat;
+}
+.mosaune-deroulant[aria-expanded="true"]::after { transform: scaleY(-1); }
+.mosaune-deroulant-valeur { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.mosaune-deroulant-liste {
+  position: fixed;
+  inset: auto;
+  box-sizing: border-box;
+  max-height: 22rem;
+  margin: 0;
+  padding: 0.35rem;
+  border: 1px solid var(--mosaune-bordure);
+  border-radius: calc(var(--mosaune-rayon) + 0.35rem);
+  background: var(--mosaune-surface-2);
+  color: var(--mosaune-texte);
+  box-shadow: var(--mosaune-ombre);
+  font-family: var(--mosaune-police);
+  font-size: 0.95rem;
+  overflow: hidden auto;
+  overscroll-behavior: contain;
+  scrollbar-width: thin;
+  scrollbar-color: var(--mosaune-bordure) transparent;
+}
+.mosaune-deroulant-option {
+  box-sizing: border-box;
+  display: flex;
+  align-items: center;
+  gap: 0.55rem;
+  padding: 0.42rem 0.7rem 0.42rem 0.45rem;
+  border-radius: var(--mosaune-rayon);
+  cursor: pointer;
+  -webkit-tap-highlight-color: transparent;
+  user-select: none;
+}
+/* La coche garde sa place sur toutes les lignes : les textes sont alignés. */
+.mosaune-deroulant-option::before {
+  content: "";
+  flex: none;
+  width: 1.05em;
+  height: 1.05em;
+}
+.mosaune-deroulant-option[aria-selected="true"] { font-weight: 600; }
+.mosaune-deroulant-option[aria-selected="true"]::before {
+  background: var(--mosaune-accent);
+  -webkit-mask: var(--mosaune-icone-coche) center / contain no-repeat;
+  mask: var(--mosaune-icone-coche) center / contain no-repeat;
+}
+.mosaune-deroulant-option[data-actif] {
+  background: color-mix(in srgb, var(--mosaune-accent) 18%, transparent);
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--mosaune-accent) 55%, transparent);
+}
+.mosaune-deroulant-option[aria-disabled="true"] { opacity: 0.5; cursor: default; }
+.mosaune-deroulant-texte { flex: 1 1 auto; min-width: 0; overflow-wrap: anywhere; }
+.mosaune-deroulant-nombre { flex: none; color: var(--mosaune-texte-doux); font-size: 0.88em; font-weight: 400; font-variant-numeric: tabular-nums; }
+.mosaune-deroulant-titre { padding: 0.55rem 0.7rem 0.3rem; color: var(--mosaune-texte-doux); font-size: 0.8rem; letter-spacing: 0.04em; }
+@media (pointer: coarse) {
+  .mosaune-deroulant-option { min-height: 2.75rem; }
+  .mosaune-modes > a { min-height: 2.75rem; }
+}
+
+/* Choix d'un mode : quelques liens à icône dans un même cadre, celui en cours
+   porte aria-current. */
+.mosaune-modes {
+  display: inline-flex;
+  gap: 0.15rem;
+  padding: 0.2rem;
+  border: 1px solid var(--mosaune-bordure);
+  border-radius: var(--mosaune-rayon-bouton);
+  background: var(--mosaune-fond);
+}
+.mosaune .mosaune-modes > a {
+  position: relative;
+  display: grid;
+  place-items: center;
+  box-sizing: border-box;
+  min-width: 2.35rem;
+  min-height: 2.05rem;
+  border-radius: calc(var(--mosaune-rayon-bouton) - 0.2rem);
+  color: var(--mosaune-texte-doux);
+}
+.mosaune-modes > a::before { width: 1.15rem; height: 1.15rem; }
+.mosaune .mosaune-modes > a:hover { background: var(--mosaune-surface-2); color: var(--mosaune-texte); }
+.mosaune .mosaune-modes > a[aria-current="true"] { background: var(--mosaune-accent); color: var(--mosaune-sur-accent); }
+
+/* Infobulle : nom court d'une commande à icône, à la souris et au clavier. Le
+   nom accessible est écrit dans la commande. */
+[data-mosaune-infobulle]::after {
+  content: attr(data-mosaune-infobulle);
+  position: absolute;
+  z-index: 5;
+  bottom: calc(100% + 0.5rem);
+  left: 50%;
+  transform: translateX(-50%);
+  padding: 0.3rem 0.6rem;
+  border: 1px solid var(--mosaune-bordure);
+  border-radius: var(--mosaune-rayon);
+  background: var(--mosaune-surface-2);
+  color: var(--mosaune-texte);
+  box-shadow: var(--mosaune-ombre);
+  font-size: 0.85rem;
+  white-space: nowrap;
+  pointer-events: none;
+  visibility: hidden;
+}
+[data-mosaune-infobulle]:first-child::after { left: 0; transform: none; }
+[data-mosaune-infobulle]:last-child::after { right: 0; left: auto; transform: none; }
+html:not([data-mosaune-pointeur="tactile"]) [data-mosaune-infobulle]:hover::after,
+[data-mosaune-infobulle]:focus-visible::after { visibility: visible; }
+
 .mosaune-champs-ligne {
   display: flex;
   flex-wrap: wrap;
@@ -659,6 +819,34 @@ body.mosaune {
 .mosaune-grille[data-taille="petite"], .mosaune-grille[data-taille="grande"] {
   grid-template-columns: repeat(auto-fill, minmax(var(--largeur), 1fr));
 }
+/* En liste : une ligne par élément, avec les détails que la place permet.
+   mosaune-carte-details : durée, genres, note… */
+.mosaune-grille[data-taille="liste"] { grid-template-columns: minmax(0, 1fr); gap: 0; container-type: inline-size; }
+.mosaune-grille[data-taille="liste"] > li + li { border-top: 1px solid var(--mosaune-bordure); }
+.mosaune-grille[data-taille="liste"] .mosaune-carte {
+  display: grid;
+  grid-template: "vignette titre titre titre titre" auto "vignette annee duree note ." auto "vignette genres genres genres genres" auto / 2.9rem auto auto auto minmax(0, 1fr);
+  align-content: center;
+  align-items: center;
+  padding: 0.55rem 0.6rem;
+  border-radius: var(--mosaune-rayon);
+}
+.mosaune-grille[data-taille="liste"] .mosaune-carte:hover { background: var(--mosaune-surface); }
+.mosaune-grille[data-taille="liste"] .mosaune-jaquette { grid-area: vignette; align-self: center; border-radius: calc(var(--mosaune-rayon-affiche) * 0.45); font-size: 0; }
+.mosaune-grille[data-taille="liste"] .mosaune-carte:is(:hover, :focus-visible) .mosaune-jaquette { transform: none; box-shadow: none; }
+.mosaune-grille[data-taille="liste"] .mosaune-carte > :not(.mosaune-jaquette) { margin: 0 0 0 0.9rem; }
+.mosaune-grille[data-taille="liste"] .mosaune-carte-titre { grid-area: titre; }
+.mosaune-grille[data-taille="liste"] .mosaune-carte-annee { grid-area: annee; }
+.mosaune-carte-duree, .mosaune-carte-genres, .mosaune-carte-note { color: var(--mosaune-texte-doux); font-size: 0.9rem; font-variant-numeric: tabular-nums; }
+.mosaune-carte-duree { grid-area: duree; }
+.mosaune-carte-genres { grid-area: genres; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.mosaune-carte-note { grid-area: note; display: inline-flex; align-items: center; gap: 0.3rem; }
+.mosaune-carte-note::before { width: 0.95em; height: 0.95em; color: var(--mosaune-accent); }
+@container (min-width: 44rem) {
+  .mosaune-grille[data-taille="liste"] .mosaune-carte {
+    grid-template: "vignette titre annee duree genres note" auto / 2.9rem minmax(0, 1.5fr) 4rem 6rem minmax(0, 1fr) 4.2rem;
+  }
+}
 .mosaune-suite { margin: 2rem 0 0; text-align: center; }
 .mosaune-suite[aria-busy="true"] { opacity: 0.6; }
 .mosaune-pied-liste {
@@ -711,7 +899,7 @@ body.mosaune {
 .mosaune-filtres-choix > summary::-webkit-details-marker { display: none; }
 .mosaune-filtres-champs {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(min(100%, 8.5rem), 1fr));
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 9.5rem), 1fr));
   gap: 0.8rem 1rem;
   margin-top: 0.5rem;
   padding: 1rem 1.1rem 1.1rem;
@@ -720,7 +908,7 @@ body.mosaune {
   background: var(--mosaune-surface);
 }
 .mosaune-filtres-champs > label { display: grid; gap: 0.25rem; min-width: 0; }
-.mosaune-filtres-champs select { width: 100%; }
+.mosaune-filtres-champs :is(select, .mosaune-deroulant) { width: 100%; }
 .mosaune-puces { display: flex; flex-wrap: wrap; align-items: center; gap: 0.5rem 0.75rem; margin: -0.5rem 0 1.5rem; padding: 0; list-style: none; font-size: 0.92rem; }
 .mosaune .mosaune-puce {
   display: inline-flex;
@@ -995,9 +1183,6 @@ button.mosaune-rond-lecture:hover { transform: scale(1.06); }
 .mosaune-fiche-suite:empty { display: none; }
 .mosaune-section > h2 { margin-bottom: 1rem; }
 /* Titre d'une rangée et lien vers la liste entière. */
-.mosaune-section-tete { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 0.25rem 1rem; }
-.mosaune-section-tete > h2 { margin-bottom: 0.4rem; }
-.mosaune-section-tete > a { font-size: 0.92rem; }
 
 /* Rangée défilante (distribution, et plus tard d'autres listes). */
 .mosaune-rangee {

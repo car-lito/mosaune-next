@@ -4,7 +4,6 @@ import (
 	"context"
 	"math/rand/v2"
 	"net/http"
-	"net/url"
 	"sort"
 	"strconv"
 	"time"
@@ -33,7 +32,6 @@ var rowKinds = []rowKind{
 
 type row struct {
 	ID, Title string
-	More      string // page showing all of it, "" without one
 	Cards     []card
 	films     []entry
 }
@@ -162,7 +160,7 @@ func (h *home) added() []row {
 		list, title, by = append([]entry(nil), h.all...), "Fichiers les plus récents", sortFile
 	}
 	sortEntries(list, by, descending)
-	return []row{{ID: "ajouts", Title: title, More: "bibliotheque?tri=" + by, films: h.top(list)}}
+	return []row{{ID: "ajouts", Title: title, films: h.top(list)}}
 }
 
 func (h *home) released() []row {
@@ -172,13 +170,13 @@ func (h *home) released() []row {
 		return e.Year >= h.now.Year()-recentYears && d <= today
 	})
 	sortEntries(list, sortReleased, descending)
-	return []row{{ID: "sorties", Title: "Sortis récemment", More: "bibliotheque?tri=" + sortReleased, films: h.top(list)}}
+	return []row{{ID: "sorties", Title: "Sortis récemment", films: h.top(list)}}
 }
 
 func (h *home) rated() []row {
 	list := h.filter(func(e entry) bool { return e.Facts.Rating >= goodRating && e.Facts.Votes >= goodVotes })
 	sortEntries(list, sortRating, descending)
-	return []row{{ID: "notes", Title: "Les mieux notés", More: "bibliotheque?tri=" + sortRating, films: h.top(list)}}
+	return []row{{ID: "notes", Title: "Les mieux notés", films: h.top(list)}}
 }
 
 func (h *home) random() []row {
@@ -227,7 +225,7 @@ func (h *home) genres() []row {
 		for _, e := range picked {
 			taken[e.ID] = true
 		}
-		out = append(out, row{ID: "genre-" + strconv.Itoa(len(out)+1), Title: g, More: "bibliotheque?genre=" + url.QueryEscape(g), films: picked})
+		out = append(out, row{ID: "genre-" + strconv.Itoa(len(out)+1), Title: g, films: picked})
 	}
 	return out
 }
@@ -268,7 +266,7 @@ func (h *home) person(id, title string, of func(*entry) []extension.Named) []row
 	for _, i := range by[p] {
 		list = append(list, h.all[i])
 	}
-	return []row{{ID: id, Title: title + names[p], More: "bibliotheque?" + id + "=" + url.QueryEscape(p), films: h.fresh(list)}}
+	return []row{{ID: id, Title: title + names[p], films: h.fresh(list)}}
 }
 
 // suggested: films the source associates with the library, shown as absent.

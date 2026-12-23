@@ -119,7 +119,7 @@ func TestDiscoverRows(t *testing.T) {
 		t.Fatal("rows change at each view")
 	}
 	_, body := get(t, run, "/")
-	for _, want := range []string{`<li><a href="./" aria-current="page">Découvrir</a></li>`, `<li><a href="bibliotheque">Bibliothèque</a></li>`, `<li class="mosaune-suggestion" data-absent>`, `id="rangee-ajouts"`, `<a href="bibliotheque?tri=note">Tout voir<span class="mosaune-invisible"> : Les mieux notés</span></a>`} {
+	for _, want := range []string{`<li><a href="./" aria-current="page">Découvrir</a></li>`, `<li><a href="bibliotheque">Bibliothèque</a></li>`, `<li class="mosaune-suggestion" data-absent>`, `id="rangee-ajouts"`, `<h2 id="titre-notes">Les mieux notés</h2>`} {
 		if !strings.Contains(body, want) {
 			t.Fatal("missing", want)
 		}
@@ -183,10 +183,10 @@ func TestLibrarySortsAndFilters(t *testing.T) {
 	_, body := get(t, run, "/bibliotheque?genre=Drame&tri=note")
 	for _, want := range []string{
 		`2 film(s) <span class="mosaune-discret">sur 4</span>`,
-		`<option value="Drame" selected>Drame (2)</option>`,
-		`<option value="Action">Action (2)</option>`,    // what choosing it instead would give
-		`<option value="1990">Années 1990 (1)</option>`, // with the genre
-		`<option value="501">Alex Martin (1)</option>`,
+		`<option value="Drame" data-nombre="2" selected>Drame (2)</option>`,
+		`<option value="Action" data-nombre="2">Action (2)</option>`,    // what choosing it instead would give
+		`<option value="1990" data-nombre="1">Années 1990 (1)</option>`, // with the genre
+		`<option value="501" data-nombre="1">Alex Martin (1)</option>`,
 		`<details class="mosaune-filtres-choix" open>`,
 		`Genre : Drame</a>`,
 		`href="bibliotheque?ordre=decroissant&amp;taille=normale&amp;tri=note">Réinitialiser les filtres</a>`,
@@ -451,8 +451,8 @@ func TestAddedUnknownOrder(t *testing.T) {
 		}
 	}
 	h := home{all: all, size: 8}
-	if l := h.added()[0]; l.Title != "Fichiers les plus récents" || order(l.films) != "u1 u2 k2 k1" || l.More != "bibliotheque?tri=fichier" {
-		t.Fatal(l.Title, order(l.films), l.More)
+	if l := h.added()[0]; l.Title != "Fichiers les plus récents" || order(l.films) != "u1 u2 k2 k1" {
+		t.Fatal(l.Title, order(l.films))
 	}
 }
 
@@ -491,5 +491,51 @@ func TestLibraryRanking(t *testing.T) {
 	}
 	if attr("/bibliotheque?jusqua=240", "data-mosaune-classement") != attr(next, "data-mosaune-classement") {
 		t.Fatal("ranking depends on the start")
+	}
+}
+
+// The list: one line for each film with what is known of it, kept as the
+// other ways to show the films; a cookie of 0.15.0 still counts.
+func TestLibraryAsList(t *testing.T) {
+	media := fstest.MapFS{}
+	id := func(name string) string {
+		p := name + "/" + name + ".mp4"
+		media[p] = &fstest.MapFile{Data: []byte("x")}
+		return "films/" + idFor(p)
+	}
+	testFacts = map[string]extension.Facts{
+		id("Amorce (2001)"): {Released: "2001-02-01", Minutes: 125, Rating: 7.25, Votes: 10, Genres: []string{"Drame", "Action", "Comédie", "Western"}},
+		id("Bref (2002)"):   {Minutes: 45, Rating: 9, Votes: 0},
+	}
+	id("Inconnu (1980)")
+	t.Cleanup(func() { testFacts = nil })
+	run, _ := start(t, extension.Env{Media: media, Services: player{}})
+	_, body := get(t, run, "/bibliotheque?taille=liste")
+	for _, want := range []string{
+		`data-taille="liste"`,
+		`<span class="mosaune-carte-duree">2 h 05</span><span class="mosaune-carte-genres">Drame, Action, Comédie</span>`,
+		`<span class="mosaune-carte-duree">45 min</span></a>`, // no vote: no rating
+		`<span class="mosaune-carte-annee">1980</span></a>`,
+		`<a id="mode-liste" href="bibliotheque?ordre=croissant&amp;taille=liste&amp;tri=titre&amp;garder=1" data-icone="liste" data-mosaune-infobulle="Liste" aria-current="true">`,
+		`<input type="hidden" name="taille" value="liste">`,
+	} {
+		if !strings.Contains(body, want) {
+			t.Errorf("missing %s", want)
+		}
+	}
+	if strings.Count(body, "mosaune-carte-note") != 1 || strings.Count(body, `aria-current="true"`) != 1 {
+		t.Error(body)
+	}
+	if _, grid := get(t, run, "/bibliotheque?taille=grande"); strings.Contains(grid, "mosaune-carte-duree") {
+		t.Error("details in a grid")
+	}
+	for value, want := range map[string]string{"note.croissant.grande": "grande", "titre.croissant.liste": "liste", "titre.croissant.x": "normale"} {
+		req := httptest.NewRequest(http.MethodGet, "/bibliotheque", nil)
+		req.AddCookie(&http.Cookie{Name: displayCookie, Value: value})
+		w := httptest.NewRecorder()
+		run.ServeHTTP(w, req)
+		if !strings.Contains(w.Body.String(), `data-taille="`+want+`"`) {
+			t.Error(value)
+		}
 	}
 }

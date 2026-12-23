@@ -1,3 +1,5 @@
+import { equiperDeroulant } from "/noyau/deroulant.js";
+
 // Comportements communs des pages de Mosaune, appliqués à tout élément
 // concerné, y compris ceux ajoutés plus tard (fiche en ligne, page chargée
 // sur place) :
@@ -24,7 +26,9 @@
 //   les autres, chacun avec son titre.
 // - form[data-mosaune-auto] : envoyé dès qu’un choix change ; le contrôle
 //   utilisé reprend le focus sur la page suivante. Sans script, un bouton
-//   dans <noscript> l’envoie.
+//   dans <noscript> l’envoie. Un lien de ce formulaire, avec un identifiant,
+//   reprend le focus de même.
+// - select[data-mosaune-deroulant] : menu déroulant de Mosaune (deroulant.js).
 // - [data-mosaune-suite="<id>"] : contient un lien vers la même page avec
 //   plus d’éléments. Quand il approche de l’écran, les éléments qui manquent
 //   à la liste <id> sont ajoutés (paramètre depuis=<nombre affiché>) et
@@ -227,16 +231,32 @@ function equiperAuto(form) {
     const nom = sessionStorage.getItem(CLE_CHOIX);
     if (nom) {
       sessionStorage.removeItem(CLE_CHOIX);
-      form.elements.namedItem(nom)?.focus({ preventScroll: true });
+      const controle = form.elements.namedItem(nom) || document.getElementById(nom);
+      // Un menu déroulant est représenté par son bouton (deroulant.js).
+      const bouton = controle?.nextElementSibling;
+      (bouton?.matches(".mosaune-deroulant") ? bouton : controle)?.focus({ preventScroll: true });
     }
   } catch {}
-  form.addEventListener("change", (ev) => {
+  const retenir = (nom) => {
     try {
-      sessionStorage.setItem(CLE_CHOIX, ev.target.name);
+      sessionStorage.setItem(CLE_CHOIX, nom);
     } catch {}
+  };
+  form.addEventListener("change", (ev) => {
+    retenir(ev.target.name);
     form.requestSubmit();
   });
+  form.addEventListener("click", (ev) => {
+    const lien = ev.target instanceof Element ? ev.target.closest("a[href][id]") : null;
+    if (lien && !ev.metaKey && !ev.ctrlKey && !ev.shiftKey && !ev.altKey) retenir(lien.id);
+  });
 }
+
+// Page gardée telle quelle par le navigateur : le choix qui l’a fait quitter
+// n’est pas celui de la liste qu’elle montre.
+window.addEventListener("pageshow", (ev) => {
+  if (ev.persisted) for (const f of document.querySelectorAll("form[data-mosaune-auto]")) f.reset();
+});
 
 // Remplace la liste par celle du serveur, sans bouger ce que l’on regarde.
 function reprendreListe(liste, neuve) {
@@ -315,6 +335,7 @@ function equiperSuite(bloc) {
 }
 
 function tout() {
+  for (const s of document.querySelectorAll("select[data-mosaune-deroulant]:not([data-mosaune-equipee])")) equiperDeroulant(s);
   for (const f of document.querySelectorAll("form[data-mosaune-auto]:not([data-mosaune-equipee])")) equiperAuto(f);
   for (const s of document.querySelectorAll("[data-mosaune-suite]:not([data-mosaune-equipee])")) equiperSuite(s);
   for (const r of document.querySelectorAll(".mosaune-rangee:not([data-mosaune-equipee])")) equiperRangee(r);

@@ -2,6 +2,7 @@ package films
 
 import (
 	"context"
+	"fmt"
 	"sort"
 	"strconv"
 	"strings"
@@ -156,6 +157,22 @@ type card struct {
 	Year               int
 	Tint               int
 	Absent             bool // not in the library
+
+	// Only in a list (details), "" when unknown.
+	Length, Genres, Rating string
+}
+
+// details adds what a line of the list has room for.
+func (c *card) details(e entry) {
+	if m := e.Facts.Minutes; m >= 60 {
+		c.Length = fmt.Sprintf("%d h %02d", m/60, m%60)
+	} else if m > 0 {
+		c.Length = fmt.Sprintf("%d min", m)
+	}
+	c.Genres = strings.Join(e.Facts.Genres[:min(len(e.Facts.Genres), 3)], ", ")
+	if e.rated() {
+		c.Rating = strings.Replace(strconv.FormatFloat(e.Facts.Rating, 'f', 1, 64), ".", ",", 1)
+	}
 }
 
 // cards gives the films their posters, asked only for those shown.

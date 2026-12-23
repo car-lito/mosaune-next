@@ -14,8 +14,10 @@ Un onglet n’apparaît qu’avec son contenu.
 ## Lots
 
 1. **0.15.0** : navigation, Découvrir et ses premières rangées, Bibliothèque triée et filtrée, dates d’ajout.
-2. **0.16.0** : Collections (saga par identifiant, affiche, fond, description, films manquants) et Catégories (genres, décennies, années, acteurs, réalisateurs, pays, studios), qui ouvrent la Bibliothèque filtrée. À prévoir : pays, studios et identifiant de collection dans `Facts`, un appel TMDB par collection gardé en cache, donc un nouveau format du cache des fiches.
-3. **0.17.0** : rangées à afficher, masquer et ordonner, disposition initiale, recommandations plus riches. À prévoir : un fichier de préférences avec révision. Chaque rangée a déjà un nom stable (`rowKinds`).
+2. **0.15.1** : menus déroulants de Mosaune, quatre modes d’affichage dont la liste, Découvrir sans liens « Tout voir ».
+3. **0.15.2** : Découvrir enrichi (cinéma, saisons, redécouverte), [proposition à valider](decouvrir-enrichi.md).
+4. **0.16.0** : Collections (saga par identifiant, affiche, fond, description, films manquants) et Catégories (genres, décennies, années, acteurs, réalisateurs, pays, studios), qui ouvrent la Bibliothèque filtrée. À prévoir : pays, studios et identifiant de collection dans `Facts`, un appel TMDB par collection gardé en cache, donc un nouveau format du cache des fiches.
+5. **0.17.0** : rangées à afficher, masquer et ordonner, disposition initiale, recommandations plus riches. À prévoir : un fichier de préférences avec révision. Chaque rangée a déjà un nom stable (`rowKinds`).
 
 ## Découvrir
 
@@ -24,6 +26,7 @@ Les règles sont dans `extensions/films/discover.go`, une ligne par type de rang
 - Une rangée demande au moins 4 films, dont la moitié absents des rangées du dessus. Sinon, elle est masquée. Trois films ne donnent donc qu’une rangée.
 - La longueur des rangées suit la taille de la bibliothèque, de 8 à 20 films.
 - Ce qui varie change une fois par jour : au retour d’une fiche, la page est la même.
+- Une rangée n’a pas de lien vers une liste complète : trier et filtrer se fait dans la Bibliothèque.
 - Sans source de fiches, restent les ajouts, les sorties (à l’année du dossier) et la sélection au hasard.
 
 ## Trois dates distinctes
@@ -36,9 +39,11 @@ Les films présents avant la 0.15.0 ont une date d’ajout inconnue : elle n’e
 
 ## Bibliothèque
 
-Tri (titre, ajout, fichier, sortie, note, durée), ordre, taille des affiches et filtres (genre, décennie, année, acteur, réalisateur, collection) sont dans l’adresse. Une valeur inconnue passe en dernier dans les deux ordres. Chaque choix indique le nombre de films qu’il donnerait avec les autres filtres. Les listes d’acteurs et de réalisateurs proposent les 150 plus présents.
+Tri (titre, ajout, fichier, sortie, note, durée), ordre, mode d’affichage et filtres (genre, décennie, année, acteur, réalisateur, collection) sont dans l’adresse. Une valeur inconnue passe en dernier dans les deux ordres. Chaque choix indique le nombre de films qu’il donnerait avec les autres filtres. Les listes d’acteurs et de réalisateurs proposent les 150 plus présents.
 
-Tri, ordre et taille sont gardés par ce navigateur (cookie `mosaune-films-affichage`, limité à Films) quand ils sont choisis dans la page, pas quand on suit un lien. Les films arrivent par 120. Si le classement change entre deux chargements (titre modifié, note reçue), la liste affichée est reprise en entier, sans doublon ni film oublié.
+Quatre modes (`taille` dans l’adresse) : petites, moyennes et grandes affiches, et `liste`, une ligne par film avec miniature, titre, année, durée, trois genres au plus et note quand ils sont connus. Seule la liste envoie ces détails. Sur un écran étroit, ils passent sous le titre.
+
+Tri, ordre et mode sont gardés par ce navigateur (cookie `mosaune-films-affichage`, limité à Films) quand ils sont choisis dans la page, pas quand on suit un lien. Les films arrivent par 120. Si le classement change entre deux chargements (titre modifié, note reçue), la liste affichée est reprise en entier, sans doublon ni film oublié.
 
 ## Contrat avec la source
 

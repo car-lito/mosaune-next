@@ -22,9 +22,18 @@ const (
 	maxPeople     = 150 // actors or directors offered in a list
 )
 
-type sizeOption struct{ Value, Title string }
+// sizeOption is a way to show the films; asList is one line for each, with
+// its details.
+type sizeOption struct{ Value, Title, Icon, Href string }
 
-var sizes = []sizeOption{{"petite", "Petites"}, {"normale", "Moyennes"}, {"grande", "Grandes"}}
+const asList = "liste"
+
+var sizes = []sizeOption{
+	{Value: "petite", Title: "Petites affiches", Icon: "grille-petite"},
+	{Value: "normale", Title: "Moyennes affiches", Icon: "grille-moyenne"},
+	{Value: "grande", Title: "Grandes affiches", Icon: "grille-grande"},
+	{Value: asList, Title: "Liste", Icon: "liste"},
+}
 
 type display struct{ Sort, Order, Size string }
 
@@ -39,9 +48,12 @@ func (d *display) valid() {
 	if d.Order != ascending && d.Order != descending {
 		d.Order = naturalOrder(d.Sort)
 	}
-	if d.Size != "petite" && d.Size != "grande" {
-		d.Size = "normale"
+	for _, s := range sizes {
+		if s.Value == d.Size {
+			return
+		}
 	}
+	d.Size = "normale"
 }
 
 // readDisplay: what the address asks goes before what was kept.
@@ -90,23 +102,23 @@ func plain(names ...string) []extension.Named {
 func recentFirst(a, b option) bool { return a.Value > b.Value }
 
 var dimensions = []dimension{
-	{Name: "genre", Title: "Genre", All: "Tous les genres", values: func(e entry) []extension.Named { return plain(e.Facts.Genres...) }},
-	{Name: "decennie", Title: "Décennie", All: "Toutes les décennies", less: recentFirst, values: func(e entry) []extension.Named {
+	{Name: "genre", Title: "Genre", All: "Tous", values: func(e entry) []extension.Named { return plain(e.Facts.Genres...) }},
+	{Name: "decennie", Title: "Décennie", All: "Toutes", less: recentFirst, values: func(e entry) []extension.Named {
 		if e.Year == 0 {
 			return nil
 		}
 		d := strconv.Itoa(e.Year / 10 * 10)
 		return []extension.Named{{ID: d, Name: "Années " + d}}
 	}},
-	{Name: "annee", Title: "Année", All: "Toutes les années", less: recentFirst, values: func(e entry) []extension.Named {
+	{Name: "annee", Title: "Année", All: "Toutes", less: recentFirst, values: func(e entry) []extension.Named {
 		if e.Year == 0 {
 			return nil
 		}
 		return plain(strconv.Itoa(e.Year))
 	}},
-	{Name: "acteur", Title: "Acteur", All: "Tous les acteurs", limit: maxPeople, values: func(e entry) []extension.Named { return e.Facts.Actors }},
-	{Name: "realisateur", Title: "Réalisateur", All: "Tous les réalisateurs", limit: maxPeople, values: func(e entry) []extension.Named { return e.Facts.Directors }},
-	{Name: "collection", Title: "Collection", All: "Toutes les collections", values: func(e entry) []extension.Named {
+	{Name: "acteur", Title: "Acteur", All: "Tous", limit: maxPeople, values: func(e entry) []extension.Named { return e.Facts.Actors }},
+	{Name: "realisateur", Title: "Réalisateur", All: "Tous", limit: maxPeople, values: func(e entry) []extension.Named { return e.Facts.Directors }},
+	{Name: "collection", Title: "Collection", All: "Toutes", values: func(e entry) []extension.Named {
 		if e.Facts.Collection == "" {
 			return nil
 		}
@@ -326,9 +338,20 @@ func (r *running) library(w http.ResponseWriter, req *http.Request) {
 	}{
 		Shell: extension.NewShell(req, r.env.Services, "Bibliothèque · Films"), Tabs: tabs("Bibliothèque"),
 		Scanned: scanned, Problem: problem, Total: len(all), Count: len(kept),
-		Display: shows, Sorts: sorts, Sizes: sizes, Filters: views, Reversed: shows.Order == descending,
+		Display: shows, Sorts: sorts, Filters: views, Reversed: shows.Order == descending,
 		Reset: address(nil, shows), Cards: r.cards(req.Context(), kept[from:until]),
 		Before: before, Ranking: after,
+	}
+	if shows.Size == asList {
+		for i, e := range kept[from:until] {
+			data.Cards[i].details(e)
+		}
+	}
+	for _, s := range sizes {
+		other := shows
+		other.Size = s.Value
+		s.Href = address(filters, other) + "&garder=1"
+		data.Sizes = append(data.Sizes, s)
 	}
 	back := shows
 	back.Order = descending

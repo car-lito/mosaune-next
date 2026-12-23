@@ -4,7 +4,8 @@ import "mosaune/internal/extension"
 
 // The two pages of the section. Their links are relative, so that they work
 // under any prefix. A card is the same in a grid and in a row.
-const cardTemplate = `{{define "carte"}}<a class="mosaune-carte" href="{{.Href}}"><span class="mosaune-jaquette" data-teinte="{{.Tint}}" aria-hidden="true">{{if .Image}}<img src="{{.Image}}" alt="" loading="lazy" decoding="async">{{else}}{{.Title}}{{end}}</span><span class="mosaune-carte-titre">{{.Title}}</span>{{if .Year}}<span class="mosaune-carte-annee">{{.Year}}</span>{{end}}</a>{{end}}
+const cardTemplate = `{{define "carte"}}<a class="mosaune-carte" href="{{.Href}}"><span class="mosaune-jaquette" data-teinte="{{.Tint}}" aria-hidden="true">{{if .Image}}<img src="{{.Image}}" alt="" loading="lazy" decoding="async">{{else}}{{.Title}}{{end}}</span><span class="mosaune-carte-titre">{{.Title}}</span>{{if .Year}}<span class="mosaune-carte-annee">{{.Year}}</span>{{end}}{{template "details" .}}</a>{{end}}
+{{- define "details"}}{{if .Length}}<span class="mosaune-carte-duree">{{.Length}}</span>{{end}}{{if .Genres}}<span class="mosaune-carte-genres">{{.Genres}}</span>{{end}}{{if .Rating}}<span class="mosaune-carte-note" data-icone="note"><span class="mosaune-invisible">Note : </span>{{.Rating}}<span class="mosaune-invisible"> sur 10</span></span>{{end}}{{end}}
 {{- define "tete"}}
 <header class="mosaune-entete">
 <h1>Films</h1>
@@ -26,7 +27,7 @@ var discoverTemplate = extension.Page("discover", funcs, cardTemplate+`
 {{- template "tete" .}}
 {{- range .Rows}}
 <section class="mosaune-section" aria-labelledby="titre-{{.ID}}">
-<div class="mosaune-section-tete"><h2 id="titre-{{.ID}}">{{.Title}}</h2>{{if .More}}<a href="{{.More}}">Tout voir<span class="mosaune-invisible"> : {{.Title}}</span></a>{{end}}</div>
+<h2 id="titre-{{.ID}}">{{.Title}}</h2>
 <ul id="rangee-{{.ID}}" class="mosaune-rangee mosaune-rangee-affiches">
 {{- range .Cards}}
 <li class="mosaune-suggestion"{{if .Absent}} data-absent{{end}}>{{template "carte" .}}</li>
@@ -43,28 +44,29 @@ var libraryTemplate = extension.Page("library", funcs, cardTemplate+`
 {{- template "debut" .Shell}}
 {{- template "tete" .}}
 {{- if .Total}}
-<form method="get" action="bibliotheque" class="mosaune-filtres" data-mosaune-auto aria-label="Affichage et filtres">
+<form method="get" action="bibliotheque" class="mosaune-filtres" data-mosaune-auto autocomplete="off" aria-label="Affichage et filtres">
 <input type="hidden" name="garder" value="1">
 <input type="hidden" name="tri-affiche" value="{{.Display.Sort}}">
 <input type="hidden" name="ordre" value="{{.Display.Order}}">
+<input type="hidden" name="taille" value="{{.Display.Size}}">
 <div class="mosaune-filtres-ligne">
 <p id="count" role="status" data-mosaune-suivi>{{.Count}} film(s){{if ne .Count .Total}} <span class="mosaune-discret">sur {{.Total}}</span>{{end}}</p>
-<label><span>Trier par</span> <select name="tri">
+<label><span>Trier par</span> <select name="tri" data-mosaune-deroulant>
 {{- range .Sorts}}<option value="{{.Value}}"{{if eq .Value $.Display.Sort}} selected{{end}}>{{.Title}}</option>{{end -}}
 </select></label>
 <a class="mosaune-bouton" id="ordre" href="{{.Reverse}}">{{if .Reversed}}<span aria-hidden="true">↓</span> Décroissant{{else}}<span aria-hidden="true">↑</span> Croissant{{end}}<span class="mosaune-invisible"> : inverser l’ordre</span></a>
-<label><span>Affiches</span> <select name="taille">
-{{- range .Sizes}}<option value="{{.Value}}"{{if eq .Value $.Display.Size}} selected{{end}}>{{.Title}}</option>{{end -}}
-</select></label>
+<div class="mosaune-modes" role="group" aria-label="Affichage">
+{{- range .Sizes}}<a id="mode-{{.Value}}" href="{{.Href}}" data-icone="{{.Icon}}" data-mosaune-infobulle="{{.Title}}"{{if eq .Value $.Display.Size}} aria-current="true"{{end}}><span class="mosaune-invisible">{{.Title}}</span></a>{{end -}}
+</div>
 </div>
 {{- if .Filters}}
 <details class="mosaune-filtres-choix"{{if .Chips}} open{{end}}>
 <summary data-icone="filtre">Filtres{{with .Chips}} ({{len .}}){{end}}</summary>
 <div class="mosaune-filtres-champs">
 {{- range .Filters}}
-<label><span>{{.Title}}</span> <select name="{{.Name}}" id="filtre-{{.Name}}" data-mosaune-suivi><option value="">{{.All}}</option>
+<label><span>{{.Title}}</span> <select name="{{.Name}}" id="filtre-{{.Name}}" data-mosaune-deroulant data-mosaune-suivi><option value="">{{.All}}</option>
 {{- if .More}}<optgroup label="Les plus présents">{{end}}
-{{- range .Options}}<option value="{{.Value}}"{{if .Selected}} selected{{end}}>{{.Title}} ({{.Count}})</option>{{end}}
+{{- range .Options}}<option value="{{.Value}}" data-nombre="{{.Count}}"{{if .Selected}} selected{{end}}>{{.Title}} ({{.Count}})</option>{{end}}
 {{- if .More}}</optgroup>{{end -}}
 </select></label>
 {{- end}}

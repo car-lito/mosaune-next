@@ -6,31 +6,13 @@
 //
 // À lancer depuis la racine du dépôt, avec Go.
 
-import { spawn, spawnSync } from "node:child_process";
-import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { attendre, ouvrir } from "./cdp.mjs";
+import { preparer } from "./serveur.mjs";
 
-const dossier = mkdtempSync(join(tmpdir(), "mosaune-accueil-"));
-const binaire = join(dossier, process.platform === "win32" ? "serveur.exe" : "serveur");
-const construit = spawnSync("go", ["build", "-o", binaire, "./tests/navigateur/serveur-fiche"], { stdio: "inherit", env: { ...process.env, CGO_ENABLED: "0" } });
-if (construit.status !== 0) process.exit(1);
-
-function demarrer(...args) {
-  const proc = spawn(binaire, args, { stdio: ["pipe", "pipe", "inherit"] });
-  return new Promise((resoudre, rejeter) => {
-    let texte = "";
-    const minuterie = setTimeout(() => rejeter(new Error(`le serveur d’essai ne démarre pas : ${texte}`)), 60000);
-    proc.stdout.on("data", (d) => {
-      const m = (texte += d).match(/PRET (http:\/\/\S+)/);
-      if (m) resoudre((clearTimeout(minuterie), { proc, base: m[1] }));
-    });
-    proc.on("exit", (c) => rejeter(new Error(`le serveur d’essai s’est arrêté (${c})`)));
-  });
-}
-
-const [petite, grande] = await Promise.all([demarrer("-films", "2", "-sans-faits"), demarrer("-films", "1000")]);
+const serveurs = preparer();
+const [petite, grande] = await Promise.all([serveurs.demarrer("-films", "2", "-sans-faits"), serveurs.demarrer("-films", "1000")]);
 const { page, fermer } = await ouvrir("Accueil Films", process.argv[2]);
 const captures = process.argv[3];
 
@@ -52,7 +34,7 @@ try {
 
   // 1. Trois films, aucune information d’une source : une seule rangée.
   await ecran(1280, 800);
-  await page.aller(`${petite.base}/x/films/`);
+  await page.aller(`${petite}/x/films/`);
   page.verifier((await page.eval(RANGEES)) === "ajouts", "trois films : une seule rangée", await page.eval(RANGEES));
   page.verifier((await page.eval(`document.querySelectorAll(".mosaune-carte").length`)) === 3, "trois films : trois affiches");
   await capture("petite");
@@ -61,7 +43,7 @@ try {
   page.verifier((await cartes()) === 3 && !(await page.eval(`!!document.querySelector('select[name="genre"]')`)), "sans source : tous les films, pas de filtre vide");
 
   // 2. Découvrir, grande bibliothèque.
-  const base = grande.base;
+  const base = grande;
   await page.aller(`${base}/x/films/`);
   const rangees = await page.eval(RANGEES);
   page.verifier(rangees === "ajouts sorties notes realisateur genre-1 genre-2 genre-3 acteur hasard suggestions", "grande bibliothèque : les rangées prévues", rangees);
@@ -92,13 +74,13 @@ try {
   await revenu("lien « Films »");
 
   // 3. Bibliothèque : tri, filtres, préférences.
-  await page.cliquer(`document.querySelector('#titre-notes + a')`);
-  await page.jusqua(`location.search === "?tri=note" && document.querySelector('select[name="tri"]')?.value === "note"`, "Tout voir : bibliothèque triée");
+  page.verifier(!(await page.eval(`document.querySelector("main").textContent.includes("Tout voir")`)), "Découvrir : pas de lien Tout voir");
+  await page.aller(`${base}/x/films/bibliotheque?tri=note`);
   await page.aller(`${base}/x/films/bibliotheque`);
-  page.verifier((await page.eval(`document.querySelector('select[name="tri"]').value`)) === "titre", "suivre Tout voir ne change pas la préférence");
+  page.verifier((await page.eval(`document.querySelector('select[name="tri"]').value`)) === "titre", "suivre un lien trié ne change pas la préférence");
   await capture("bibliotheque");
   await choisir("tri", "sortie");
-  page.verifier((await page.eval(`document.activeElement?.name`)) === "tri", "le choix garde le clavier");
+  page.verifier((await page.eval(`document.activeElement?.closest("label")?.querySelector("select")?.name`)) === "tri", "le choix garde le clavier");
   page.verifier((await page.eval(`document.querySelector("#films .mosaune-carte-annee").textContent`)) === "2026", "date de sortie : les plus récents d’abord");
   await page.eval(`(document.querySelector("details").open = true)`);
   await choisir("genre", "Drame");
@@ -150,6 +132,24 @@ try {
   await page.cliquer(`document.querySelector(".mosaune-fil a")`);
   await page.jusqua(`${lecteurGarde} && location.pathname === "/x/films/bibliotheque" && Math.abs(scrollY - ${y2}) <= 40`, "lien « Films » vers la liste ouverte sur place", 5000, `[scrollY, ${y2}]`);
   page.verifier(true, "lien « Films » vers la liste ouverte sur place : même hauteur, lecteur gardé");
+
+  // Menu déroulant et mode d’affichage, page changée sur place.
+  const TRI = `document.querySelector('select[name="tri"] + .mosaune-deroulant')`;
+  await page.eval(`(window.scrollTo(0, 0), true)`);
+  await page.cliquer(TRI);
+  await page.jusqua(`!!document.querySelector(".mosaune-deroulant-liste:popover-open [role=option]")`, "menu ouvert pendant la lecture");
+  await page.cliquer(`[...document.querySelectorAll(".mosaune-deroulant-liste:popover-open [role=option]")].find((o) => o.textContent === "Durée")`);
+  await page.jusqua(`${lecteurGarde} && document.querySelector('select[name="tri"]')?.value === "duree" && ${TRI}?.textContent === "Durée" && document.activeElement === ${TRI}`, "tri choisi pendant la lecture, lecteur et focus gardés", 5000, `[location.href, document.activeElement?.outerHTML.slice(0, 120)]`);
+  await page.cliquer(`document.getElementById("mode-liste")`);
+  await page.jusqua(`${lecteurGarde} && document.getElementById("films")?.dataset.taille === "liste" && document.activeElement?.id === "mode-liste"`, "mode choisi pendant la lecture, lecteur et focus gardés", 5000, `[location.href, document.activeElement?.outerHTML.slice(0, 120)]`);
+  await page.cliquer(`document.getElementById("mode-normale")`);
+  await page.jusqua(`document.getElementById("films")?.dataset.taille === "normale"`, "retour aux affiches moyennes");
+  await page.cliquer(TRI);
+  await page.touche("ArrowUp");
+  for (let i = 0; i < 6; i++) await page.touche("ArrowUp");
+  await page.touche("Enter");
+  await page.jusqua(`${lecteurGarde} && document.querySelector('select[name="tri"]')?.value === "titre"`, "tri au clavier pendant la lecture");
+  page.verifier(true, "menus et modes pendant la lecture : lecteur et focus gardés");
 
   // Découvrir, toujours pendant la lecture : la page et ses rangées.
   await page.cliquer(`(window.scrollTo(0, 0), document.querySelector('.mosaune-pages a[href="./"]'))`);
@@ -210,7 +210,7 @@ try {
   page.verifier(total > 121 && avantCartes === 120 && avantChoix === `Années 1990 (${total})`, "sélection en deux chargements", [avantCompte, avantChoix, avantCartes]);
   await page.eval(`(async () => {
     window.__liste = document.querySelector("#films > li");
-    document.querySelector('select[name="decennie"]').focus({ preventScroll: true });
+    document.querySelector('select[name="decennie"] + button').focus({ preventScroll: true });
     const doc = new DOMParser().parseFromString(await (await fetch(location.href + "&jusqua=240")).text(), "text/html");
     const fiche = doc.querySelectorAll("#films a")[125].getAttribute("href");
     const r = await fetch("/x/films/" + fiche + "/modifier", { method: "POST", body: new URLSearchParams({ revision: "0", titre: "Sorti", tri: "", annee: "2002" }) });
@@ -220,7 +220,7 @@ try {
   await page.jusqua(`document.querySelectorAll("#films > li").length === ${total - 1}`, "suite chargée sans le film sorti", 5000, `document.querySelectorAll("#films > li").length`);
   const apres = await nombres();
   page.verifier(parseInt(apres[0]) === total - 1 && apres[1] === `Années 1990 (${total - 1})`, "nombre de films et nombres des filtres à jour", apres);
-  page.verifier(await page.eval(`document.activeElement?.name === "decennie" && document.activeElement.value === "1990" && window.__liste === document.querySelector("#films > li")`), "le filtre garde le clavier et sa valeur, les films affichés restent");
+  page.verifier(await page.eval(`document.activeElement === document.querySelector('select[name="decennie"] + button') && document.activeElement.textContent.startsWith("Années 1990") && document.querySelector('select[name="decennie"]').value === "1990" && window.__liste === document.querySelector("#films > li")`), "le filtre garde le clavier et sa valeur, les films affichés restent");
 
   // 7. Téléphone.
   await ecran(375, 812, true);
@@ -250,6 +250,5 @@ try {
   console.log("Pages Découvrir et Bibliothèque vérifiées.");
 } finally {
   await fermer();
-  await Promise.all([petite, grande].map(({ proc }) => new Promise((r) => (proc.once("exit", r), proc.stdin.end("\n")))));
-  rmSync(dossier, { recursive: true, force: true });
+  await serveurs.arreter();
 }
