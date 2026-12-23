@@ -12,7 +12,8 @@
 // identifiant) est gardé dans l’historique du navigateur. Revenir en arrière
 // depuis une fiche retrouve la liste où on l’avait laissée. Un lien
 // [data-mosaune-retour] (« ← Films ») ramène à la dernière page de la rubrique
-// visitée dans cet onglet (celles qui portent [data-mosaune-pages]).
+// visitée dans cet onglet (celles qui portent [data-mosaune-pages]), à la
+// même position.
 
 const PERSISTANT = "[data-mosaune-persistant]";
 let numero = 0;
@@ -23,6 +24,8 @@ function actif() {
 
 // ——— Positions ———
 
+const CLE_RETOUR = "mosaune-retour"; // adresse de la dernière page de la rubrique
+const CLE_POSITION = "mosaune-retour-position"; // et sa position
 let enVisite = false; // la page affichée n’est plus celle de l’adresse
 let minuteriePosition = 0;
 
@@ -32,7 +35,12 @@ function noter() {
   if (enVisite) return;
   const rangees = {};
   for (const r of document.querySelectorAll(".mosaune-rangee[id]")) if (r.scrollLeft > 0) rangees[r.id] = Math.round(r.scrollLeft);
-  history.replaceState({ ...history.state, y: Math.round(scrollY), rangees }, "");
+  const y = Math.round(scrollY);
+  history.replaceState({ ...history.state, y, rangees }, "");
+  if (!document.querySelector("[data-mosaune-pages]")) return;
+  try {
+    sessionStorage.setItem(CLE_POSITION, JSON.stringify({ url: location.href, y, rangees }));
+  } catch {} // stockage refusé : le lien ramène en haut de la liste
 }
 
 // Les rangées d’abord ; en hauteur, le navigateur le fait lui-même quand il
@@ -49,8 +57,6 @@ document.addEventListener("scroll", () => (minuteriePosition ||= setTimeout(note
 // Avant de quitter la page : un clic peut suivre le défilement de près.
 document.addEventListener("click", noter, { capture: true });
 
-const CLE_RETOUR = "mosaune-retour";
-
 function retours() {
   let derniere;
   try {
@@ -63,16 +69,35 @@ function retours() {
   for (const a of document.querySelectorAll("a[data-mosaune-retour]")) if (derniere.startsWith(a.href)) a.href = derniere;
 }
 
+// Position gardée pour cette adresse, null sans elle.
+function positionDe(url) {
+  try {
+    const p = JSON.parse(sessionStorage.getItem(CLE_POSITION));
+    return p?.url === url ? { y: p.y, rangees: p.rangees } : null;
+  } catch {
+    return null;
+  }
+}
+
 // La liste est juste avant dans l’historique : y revenir garde sa position.
+// Pendant une lecture, seulement si aucune page entière n’est rechargée, ce
+// qui couperait le lecteur ; sinon la liste est ouverte sur place, à la
+// position gardée.
 document.addEventListener("click", (ev) => {
-  if (actif() || ev.button !== 0 || ev.metaKey || ev.ctrlKey || ev.shiftKey || ev.altKey) return;
+  if (ev.button !== 0 || ev.metaKey || ev.ctrlKey || ev.shiftKey || ev.altKey) return;
   const lien = ev.target instanceof Element ? ev.target.closest("a[data-mosaune-retour]") : null;
+  if (!lien) return;
   const nav = window.navigation;
-  if (!lien || !nav?.entries) return;
-  const avant = nav.entries()[(nav.currentEntry?.index ?? 0) - 1];
-  if (avant?.url !== lien.href) return;
+  const avant = nav?.entries?.()[(nav.currentEntry?.index ?? 0) - 1];
+  if (avant?.url === lien.href && (!actif() || avant.sameDocument)) {
+    ev.preventDefault();
+    history.back();
+    return;
+  }
+  const position = actif() ? positionDe(lien.href) : null;
+  if (!position) return;
   ev.preventDefault();
-  history.back();
+  visiter(new URL(lien.href), { ajouter: true, etat: position });
 });
 
 replacer(history.state, false);
@@ -126,7 +151,7 @@ window.addEventListener("popstate", (ev) => {
 async function visiter(url, { ajouter, methode = "GET", corps, etat = null }) {
   const moi = ++numero;
   // Retour arrière : l’adresse a déjà changé, pas encore la page.
-  if (etat) enVisite = true;
+  if (etat && !ajouter) enVisite = true;
   else noter();
   const action = methode !== "GET";
   let reponse, finale, texte;

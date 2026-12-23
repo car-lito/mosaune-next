@@ -72,6 +72,7 @@ func (e entry) rated() bool { return e.Facts.Votes > 0 && e.Facts.Rating > 0 }
 const (
 	sortTitle    = "titre"
 	sortAdded    = "ajout"
+	sortFile     = "fichier"
 	sortReleased = "sortie"
 	sortRating   = "note"
 	sortLength   = "duree"
@@ -88,6 +89,7 @@ type sortOption struct{ Value, Title, Order string }
 var sorts = []sortOption{
 	{sortTitle, "Titre", ascending},
 	{sortAdded, "Date d’ajout", descending},
+	{sortFile, "Date du fichier", descending},
 	{sortReleased, "Date de sortie", descending},
 	{sortRating, "Note", descending},
 	{sortLength, "Durée", ascending},
@@ -103,19 +105,22 @@ func naturalOrder(by string) string {
 }
 
 // sortEntries orders list, given in the order of the titles, which decides
-// between equals. A film whose value is unknown comes last in both orders.
+// between equals. A film whose value is unknown comes last in both orders;
+// without a date of addition, the films are ordered by their files.
 func sortEntries(list []entry, by, order string) {
 	down := order == descending
 	compare := func(a, b entry) (int, bool, bool) { // a against b, a known, b known
 		switch by {
 		case sortAdded:
-			// Films added together (first scan) or before the dates were kept:
-			// the date of the file decides, but is never shown as an addition.
+			// Films added together, or before the dates were kept: the date of
+			// the file decides, but is never shown as an addition.
 			c := a.Added.Compare(b.Added)
 			if c == 0 {
 				c = a.Modified.Compare(b.Modified)
 			}
-			return c, true, true
+			return c, !a.Added.IsZero(), !b.Added.IsZero()
+		case sortFile:
+			return a.Modified.Compare(b.Modified), true, true
 		case sortReleased:
 			x, y := a.released(), b.released()
 			return strings.Compare(x, y), x != "", y != ""
@@ -138,7 +143,7 @@ func sortEntries(list []entry, by, order string) {
 		if x != y {
 			return x
 		}
-		if !x || c == 0 {
+		if c == 0 || (!x && by != sortAdded) {
 			return false
 		}
 		return (c < 0) != down

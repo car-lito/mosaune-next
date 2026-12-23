@@ -6,11 +6,11 @@ Nouveaux fichiers dans le volume : `ajouts.json` (Films, dates d’ajout) et `re
 
 - **Films** a deux pages, chacune à son adresse : Découvrir, ouverte par défaut, et Bibliothèque. Collections et Catégories viendront avec leur contenu ([films.md](docs/films.md)).
 - **Découvrir** : rangées d’affiches (ajouts, sorties récentes, mieux notés, réalisateur, genres, acteur, hasard, films hors de la bibliothèque), sans répétitions excessives. Une rangée sans contenu suffisant est masquée.
-- **Bibliothèque** : tri par titre, date d’ajout, date de sortie, note ou durée, dans les deux ordres ; filtres combinables par genre, décennie, année, acteur, réalisateur et collection ; trois tailles d’affiches ; affichage gardé par le navigateur ; films envoyés par 120, la suite en défilant.
+- **Bibliothèque** : tri par titre, date d’ajout, date du fichier, date de sortie, note ou durée, dans les deux ordres ; filtres combinables par genre, décennie, année, acteur, réalisateur et collection ; trois tailles d’affiches ; affichage gardé par le navigateur ; films envoyés par 120, la suite en défilant.
 - **Date d’ajout** : enregistrée au premier passage, distincte des dates de fichier et de sortie. Inconnue pour les films déjà présents avant cette version.
 - **Retour d’une fiche** : la page et ses rangées reviennent où elles étaient, y compris pendant une lecture. « ← Films » ramène à la dernière page de la rubrique.
 - **Réindexer** est en bas de la Bibliothèque.
-- **Contrat** : `extension.Informer`, `Services.Facts`, `Services.Suggest`, `extension.Tab` et le gabarit `pages` ; `data-mosaune-auto`, `data-mosaune-suite`, `data-mosaune-retour`.
+- **Contrat** : `extension.Informer`, `Services.Facts`, `Services.Suggest`, `extension.Tab` et le gabarit `pages` ; `data-mosaune-auto`, `data-mosaune-suite`, `data-mosaune-classement`, `data-mosaune-avant`, `data-mosaune-suivi`, `data-mosaune-retour`.
 
 ## 0.14.0 — rangées, lecture et personnalisation des personnes
 

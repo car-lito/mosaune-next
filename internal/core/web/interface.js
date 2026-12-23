@@ -30,6 +30,11 @@
 //   à la liste <id> sont ajoutés (paramètre depuis=<nombre affiché>) et
 //   l’adresse suit, pour qu’un retour arrière retrouve la même longueur. Sans
 //   script, ou après un échec, le lien fonctionne normalement.
+//   Si le classement peut changer entre deux chargements, la liste porte
+//   data-mosaune-classement (empreinte des éléments envoyés, dans l’ordre) et
+//   data-mosaune-avant (la même, de ceux d’avant depuis). Quand elles ne se
+//   suivent plus, toute la liste est redemandée : aucun élément n’est répété
+//   ni oublié. [data-mosaune-suivi] : texte qui suit alors la liste.
 
 const reduit = matchMedia("(prefers-reduced-motion: reduce)");
 
@@ -231,6 +236,19 @@ function equiperAuto(form) {
   });
 }
 
+// Remplace la liste par celle du serveur, sans bouger ce que l’on regarde.
+function reprendreListe(liste, neuve) {
+  const repere = [...liste.children].find((n) => n.getBoundingClientRect().bottom > 0);
+  const cle = (n) => n?.querySelector("a[href]")?.getAttribute("href");
+  const memeQue = (href) => href && [...liste.children].find((n) => cle(n) === href);
+  const [vu, haut] = [cle(repere), repere?.getBoundingClientRect().top];
+  const choisi = liste.contains(document.activeElement) ? document.activeElement.getAttribute("href") : null;
+  liste.replaceChildren(...[...(neuve?.children || [])].map((n) => document.adoptNode(n)));
+  const place = memeQue(vu);
+  if (place) window.scrollBy({ top: place.getBoundingClientRect().top - haut, behavior: "instant" });
+  memeQue(choisi)?.querySelector("a[href]").focus({ preventScroll: true });
+}
+
 function equiperSuite(bloc) {
   bloc.dataset.mosauneEquipee = "";
   let encours = false;
@@ -244,11 +262,20 @@ function equiperSuite(bloc) {
     const cible = new URL(lien.href);
     const demande = new URL(cible);
     demande.searchParams.set("depuis", String(liste.children.length));
-    let doc;
-    try {
-      const reponse = await fetch(demande, { credentials: "same-origin", headers: { Accept: "text/html" } });
+    const lire = async (adresse) => {
+      const reponse = await fetch(adresse, { credentials: "same-origin", headers: { Accept: "text/html" } });
       if (!reponse.ok) throw new Error(String(reponse.status));
-      doc = new DOMParser().parseFromString(await reponse.text(), "text/html");
+      return new DOMParser().parseFromString(await reponse.text(), "text/html");
+    };
+    let doc, neuve, change;
+    try {
+      doc = await lire(demande);
+      neuve = doc.getElementById(liste.id);
+      change = neuve?.dataset.mosauneAvant !== liste.dataset.mosauneClassement;
+      if (change) {
+        doc = await lire(cible);
+        neuve = doc.getElementById(liste.id);
+      }
     } catch {
       veille.disconnect(); // le lien reste, à cliquer
       bloc.removeAttribute("aria-busy");
@@ -256,8 +283,15 @@ function equiperSuite(bloc) {
     }
     // La page a pu changer pendant la demande.
     if (!bloc.isConnected || !liste.isConnected) return;
-    const recus = [...(doc.getElementById(liste.id)?.children || [])];
-    liste.append(...recus.map((n) => document.adoptNode(n)));
+    const recus = [...(neuve?.children || [])];
+    if (change) {
+      reprendreListe(liste, neuve);
+      for (const s of document.querySelectorAll("[data-mosaune-suivi][id]")) {
+        const suivi = doc.getElementById(s.id);
+        if (suivi) s.replaceChildren(...[...suivi.childNodes].map((n) => document.adoptNode(n)));
+      }
+    } else liste.append(...recus.map((n) => document.adoptNode(n)));
+    if (neuve?.dataset.mosauneClassement) liste.dataset.mosauneClassement = neuve.dataset.mosauneClassement;
     history.replaceState(history.state, "", cible);
     document.dispatchEvent(new CustomEvent("mosaune:suite"));
     const suivante = doc.querySelector(`[data-mosaune-suite="${CSS.escape(liste.id)}"] a[href]`);

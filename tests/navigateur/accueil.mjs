@@ -134,7 +134,9 @@ try {
   await page.jusqua(`document.querySelector("mosaune-lecteur")?.getAttribute("mode") === "bandeau"`, "lecteur en bandeau");
   await page.eval(`window.__meme = true`);
   await page.cliquer(`document.querySelector(".mosaune-fil a")`);
-  await page.jusqua(`window.__meme && location.pathname === "/x/films/bibliotheque" && !!document.querySelector("#films")`, "retour sur place vers la bibliothèque");
+  const lecteurGarde = `window.__meme && !!document.querySelector("mosaune-lecteur")`;
+  await page.jusqua(`${lecteurGarde} && location.pathname === "/x/films/bibliotheque" && document.querySelectorAll("#films > li").length === 240 && Math.abs(scrollY - ${y}) <= 40`, "lien « Films » pendant la lecture : 200e film à la même hauteur", 5000, `[location.href, scrollY, ${y}]`);
+  page.verifier(true, "lien « Films » pendant la lecture : 200e film à la même hauteur, lecteur gardé");
   await page.eval(`(document.querySelectorAll("#films a")[60].scrollIntoView({ block: "center" }), true)`);
   await attendre(500);
   const y2 = await page.eval(`scrollY`);
@@ -143,8 +145,62 @@ try {
   await page.eval(`history.back()`);
   await page.jusqua(`window.__meme && location.pathname === "/x/films/bibliotheque" && Math.abs(scrollY - ${y2}) <= 40`, "retour sur place à la même hauteur", 5000, `[scrollY, ${y2}]`);
   page.verifier(await page.eval(`!!document.querySelector("mosaune-lecteur")`), "retour sur place à la même hauteur, lecteur gardé");
+  await page.cliquer(`document.querySelectorAll("#films a")[60]`);
+  await page.jusqua(`window.__meme && location.pathname.includes("/fiche/") && !!document.querySelector("[data-fiche-chargee]")`, "fiche ouverte sur place");
+  await page.cliquer(`document.querySelector(".mosaune-fil a")`);
+  await page.jusqua(`${lecteurGarde} && location.pathname === "/x/films/bibliotheque" && Math.abs(scrollY - ${y2}) <= 40`, "lien « Films » vers la liste ouverte sur place", 5000, `[scrollY, ${y2}]`);
+  page.verifier(true, "lien « Films » vers la liste ouverte sur place : même hauteur, lecteur gardé");
 
-  // 5. Téléphone.
+  // Découvrir, toujours pendant la lecture : la page et ses rangées.
+  await page.cliquer(`(window.scrollTo(0, 0), document.querySelector('.mosaune-pages a[href="./"]'))`);
+  await page.jusqua(`${lecteurGarde} && location.pathname === "/x/films/" && !!${GENRE}`, "Découvrir sur place");
+  await page.eval(`(() => { ${GENRE}.scrollIntoView({ block: "center" }); ${GENRE}.scrollLeft = 500; return true; })()`);
+  await attendre(400);
+  const surPlace = await page.eval(`({ y: scrollY, x: ${GENRE}.scrollLeft })`);
+  page.verifier(surPlace.y > 300 && surPlace.x > 300, "Découvrir défilée pendant la lecture", surPlace);
+  // Par une personne ou une autre fiche, la liste n’est plus juste avant dans
+  // l’historique : la position gardée sert alors.
+  for (const detour of [false, true]) {
+    await page.cliquer(premiere);
+    await page.jusqua(`window.__meme && location.pathname.includes("/fiche/") && !!document.querySelector("[data-fiche-chargee]")`, "fiche ouverte sur place");
+    if (detour) {
+      await page.eval(`(() => { window.__fiche = document.querySelector("main"); const a = document.createElement("a"); a.href = location.pathname + "?detour=1"; a.id = "detour"; a.textContent = "détour"; document.querySelector("h1").after(a); return true; })()`);
+      await page.cliquer(`document.getElementById("detour")`);
+      await page.jusqua(`window.__meme && location.search === "?detour=1" && document.querySelector("main") !== window.__fiche && !!document.querySelector(".mosaune-fil a")`, "autre fiche ouverte sur place");
+    }
+    await page.cliquer(`document.querySelector(".mosaune-fil a")`);
+    const nom = detour ? "lien « Films » après un détour" : "lien « Films » vers Découvrir";
+    await page.jusqua(`${lecteurGarde} && location.pathname === "/x/films/" && Math.abs(scrollY - ${surPlace.y}) <= 40 && Math.abs((${GENRE}?.scrollLeft ?? -1) - ${surPlace.x}) <= 2`, nom, 5000, `[location.href, scrollY, ${GENRE}?.scrollLeft, ${JSON.stringify(surPlace)}]`);
+    page.verifier(true, `${nom} : page et rangée à leur place, lecteur gardé`);
+  }
+
+  // 5. Le classement change entre deux chargements : la liste est reprise.
+  await page.aller(`${base}/x/films/bibliotheque?tri=titre&ordre=croissant`);
+  page.verifier((await cartes()) === 120, "120 films avant le changement");
+  await page.eval(`(async () => {
+    const autre = location.href + "&jusqua=240";
+    const lire = async () => [...new DOMParser().parseFromString(await (await fetch(autre)).text(), "text/html").querySelectorAll("#films a")].map((a) => a.getAttribute("href"));
+    const fiche = (await lire())[180];
+    await fetch("/x/films/" + fiche + "/modifier", { method: "POST", body: new URLSearchParams({ revision: "0", titre: "Aaa", tri: "Aaa", annee: "2002" }) });
+    window.__attendu = await lire();
+    return window.__attendu[0] === fiche;
+  })()`);
+  await page.eval(`(() => {
+    window.scrollTo(0, document.documentElement.scrollHeight);
+    const a = [...document.querySelectorAll("#films a")].find((x) => x.closest("li").getBoundingClientRect().bottom > 0);
+    window.__repere = [a.getAttribute("href"), a.getBoundingClientRect().top];
+    return true;
+  })()`);
+  const LISTE = `[...document.querySelectorAll("#films a")].map((a) => a.getAttribute("href"))`;
+  await page.jusqua(`JSON.stringify(${LISTE}) === JSON.stringify(window.__attendu)`, "classement changé : liste reprise dans l’ordre", 5000, `[${LISTE}.length, new Set(${LISTE}).size]`);
+  page.verifier(true, "classement changé : ni doublon, ni film manquant, dans l’ordre");
+  const ecart = await page.eval(`(() => { const a = [...document.querySelectorAll("#films a")].find((x) => x.getAttribute("href") === window.__repere[0]); return Math.abs(a.getBoundingClientRect().top - window.__repere[1]); })()`);
+  page.verifier(ecart <= 2, "les films regardés ne bougent pas", ecart);
+  await page.eval(`(window.scrollTo(0, document.documentElement.scrollHeight), true)`);
+  await page.jusqua(`document.querySelectorAll("#films > li").length === 360`, "la suite continue après la reprise");
+  page.verifier((await page.eval(`new Set(${LISTE}).size`)) === 360, "aucun film répété après la reprise");
+
+  // 6. Téléphone.
   await ecran(375, 812, true);
   await page.aller(`${base}/x/films/`);
   await sansDebord("téléphone, Découvrir");

@@ -48,7 +48,7 @@ var libraryTemplate = extension.Page("library", funcs, cardTemplate+`
 <input type="hidden" name="tri-affiche" value="{{.Display.Sort}}">
 <input type="hidden" name="ordre" value="{{.Display.Order}}">
 <div class="mosaune-filtres-ligne">
-<p id="count" role="status">{{.Count}} film(s){{if ne .Count .Total}} <span class="mosaune-discret">sur {{.Total}}</span>{{end}}</p>
+<p id="count" role="status" data-mosaune-suivi>{{.Count}} film(s){{if ne .Count .Total}} <span class="mosaune-discret">sur {{.Total}}</span>{{end}}</p>
 <label><span>Trier par</span> <select name="tri">
 {{- range .Sorts}}<option value="{{.Value}}"{{if eq .Value $.Display.Sort}} selected{{end}}>{{.Title}}</option>{{end -}}
 </select></label>
@@ -82,7 +82,7 @@ var libraryTemplate = extension.Page("library", funcs, cardTemplate+`
 </ul>
 {{- end}}
 {{- if .Cards}}
-<ul id="films" class="mosaune-grille" data-taille="{{.Display.Size}}">
+<ul id="films" class="mosaune-grille" data-taille="{{.Display.Size}}" data-mosaune-avant="{{.Before}}" data-mosaune-classement="{{.Ranking}}">
 {{- range .Cards}}
 <li>{{template "carte" .}}</li>
 {{- end}}

@@ -71,21 +71,36 @@ func (r *running) readCache(name string) (cached, bool) {
 // It returns false when the key has changed: the answer must not be shown
 // either. A full cache or a write error still lets it be shown.
 func (r *running) saveCache(revision int, dir, name string, raw []byte) bool {
+	return r.keyHeld(revision, func() { r.writeCache(dir, name, raw) })
+}
+
+// saveNewer is saveCache for an answer asked at the time at, unless the file
+// already holds a later one (read by kept): of two requests made together,
+// the slowest does not bring the older answer back.
+func (r *running) saveNewer(revision int, dir, name string, raw []byte, at time.Time, kept func() time.Time) bool {
 	return r.keyHeld(revision, func() {
-		folder := filepath.Join(r.env.Data, dir)
-		if err := os.MkdirAll(folder, 0o700); err != nil {
-			r.env.Log.Printf("cache : %v", err)
-			return
-		}
-		if _, err := os.Stat(filepath.Join(folder, name)); errors.Is(err, os.ErrNotExist) {
-			if entries, err := os.ReadDir(folder); err == nil && len(entries) >= maxCached {
-				return // full: shown this time, not kept
-			}
-		}
-		if err := writeFile(folder, name, raw); err != nil {
-			r.env.Log.Printf("cache : %v", err)
+		r.cacheMu.Lock()
+		defer r.cacheMu.Unlock()
+		if !olderThan(at, kept()) {
+			r.writeCache(dir, name, raw)
 		}
 	})
+}
+
+func (r *running) writeCache(dir, name string, raw []byte) {
+	folder := filepath.Join(r.env.Data, dir)
+	if err := os.MkdirAll(folder, 0o700); err != nil {
+		r.env.Log.Printf("cache : %v", err)
+		return
+	}
+	if _, err := os.Stat(filepath.Join(folder, name)); errors.Is(err, os.ErrNotExist) {
+		if entries, err := os.ReadDir(folder); err == nil && len(entries) >= maxCached {
+			return // full: shown this time, not kept
+		}
+	}
+	if err := writeFile(folder, name, raw); err != nil {
+		r.env.Log.Printf("cache : %v", err)
+	}
 }
 
 // load returns the details of a TMDB film, from the cache while fresh. An
@@ -129,7 +144,10 @@ func (r *running) fetchDetails(ctx context.Context, id int, force bool) (d *Deta
 		accepted := false
 		fetched.fetched = now.UTC().Round(0)
 		if raw, jerr := json.Marshal(cached{Format: cacheFormat, Fetched: now.UTC(), Details: &fetched}); jerr == nil {
-			accepted = r.saveCache(s.rev, detailsDir, name, raw)
+			accepted = r.saveNewer(s.rev, detailsDir, name, raw, now, func() time.Time {
+				c, _ := r.readCache(name)
+				return c.Fetched
+			})
 		} else {
 			accepted = r.keyHeld(s.rev, func() {})
 		}

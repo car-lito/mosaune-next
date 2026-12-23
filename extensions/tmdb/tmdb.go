@@ -85,6 +85,7 @@ type running struct {
 	custom *peopleCustom
 	// summarySaved: when the summary read at the start was written.
 	summarySaved time.Time
+	cacheMu      sync.Mutex // the check of saveNewer and its write
 
 	stop context.CancelFunc
 	wg   sync.WaitGroup

@@ -73,7 +73,8 @@ func (r *running) noteAdded(found []Film, now time.Time) {
 		here[f.ID] = true
 	}
 	// A file moved or renamed has another identifier but is not a new film:
-	// it keeps its date, when a single film gone has its size and date.
+	// it keeps its date, when a single film gone and a single new one have this
+	// size and date.
 	type mark struct {
 		size int64
 		mod  int64
@@ -85,7 +86,14 @@ func (r *running) noteAdded(found []Film, now time.Time) {
 			gone[m] = append(gone[m], id)
 		}
 	}
-	changed := old == nil
+	// Two new files alike could each be the one moved: none takes the date.
+	arrived := map[mark]int{}
+	for _, f := range found {
+		if _, ok := next[f.ID]; !ok {
+			arrived[mark{f.Size, f.Modified.UnixNano()}]++
+		}
+	}
+	changed := old == nil || r.addedUnsaved
 	for _, f := range found {
 		a, ok := next[f.ID]
 		if ok && a.Size == f.Size && a.Modified.Equal(f.Modified) {
@@ -94,10 +102,9 @@ func (r *running) noteAdded(found []Film, now time.Time) {
 		if !ok {
 			a.Added = now
 			m := mark{f.Size, f.Modified.UnixNano()}
-			if ids := gone[m]; len(ids) == 1 {
+			if ids := gone[m]; len(ids) == 1 && arrived[m] == 1 {
 				a.Added = next[ids[0]].Added
 				delete(next, ids[0])
-				delete(gone, m)
 			}
 		}
 		a.Size, a.Modified = f.Size, f.Modified
@@ -120,6 +127,7 @@ func (r *running) noteAdded(found []Film, now time.Time) {
 	if err == nil {
 		err = writeFile(r.env.Data, addedFile, raw)
 	}
+	r.addedUnsaved = err != nil // tried again at the next scan, even without a new film
 	if err != nil {
 		r.env.Log.Printf("dates d’ajout : %v", err)
 	}

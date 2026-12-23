@@ -1,6 +1,8 @@
 package films
 
 import (
+	"hash/fnv"
+	"io"
 	"net/http"
 	"net/url"
 	"sort"
@@ -256,6 +258,22 @@ func address(filters map[string]string, d display) string {
 	return "bibliotheque?" + q.Encode()
 }
 
+// rankings sums up the identifiers of the first from films, in order, and of
+// the first until ones.
+func rankings(list []entry, from, until int) (string, string) {
+	h := fnv.New64a()
+	before := ""
+	for i := 0; ; i++ {
+		if i == from {
+			before = strconv.FormatUint(h.Sum64(), 36)
+		}
+		if i == until {
+			return before, strconv.FormatUint(h.Sum64(), 36)
+		}
+		_, _ = io.WriteString(h, list[i].ID+"\n")
+	}
+}
+
 func (r *running) library(w http.ResponseWriter, req *http.Request) {
 	q := req.URL.Query()
 	shows, filters := readDisplay(req), readFilters(q)
@@ -279,6 +297,10 @@ func (r *running) library(w http.ResponseWriter, req *http.Request) {
 	from, _ := strconv.Atoi(q.Get("depuis"))
 	from = min(max(from, 0), until)
 
+	// The order of the films before from, and up to until: the page asking for
+	// the next ones sees whether the ranking changed since (interface.js).
+	before, after := rankings(kept, from, until)
+
 	r.mu.RLock()
 	scanned, problem := formatTime(r.scanned), r.problem
 	r.mu.RUnlock()
@@ -299,11 +321,14 @@ func (r *running) library(w http.ResponseWriter, req *http.Request) {
 		Reversed bool // the order shown is the descending one
 		Cards    []card
 		Next     string // address with more films, "" at the end
+		Before   string // ranking of the films already shown, when only the next ones are sent
+		Ranking  string // ranking up to the last film sent
 	}{
 		Shell: extension.NewShell(req, r.env.Services, "Bibliothèque · Films"), Tabs: tabs("Bibliothèque"),
 		Scanned: scanned, Problem: problem, Total: len(all), Count: len(kept),
 		Display: shows, Sorts: sorts, Sizes: sizes, Filters: views, Reversed: shows.Order == descending,
 		Reset: address(nil, shows), Cards: r.cards(req.Context(), kept[from:until]),
+		Before: before, Ranking: after,
 	}
 	back := shows
 	back.Order = descending

@@ -72,7 +72,7 @@ func TestCustomize(t *testing.T) {
 	if w.Code != http.StatusSeeOther {
 		t.Fatal(w.Code, w.Body.String())
 	}
-	if _, list = get(t, run, "/bibliotheque"); !strings.Contains(list, `<ul id="films" class="mosaune-grille" data-taille="normale">`+"\n"+`<li><a class="mosaune-carte" href="fiche/`+id+`">`) {
+	if _, list = get(t, run, "/bibliotheque"); titlesOf(list)[0] != "Zorro" {
 		t.Fatal(list)
 	}
 

@@ -71,8 +71,9 @@ type running struct {
 	scanned time.Time
 	problem string
 
-	scan        sync.Mutex // one scan at a time
-	addedBroken bool       // ajouts.json unreadable: kept as it is
+	scan         sync.Mutex // one scan at a time
+	addedBroken  bool       // ajouts.json unreadable: kept as it is
+	addedUnsaved bool       // the last write of ajouts.json failed; held with scan
 }
 
 func (f films) Start(env extension.Env) (extension.Running, error) {

@@ -106,3 +106,120 @@ func TestSummaryFollowsDetails(t *testing.T) {
 		t.Fatal("not rebuilt", m)
 	}
 }
+
+// An older answer arriving after a later one changes neither the memory, nor
+// the summary written from it; the start does not drop what was read since.
+func TestOlderDetailsIgnored(t *testing.T) {
+	run, _, cat := startPeople(t)
+	minutes := func(r *running) int {
+		return r.Facts(context.Background(), extension.KindFilm)["films/b"].Minutes
+	}
+	at := time.Now().Add(-time.Minute).UTC().Round(0)
+	answer := func(minutes int, at time.Time) *Details {
+		saved, ok := run.readCache(detailsName(102))
+		if !ok {
+			t.Fatal("no details")
+		}
+		saved.Details.Runtime, saved.Details.fetched = minutes, at
+		return saved.Details
+	}
+	run.credits.forget(102) // live: kept
+	if _, ok := run.credits.get(102); !ok {
+		t.Fatal("dropped what was read since the start")
+	}
+	now := time.Now().UTC().Round(0)
+	run.credits.remember(answer(167, now))
+	run.credits.remember(answer(5, at))
+	if minutes(run) != 167 {
+		t.Fatal(minutes(run))
+	}
+	run.saveSummary()
+	next := restartPeople(t, run, cat)
+	if minutes(next) != 167 {
+		t.Fatal(minutes(next))
+	}
+	// A date far ahead, from a clock set back since, does not block TMDB.
+	next.credits.remember(answer(200, now.Add(48*time.Hour)))
+	next.credits.remember(answer(168, now))
+	if minutes(next) != 168 {
+		t.Fatal(minutes(next))
+	}
+}
+
+// Two requests together for the same film, or the same person: the first
+// asked, answered last, does not replace the other in the cache.
+func TestSlowAnswerNotSaved(t *testing.T) {
+	run, _, _ := startPeople(t)
+	ctx := context.Background()
+	var later time.Time
+	during := func(ask func()) {
+		afterAnswer = func() {
+			afterAnswer = nil
+			time.Sleep(20 * time.Millisecond) // the clock moves on
+			ask()
+		}
+	}
+	t.Cleanup(func() { afterAnswer = nil })
+	during(func() {
+		if _, _, _, err := run.fetchDetails(ctx, 102, true); err != nil {
+			t.Error(err)
+		}
+		c, _ := run.readCache(detailsName(102))
+		later = c.Fetched
+	})
+	if _, _, _, err := run.fetchDetails(ctx, 102, true); err != nil {
+		t.Fatal(err)
+	}
+	if c, _ := run.readCache(detailsName(102)); later.IsZero() || !c.Fetched.Equal(later) {
+		t.Fatal(c.Fetched, later)
+	}
+	later = time.Time{}
+	during(func() {
+		if _, _, err := run.loadPerson(ctx, 502); err != nil {
+			t.Error(err)
+		}
+		c, _ := run.readPerson(502)
+		later = c.Fetched
+	})
+	if _, _, err := run.loadPerson(ctx, 502); err != nil {
+		t.Fatal(err)
+	}
+	if c, _ := run.readPerson(502); later.IsZero() || !c.Fetched.Equal(later) {
+		t.Fatal(c.Fetched, later)
+	}
+}
+
+// Films that disagree on the name of a person: the lists give the one of the
+// index, and the user's choice goes before both.
+func TestFactsOneName(t *testing.T) {
+	run, _, cat := startPeople(t)
+	now := time.Now().UTC()
+	creditsAt(t, run, peopleFilm102, "Alex Martin", now)
+	creditsAt(t, run, peopleFilm103, "Alexandre Martin", now.Add(time.Second))
+	check := func(want string) {
+		t.Helper()
+		run.publishPeople()
+		if it, _ := actor(cat, "p502"); it.Title != want {
+			t.Fatal(it)
+		}
+		n := 0
+		for ref, f := range run.Facts(context.Background(), extension.KindFilm) {
+			for _, a := range f.Actors {
+				if a.ID == "502" {
+					n++
+					if a.Name != want {
+						t.Fatal(ref, a.Name)
+					}
+				}
+			}
+		}
+		if n != 2 {
+			t.Fatal(n)
+		}
+	}
+	check("Alexandre Martin")
+	if _, at := post(t, run, "/personnes/modifier", url.Values{"reference": {"502"}, "revision": {"0"}, "nom-initial": {"Alexandre Martin"}, "nom": {"Alex M."}, "tri": {""}}); at != "/x/films/personne/502?etat=enregistre" {
+		t.Fatal(at)
+	}
+	check("Alex M.")
+}

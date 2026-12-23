@@ -79,6 +79,9 @@ type creditStore struct {
 	fetched   map[int]time.Time
 	suggested map[int]Suggestion
 	dirty     bool
+	// live: films remembered since the start, from TMDB or from their saved
+	// details; the others come from the summary.
+	live map[int]bool
 }
 
 // init is called with the write lock held.
@@ -86,14 +89,17 @@ func (s *creditStore) init() {
 	if s.films == nil {
 		s.films, s.checked = map[int][]credit{}, map[int]bool{}
 		s.facts, s.fetched, s.suggested = map[int]filmFacts{}, map[int]time.Time{}, map[int]Suggestion{}
+		s.live = map[int]bool{}
 	}
 }
 
-// forget drops a film, read again from its details when needed.
+// forget drops a film known from the summary only, read again from its
+// details when needed. One remembered since is already as recent as them, and
+// dropping it would let an older answer, still on its way, take its place.
 func (s *creditStore) forget(film int) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	if _, ok := s.films[film]; ok {
+	if _, ok := s.films[film]; ok && !s.live[film] {
 		delete(s.films, film)
 		delete(s.checked, film)
 		delete(s.facts, film)
@@ -118,7 +124,8 @@ func (s *creditStore) markCurrent(film int) {
 }
 
 // remember keeps the credits of d. People without identifier (details of the
-// former format) are left out.
+// former format) are left out. An answer older than the one known, read or
+// asked before it and arriving after, changes nothing.
 func (s *creditStore) remember(d *Details) {
 	if d == nil || d.ID <= 0 {
 		return
@@ -137,6 +144,10 @@ func (s *creditStore) remember(d *Details) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.init()
+	if olderThan(d.fetched, s.fetched[d.ID]) {
+		return
+	}
+	s.live[d.ID] = true
 	// The same answer of TMDB, seen again at each view of the film.
 	if at, ok := s.fetched[d.ID]; !ok || at.IsZero() || !at.Equal(d.fetched) {
 		s.dirty = true
@@ -145,6 +156,15 @@ func (s *creditStore) remember(d *Details) {
 	for _, sg := range d.Recommendations.Results {
 		s.suggested[sg.ID] = sg
 	}
+}
+
+const clockMargin = 5 * time.Minute
+
+// olderThan: an answer given at a does not replace one given at known. A date
+// well ahead of the clock (set back since) proves nothing: it would keep
+// every answer out until then.
+func olderThan(a, known time.Time) bool {
+	return known.After(a) && !known.After(time.Now().Add(clockMargin))
 }
 
 func (s *creditStore) get(film int) ([]credit, bool) {
@@ -364,7 +384,10 @@ func (r *running) loadPerson(ctx context.Context, id int) (*Person, string, erro
 		answered()
 		accepted := false
 		if raw, jerr := json.Marshal(cachedPerson{Format: personFormat, Fetched: now.UTC(), Person: &fetched}); jerr == nil {
-			accepted = r.saveCache(s.rev, peopleDir, personName(id), raw)
+			accepted = r.saveNewer(s.rev, peopleDir, personName(id), raw, now, func() time.Time {
+				c, _ := r.readPerson(id)
+				return c.Fetched
+			})
 		} else {
 			accepted = r.keyHeld(s.rev, func() {})
 		}

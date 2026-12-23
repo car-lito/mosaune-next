@@ -28,20 +28,22 @@ Les règles sont dans `extensions/films/discover.go`, une ligne par type de rang
 
 ## Trois dates distinctes
 
-- **Ajout** : premier passage où Mosaune a vu le film, gardé dans `ajouts.json`. Un fichier déplacé ou renommé garde sa date (même taille et même date de fichier, sans ambiguïté). Un disque absent un temps ne perd rien.
-- **Fichier** : date de modification. Elle départage seulement les films ajoutés ensemble.
+- **Ajout** : premier passage où Mosaune a vu le film, gardé dans `ajouts.json`. Un fichier déplacé ou renommé garde sa date (même taille et même date de fichier, si un seul fichier disparu et un seul nouveau correspondent ; sinon, c’est un ajout). Un disque absent un temps ne perd rien. Une écriture échouée est retentée au passage suivant.
+- **Fichier** : date de modification. Elle a son propre tri, et départage les films ajoutés ensemble ou sans date d’ajout connue.
 - **Sortie** : date de la source si elle est dans l’année affichée, sinon l’année du dossier ou celle choisie par l’utilisateur.
 
-Les films présents avant la 0.15.0 ont une date d’ajout inconnue : elle n’est pas inventée. Tant qu’il y a moins de 4 ajouts datés, la première rangée s’appelle « Fichiers les plus récents ».
+Les films présents avant la 0.15.0 ont une date d’ajout inconnue : elle n’est pas inventée. Tant qu’il y a moins de 4 ajouts datés, la première rangée s’appelle « Fichiers les plus récents » et suit seulement la date des fichiers.
 
 ## Bibliothèque
 
-Tri (titre, ajout, sortie, note, durée), ordre, taille des affiches et filtres (genre, décennie, année, acteur, réalisateur, collection) sont dans l’adresse. Une valeur inconnue passe en dernier dans les deux ordres. Chaque choix indique le nombre de films qu’il donnerait avec les autres filtres. Les listes d’acteurs et de réalisateurs proposent les 150 plus présents.
+Tri (titre, ajout, fichier, sortie, note, durée), ordre, taille des affiches et filtres (genre, décennie, année, acteur, réalisateur, collection) sont dans l’adresse. Une valeur inconnue passe en dernier dans les deux ordres. Chaque choix indique le nombre de films qu’il donnerait avec les autres filtres. Les listes d’acteurs et de réalisateurs proposent les 150 plus présents.
 
-Tri, ordre et taille sont gardés par ce navigateur (cookie `mosaune-films-affichage`, limité à Films) quand ils sont choisis dans la page, pas quand on suit un lien. Les films arrivent par 120.
+Tri, ordre et taille sont gardés par ce navigateur (cookie `mosaune-films-affichage`, limité à Films) quand ils sont choisis dans la page, pas quand on suit un lien. Les films arrivent par 120. Si le classement change entre deux chargements (titre modifié, note reçue), la liste affichée est reprise en entier, sans doublon ni film oublié.
 
 ## Contrat avec la source
 
 `extension.Informer` : `Facts` (date de sortie, durée, note, genres, collection, réalisation, acteurs) et `Suggest` (éléments hors de la bibliothèque). Films les demande au noyau par `Services.Facts` et `Services.Suggest`, sans connaître la source. La source répond de ce qu’elle garde déjà, sans appel réseau.
 
-TMDB tient pour cela `resume-films.json`, un résumé des fiches enregistrées. Il évite de relire des milliers de fichiers. Il ne contient rien d’unique : absent ou illisible, il est refait depuis les fiches ; une fiche écrite après lui est relue.
+TMDB tient pour cela `resume-films.json`, un résumé des fiches enregistrées. Il évite de relire des milliers de fichiers. Il ne contient rien d’unique : absent ou illisible, il est refait depuis les fiches ; une fiche écrite après lui est relue. Une réponse plus ancienne que celle déjà connue ne remplace rien, ni en mémoire ni dans le cache.
+
+Une personne créditée sous plusieurs noms a un seul nom dans les filtres et les rangées : celui de la fiche la plus récente, comme dans la recherche, ou celui choisi par l’utilisateur.

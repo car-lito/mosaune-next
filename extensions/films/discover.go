@@ -155,14 +155,14 @@ func (h *home) filter(keep func(entry) bool) []entry {
 
 func (h *home) added() []row {
 	list := h.filter(func(e entry) bool { return !e.Added.IsZero() })
-	title := "Ajoutés récemment"
+	title, by := "Ajoutés récemment", sortAdded
 	if len(list) < min(minRow, len(h.all)) {
 		// Films already there when the dates began to be kept: only their
-		// files are dated, and the title says so.
-		list, title = append([]entry(nil), h.all...), "Fichiers les plus récents"
+		// files are dated; the title says so, and the order follows it.
+		list, title, by = append([]entry(nil), h.all...), "Fichiers les plus récents", sortFile
 	}
-	sortEntries(list, sortAdded, descending)
-	return []row{{ID: "ajouts", Title: title, More: "bibliotheque?tri=" + sortAdded, films: h.top(list)}}
+	sortEntries(list, by, descending)
+	return []row{{ID: "ajouts", Title: title, More: "bibliotheque?tri=" + by, films: h.top(list)}}
 }
 
 func (h *home) released() []row {

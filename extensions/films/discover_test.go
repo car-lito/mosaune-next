@@ -3,8 +3,11 @@ package films
 import (
 	"context"
 	"fmt"
+	"io"
+	"log"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"os"
 	"path/filepath"
 	"strings"
@@ -345,5 +348,148 @@ func BenchmarkLargeLibrary(b *testing.B) {
 				run.ServeHTTP(w, httptest.NewRequest(http.MethodGet, target, nil))
 			}
 		})
+	}
+}
+
+// A date is taken from a film gone only by the one film that can be it,
+// whatever the order of the scan.
+func TestAddedMoveUnsure(t *testing.T) {
+	before := time.Unix(7000, 0).UTC()
+	now := before.Add(time.Hour)
+	film := func(id string) Film { return Film{ID: id, Size: 10, Modified: before} }
+	for _, c := range []struct {
+		gone, found []string
+		moved       bool
+	}{
+		{[]string{"old"}, []string{"a"}, true},
+		{[]string{"old"}, []string{"a", "b"}, false},
+		{[]string{"old"}, []string{"b", "a"}, false},
+		{[]string{"old", "older"}, []string{"a"}, false},
+	} {
+		r := &running{env: extension.Env{Data: t.TempDir(), Log: log.Default()}, limits: defaultLimits, added: map[string]addedFilm{}}
+		for _, id := range c.gone {
+			r.added[id] = addedFilm{Added: before, Size: 10, Modified: before}
+		}
+		var found []Film
+		want := now
+		if c.moved {
+			want = before
+		}
+		for _, id := range c.found {
+			found = append(found, film(id))
+		}
+		r.noteAdded(found, now)
+		got, _, err := r.loadAdded()
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, id := range c.found {
+			if !got[id].Added.Equal(want) {
+				t.Errorf("%v -> %v: %s %v", c.gone, c.found, id, got[id].Added)
+			}
+		}
+		if _, kept := got["old"]; kept == c.moved {
+			t.Errorf("%v -> %v: old kept %v", c.gone, c.found, kept)
+		}
+	}
+}
+
+// A failed write is tried again at the next scan, with the first dates, even
+// if no film changed; once written, nothing is written again.
+func TestAddedWriteRetried(t *testing.T) {
+	r := &running{env: extension.Env{Data: t.TempDir(), Log: log.New(io.Discard, "", 0)}, limits: defaultLimits}
+	now := time.Unix(7000, 0).UTC()
+	found := []Film{{ID: "a", Size: 10, Modified: now}}
+	name := filepath.Join(r.env.Data, addedFile)
+	if err := os.Mkdir(name, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	r.noteAdded(found, now)
+	if err := os.Remove(name); err != nil {
+		t.Fatal(err)
+	}
+	r.noteAdded(found, now.Add(time.Hour))
+	if got, ok, err := r.loadAdded(); !ok || err != nil || !got["a"].Added.Equal(now) {
+		t.Fatal(got, ok, err)
+	}
+	if err := os.Remove(name); err != nil {
+		t.Fatal(err)
+	}
+	r.noteAdded(found, now.Add(2*time.Hour))
+	if _, ok, _ := r.loadAdded(); ok {
+		t.Fatal("written without a change")
+	}
+}
+
+// Dates of addition unknown: last in both orders, by file between them. The
+// row of the most recent files follows the files only.
+func TestAddedUnknownOrder(t *testing.T) {
+	day := func(n int) time.Time { return time.Date(2026, 1, n, 0, 0, 0, 0, time.UTC) }
+	make := func(id string, added, file int) (e entry) {
+		e.ID, e.Modified = id, day(file)
+		if added > 0 {
+			e.Added = day(added)
+		}
+		return e
+	}
+	all := []entry{make("u1", 0, 9), make("k1", 10, 1), make("u2", 0, 8), make("k2", 11, 2)}
+	order := func(list []entry) string {
+		var out []string
+		for _, e := range list {
+			out = append(out, e.ID)
+		}
+		return strings.Join(out, " ")
+	}
+	for _, c := range [][3]string{
+		{sortAdded, ascending, "k1 k2 u2 u1"}, {sortAdded, descending, "k2 k1 u1 u2"},
+		{sortFile, ascending, "k1 k2 u2 u1"}, {sortFile, descending, "u1 u2 k2 k1"},
+	} {
+		list := append([]entry(nil), all...)
+		sortEntries(list, c[0], c[1])
+		if got := order(list); got != c[2] {
+			t.Errorf("%s %s: %s", c[0], c[1], got)
+		}
+	}
+	h := home{all: all, size: 8}
+	if l := h.added()[0]; l.Title != "Fichiers les plus récents" || order(l.films) != "u1 u2 k2 k1" || l.More != "bibliotheque?tri=fichier" {
+		t.Fatal(l.Title, order(l.films), l.More)
+	}
+}
+
+// Two steps follow each other when the first one says the same ranking as
+// the second one's start; a film moved among those shown breaks it, one moved
+// further does not.
+func TestLibraryRanking(t *testing.T) {
+	run, _ := start(t, extension.Env{Media: manyFilms(t, 300, false), Data: t.TempDir()})
+	attr := func(target, name string) string {
+		_, body := get(t, run, target)
+		_, rest, ok := strings.Cut(body, name+"=\"")
+		if !ok {
+			t.Fatal("no " + name)
+		}
+		v, _, _ := strings.Cut(rest, "\"")
+		return v
+	}
+	const next = "/bibliotheque?jusqua=240&depuis=120"
+	first := attr("/bibliotheque", "data-mosaune-classement")
+	if attr(next, "data-mosaune-avant") != first {
+		t.Fatal("steps do not follow")
+	}
+	rename := func(i int, title string) {
+		id := idFor(fmt.Sprintf("Essai %05d (%d)/film.mp4", i, 1960+i%66))
+		if w := post(t, run, "/fiche/"+id+"/modifier", url.Values{"revision": {"0"}, "titre": {title}, "tri": {title}, "annee": {"2001"}}); w.Code != http.StatusSeeOther {
+			t.Fatal(w.Code)
+		}
+	}
+	rename(180, "Zzz")
+	if attr(next, "data-mosaune-avant") != first {
+		t.Fatal("a change further down is not one for the films shown")
+	}
+	rename(181, "Aaa")
+	if attr(next, "data-mosaune-avant") == first {
+		t.Fatal("change not seen")
+	}
+	if attr("/bibliotheque?jusqua=240", "data-mosaune-classement") != attr(next, "data-mosaune-classement") {
+		t.Fatal("ranking depends on the start")
 	}
 }

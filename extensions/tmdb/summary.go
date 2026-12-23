@@ -184,18 +184,6 @@ func (r *running) Facts(ctx context.Context, kind string) map[string]extension.F
 	}
 	list := r.matched()
 	out := make(map[string]extension.Facts, len(list))
-	names := map[int]string{} // as the user chose, asked once each
-	name := func(c credit) extension.Named {
-		n, ok := names[c.Person]
-		if !ok {
-			n = r.showPerson(c.Person, "", "").Name
-			names[c.Person] = n
-		}
-		if n == "" {
-			n = c.Name
-		}
-		return extension.Named{ID: strconv.Itoa(c.Person), Name: n}
-	}
 	// Taken first, without asking for the names meanwhile: a change of a
 	// person locks the names, then the credits. The lists are replaced, never
 	// changed in place.
@@ -211,6 +199,25 @@ func (r *running) Facts(ctx context.Context, kind string) map[string]extension.F
 		read[i] = known{f, r.credits.films[m.id], ok}
 	}
 	r.credits.mu.RUnlock()
+	// One name for a person credited under several: the rule of the index
+	// (identity), then the choice of the user.
+	latest := map[int]credit{}
+	for i := range read {
+		for _, c := range read[i].credits {
+			if o, ok := latest[c.Person]; !ok || c.newer(o) {
+				latest[c.Person] = c
+			}
+		}
+	}
+	names := make(map[int]string, len(latest))
+	name := func(c credit) extension.Named {
+		n, ok := names[c.Person]
+		if !ok {
+			n = r.showPerson(c.Person, latest[c.Person].Name, "").Name
+			names[c.Person] = n
+		}
+		return extension.Named{ID: strconv.Itoa(c.Person), Name: n}
+	}
 	for i, m := range list {
 		if ctx.Err() != nil {
 			return nil
