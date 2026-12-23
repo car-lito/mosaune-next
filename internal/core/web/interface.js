@@ -34,7 +34,9 @@
 //   data-mosaune-classement (empreinte des éléments envoyés, dans l’ordre) et
 //   data-mosaune-avant (la même, de ceux d’avant depuis). Quand elles ne se
 //   suivent plus, toute la liste est redemandée : aucun élément n’est répété
-//   ni oublié. [data-mosaune-suivi] : texte qui suit alors la liste.
+//   ni oublié.
+//   [data-mosaune-suivi][id] : contenu mis à jour à chaque chargement (nombre
+//   de résultats, choix d’un filtre) ; l’élément reste, et garde le focus.
 
 const reduit = matchMedia("(prefers-reduced-motion: reduce)");
 
@@ -284,13 +286,15 @@ function equiperSuite(bloc) {
     // La page a pu changer pendant la demande.
     if (!bloc.isConnected || !liste.isConnected) return;
     const recus = [...(neuve?.children || [])];
-    if (change) {
-      reprendreListe(liste, neuve);
-      for (const s of document.querySelectorAll("[data-mosaune-suivi][id]")) {
-        const suivi = doc.getElementById(s.id);
-        if (suivi) s.replaceChildren(...[...suivi.childNodes].map((n) => document.adoptNode(n)));
-      }
-    } else liste.append(...recus.map((n) => document.adoptNode(n)));
+    if (change) reprendreListe(liste, neuve);
+    else liste.append(...recus.map((n) => document.adoptNode(n)));
+    // Un élément a pu entrer ou sortir plus loin que ceux déjà affichés. Sans
+    // changement, rien n’est touché : un nombre identique n’est pas relu.
+    // Copiés, pas déplacés un à un : une liste de choix y perdrait le sien.
+    for (const s of document.querySelectorAll("[data-mosaune-suivi][id]")) {
+      const suivi = doc.getElementById(s.id);
+      if (suivi && suivi.innerHTML !== s.innerHTML) s.replaceChildren(...[...suivi.childNodes].map((n) => document.importNode(n, true)));
+    }
     if (neuve?.dataset.mosauneClassement) liste.dataset.mosauneClassement = neuve.dataset.mosauneClassement;
     history.replaceState(history.state, "", cible);
     document.dispatchEvent(new CustomEvent("mosaune:suite"));

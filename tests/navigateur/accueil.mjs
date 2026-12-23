@@ -30,7 +30,7 @@ function demarrer(...args) {
   });
 }
 
-const [petite, grande] = await Promise.all([demarrer("-films", "2", "-sans-faits"), demarrer("-films", "400")]);
+const [petite, grande] = await Promise.all([demarrer("-films", "2", "-sans-faits"), demarrer("-films", "1000")]);
 const { page, fermer } = await ouvrir("Accueil Films", process.argv[2]);
 const captures = process.argv[3];
 
@@ -108,7 +108,7 @@ try {
   page.verifier(await page.eval(`[...document.querySelectorAll("#films .mosaune-carte-annee")].every((a) => a.textContent.startsWith("199"))`), "seulement la décennie choisie");
   await capture("filtres");
   await page.cliquer(`document.querySelector("#reinitialiser")`);
-  await page.jusqua(`!document.querySelector(".mosaune-puce") && document.getElementById("count").textContent.startsWith("401")`, "filtres réinitialisés");
+  await page.jusqua(`!document.querySelector(".mosaune-puce") && document.getElementById("count").textContent.startsWith("1001")`, "filtres réinitialisés");
   await page.aller(`${base}/x/films/bibliotheque`);
   page.verifier((await page.eval(`document.querySelector('select[name="tri"]').value`)) === "sortie", "tri gardé à la visite suivante");
 
@@ -200,7 +200,29 @@ try {
   await page.jusqua(`document.querySelectorAll("#films > li").length === 360`, "la suite continue après la reprise");
   page.verifier((await page.eval(`new Set(${LISTE}).size`)) === 360, "aucun film répété après la reprise");
 
-  // 6. Téléphone.
+  // 6. Un film sort de la sélection plus loin que ceux affichés : le début de
+  // la liste est le même, mais les nombres suivent ; le filtre utilisé garde
+  // le clavier et sa valeur.
+  await page.aller(`${base}/x/films/bibliotheque?tri=titre&ordre=croissant&decennie=1990`);
+  const nombres = () => page.eval(`[document.getElementById("count").textContent, document.querySelector('select[name="decennie"]').selectedOptions[0].textContent, document.querySelectorAll("#films > li").length]`);
+  const [avantCompte, avantChoix, avantCartes] = await nombres();
+  const total = parseInt(avantCompte);
+  page.verifier(total > 121 && avantCartes === 120 && avantChoix === `Années 1990 (${total})`, "sélection en deux chargements", [avantCompte, avantChoix, avantCartes]);
+  await page.eval(`(async () => {
+    window.__liste = document.querySelector("#films > li");
+    document.querySelector('select[name="decennie"]').focus({ preventScroll: true });
+    const doc = new DOMParser().parseFromString(await (await fetch(location.href + "&jusqua=240")).text(), "text/html");
+    const fiche = doc.querySelectorAll("#films a")[125].getAttribute("href");
+    const r = await fetch("/x/films/" + fiche + "/modifier", { method: "POST", body: new URLSearchParams({ revision: "0", titre: "Sorti", tri: "", annee: "2002" }) });
+    window.scrollTo(0, document.documentElement.scrollHeight);
+    return r.ok;
+  })()`);
+  await page.jusqua(`document.querySelectorAll("#films > li").length === ${total - 1}`, "suite chargée sans le film sorti", 5000, `document.querySelectorAll("#films > li").length`);
+  const apres = await nombres();
+  page.verifier(parseInt(apres[0]) === total - 1 && apres[1] === `Années 1990 (${total - 1})`, "nombre de films et nombres des filtres à jour", apres);
+  page.verifier(await page.eval(`document.activeElement?.name === "decennie" && document.activeElement.value === "1990" && window.__liste === document.querySelector("#films > li")`), "le filtre garde le clavier et sa valeur, les films affichés restent");
+
+  // 7. Téléphone.
   await ecran(375, 812, true);
   await page.aller(`${base}/x/films/`);
   await sansDebord("téléphone, Découvrir");

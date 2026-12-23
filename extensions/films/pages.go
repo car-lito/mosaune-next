@@ -62,7 +62,7 @@ var libraryTemplate = extension.Page("library", funcs, cardTemplate+`
 <summary data-icone="filtre">Filtres{{with .Chips}} ({{len .}}){{end}}</summary>
 <div class="mosaune-filtres-champs">
 {{- range .Filters}}
-<label><span>{{.Title}}</span> <select name="{{.Name}}"><option value="">{{.All}}</option>
+<label><span>{{.Title}}</span> <select name="{{.Name}}" id="filtre-{{.Name}}" data-mosaune-suivi><option value="">{{.All}}</option>
 {{- if .More}}<optgroup label="Les plus présents">{{end}}
 {{- range .Options}}<option value="{{.Value}}"{{if .Selected}} selected{{end}}>{{.Title}} ({{.Count}})</option>{{end}}
 {{- if .More}}</optgroup>{{end -}}
