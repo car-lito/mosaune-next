@@ -15,7 +15,7 @@ Un onglet n’apparaît qu’avec son contenu.
 
 1. **0.15.0** : navigation, Découvrir et ses premières rangées, Bibliothèque triée et filtrée, dates d’ajout.
 2. **0.15.1** : menus déroulants de Mosaune, quatre modes d’affichage dont la liste, Découvrir sans liens « Tout voir ».
-3. **0.15.2** : Découvrir enrichi (cinéma, saisons, redécouverte), [proposition à valider](decouvrir-enrichi.md).
+3. **0.15.2** : Découvrir enrichi (cinéma, saisons, redécouverte), [proposition validée](decouvrir-enrichi.md).
 4. **0.16.0** : Collections (saga par identifiant, affiche, fond, description, films manquants) et Catégories (genres, décennies, années, acteurs, réalisateurs, pays, studios), qui ouvrent la Bibliothèque filtrée. À prévoir : pays, studios et identifiant de collection dans `Facts`, un appel TMDB par collection gardé en cache, donc un nouveau format du cache des fiches.
 5. **0.17.0** : rangées à afficher, masquer et ordonner, disposition initiale, recommandations plus riches. À prévoir : un fichier de préférences avec révision. Chaque rangée a déjà un nom stable (`rowKinds`).
 
