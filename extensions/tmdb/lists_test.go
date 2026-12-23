@@ -278,6 +278,16 @@ func TestRegionForm(t *testing.T) {
 	if key, _ := run.current(); key == nil {
 		t.Fatal("key lost")
 	}
+	if _, _, h := do(t, run, "POST", "/region", url.Values{"revision": {"1"}, "region": {"CH"}}); h.Get("Location") != "./?etat=region" {
+		t.Fatal(h)
+	}
+	_, rev := run.current()
+	if err := run.writeKey(rev, nil); err != nil {
+		t.Fatal(err)
+	}
+	if _, _, h := do(t, run, "POST", "/region", url.Values{"revision": {"2"}, "region": {"BE"}}); h.Get("Location") != "./?etat=region-sans-cle" {
+		t.Fatal(h)
+	}
 	_ = run.Close()
 	// An unreadable file is never written over.
 	name := filepath.Join(run.env.Data, optionsFile)

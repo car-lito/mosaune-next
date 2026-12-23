@@ -258,9 +258,10 @@ func (r *running) settings(w http.ResponseWriter, req *http.Request) {
 
 // Fixed messages after a change: nothing typed by the user is echoed.
 var messages = map[string]string{
-	"enregistree": "Clé vérifiée par TMDB et enregistrée.",
-	"retiree":     "Clé retirée. Les fiches déjà enregistrées restent affichées.",
-	"region":      "Pays enregistré. Les sorties au cinéma arrivent dans quelques instants.",
+	"enregistree":     "Clé vérifiée par TMDB et enregistrée.",
+	"retiree":         "Clé retirée. Les fiches déjà enregistrées restent affichées.",
+	"region":          "Pays enregistré. Les sorties au cinéma arrivent dans quelques instants.",
+	"region-sans-cle": "Pays enregistré. Les sorties au cinéma demandent aussi une clé TMDB.",
 }
 
 func (r *running) render(w http.ResponseWriter, req *http.Request, code int, message, problem string) {

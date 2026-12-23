@@ -96,7 +96,12 @@ func (r *running) setRegion(w http.ResponseWriter, req *http.Request) {
 		r.env.Log.Printf("réglages : %v", err)
 		r.render(w, req, http.StatusInternalServerError, "", "Le pays n’a pas pu être enregistré dans le volume.")
 	default:
-		w.Header().Set("Location", "./?etat=region")
+		// Without a key nothing will come: the message must not say so.
+		state := "region"
+		if key, _ := r.current(); key == nil {
+			state = "region-sans-cle"
+		}
+		w.Header().Set("Location", "./?etat="+state)
 		w.WriteHeader(http.StatusSeeOther)
 	}
 }
