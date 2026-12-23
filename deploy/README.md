@@ -35,6 +35,19 @@ sudo chmod 700 <dossier-de-données>
 
 Le fichier `instance.json` reste lisible par toutes les versions. Plus tard, quand Mosaune aura une vraie base de données, le retour arrière devra être vérifié séparément pour chaque changement de format.
 
+## Version 0.15.1 : menus déroulants et modes d’affichage
+
+Passer à `0.15.1`. Même volume, aucun format ne change. Retour arrière possible vers `0.15.0` : si la liste était choisie, elle montre des affiches moyennes.
+
+1. **Version.** L’accueil affiche `0.15.1` ; « Démarrage précédent » donne `0.15.0`. Films et TMDB sont toujours installés et en marche.
+2. **Découvrir.** Il n’y a plus de lien « Tout voir » ; les flèches font toujours avancer les rangées.
+3. **Menus.** Dans la Bibliothèque, ouvrir le tri et un filtre : la liste a les couleurs du thème. Essayer à la souris, puis au clavier (flèches, première lettre, Entrée, Échap). Un clic ailleurs la ferme.
+4. **Affichage.** Essayer les quatre boutons : petites, moyennes et grandes affiches, liste. Le choix est gardé en revenant plus tard. Un film ouvert depuis la liste ramène à la même place.
+5. **Téléphone.** Les menus s’utilisent au doigt et restent dans l’écran ; en liste, les détails passent sous le titre.
+6. **Lecture.** Changer de tri ou d’affichage pendant une lecture en bandeau : la vidéo continue.
+
+À rapporter : une liste coupée ou mal placée, un autre choix que celui désigné, un texte illisible dans un thème, une page lente à s’ouvrir.
+
 ## Version 0.15.0 : Découvrir et Bibliothèque
 
 Passer à `0.15.0`. Même volume. Retour arrière possible vers `0.14.0` : elle ignore les deux nouveaux fichiers (`ajouts.json`, `resume-films.json`), qui restent sur le volume et resservent avec la 0.15.0. Titres modifiés, noms et portraits choisis ne changent pas.

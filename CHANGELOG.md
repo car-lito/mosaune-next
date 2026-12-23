@@ -1,10 +1,10 @@
 # Historique
 
-## 0.15.1 — menus déroulants et modes d’affichage (en préparation)
+## 0.15.1 — menus déroulants et modes d’affichage
 
 Aucun format de données ne change. L’affichage choisi avec la 0.15.0 est gardé. Retour arrière possible : la 0.15.0 montre des affiches moyennes si la liste avait été choisie.
 
-- **Menus déroulants** (noyau, toutes les extensions) : les tris et les filtres s’ouvrent dans une liste aux couleurs du thème, à la souris, au doigt ou au clavier. Elle s’ouvre du côté où il y a de la place. Sans script, le menu du navigateur reste utilisé.
+- **Menus déroulants** (noyau, toutes les extensions) : les tris et les filtres s’ouvrent dans une liste aux couleurs du thème, à la souris, au doigt ou au clavier. Elle s’ouvre du côté où il y a de la place. Sans script, le menu du navigateur reste utilisé. Si les options changent pendant que la liste est ouverte (nombres mis à jour), l’option désignée le reste.
 - **Bibliothèque** : quatre boutons remplacent le menu « Affiches » : petites, moyennes et grandes affiches, et une liste avec miniature, titre, année, durée, genres et note.
 - **Découvrir** : les liens « Tout voir » sont retirés. Trier et filtrer se fait dans la Bibliothèque.
 - **Contrat** : `data-mosaune-deroulant`, `data-nombre`, `mosaune-modes`, `data-mosaune-infobulle`, `data-taille="liste"` ; six icônes de plus. La classe `mosaune-section-tete` est retirée.
