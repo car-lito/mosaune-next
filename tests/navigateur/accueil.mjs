@@ -138,6 +138,8 @@ try {
   await page.eval(`(window.scrollTo(0, 0), true)`);
   await page.cliquer(TRI);
   await page.jusqua(`!!document.querySelector(".mosaune-deroulant-liste:popover-open [role=option]")`, "menu ouvert pendant la lecture");
+  // La liste est placée à l’image suivante : pas de clic à l’ancienne place.
+  await page.eval(`new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(() => r(true))))`);
   await page.cliquer(`[...document.querySelectorAll(".mosaune-deroulant-liste:popover-open [role=option]")].find((o) => o.textContent === "Durée")`);
   await page.jusqua(`${lecteurGarde} && document.querySelector('select[name="tri"]')?.value === "duree" && ${TRI}?.textContent === "Durée" && document.activeElement === ${TRI}`, "tri choisi pendant la lecture, lecteur et focus gardés", 5000, `[location.href, document.activeElement?.outerHTML.slice(0, 120)]`);
   await page.cliquer(`document.getElementById("mode-liste")`);
