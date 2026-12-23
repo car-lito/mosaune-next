@@ -1,6 +1,6 @@
 # Historique
 
-## 0.15.0 (en préparation) — Découvrir et Bibliothèque
+## 0.15.0 — Découvrir et Bibliothèque
 
 Nouveaux fichiers dans le volume : `ajouts.json` (Films, dates d’ajout) et `resume-films.json` (TMDB, résumé reconstruit au besoin). Aucun format existant ne change ; la 0.14.0 ignore ces deux fichiers.
 

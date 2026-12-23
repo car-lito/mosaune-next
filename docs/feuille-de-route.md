@@ -4,7 +4,7 @@ Ce qui vient ensuite, dans l’ordre. Les versions publiées sont dans le [CHANG
 
 ## En cours
 
-- **Accueil Films** ([films.md](films.md)) : navigation, Découvrir et Bibliothèque (0.15.0, en revue) ; puis Collections et Catégories (0.16.0) ; puis personnalisation des rangées (0.17.0).
+- **Accueil Films** ([films.md](films.md)) : Découvrir et Bibliothèque (0.15.0) à valider sur le serveur d’essai ; ensuite Collections et Catégories (0.16.0), puis personnalisation des rangées (0.17.0).
 - **Page de recherche sans attente** : comme le panneau, montrer la bibliothèque avant les sources en ligne.
 
 Fait : corrections après l’essai de la 0.13.0 (rangées, rond de lecture, fiche et personnalisation d’une personne, 0.14.0) ; fiches des personnes et filtre « Acteurs », titre long sur petit écran (#21, #22, 0.13.0) ; chargement des fiches Films (0.12.0).

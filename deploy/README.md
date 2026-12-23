@@ -35,6 +35,20 @@ sudo chmod 700 <dossier-de-données>
 
 Le fichier `instance.json` reste lisible par toutes les versions. Plus tard, quand Mosaune aura une vraie base de données, le retour arrière devra être vérifié séparément pour chaque changement de format.
 
+## Version 0.15.0 : Découvrir et Bibliothèque
+
+Passer à `0.15.0`. Même volume. Retour arrière possible vers `0.14.0` : elle ignore les deux nouveaux fichiers (`ajouts.json`, `resume-films.json`), qui restent sur le volume et resservent avec la 0.15.0. Titres modifiés, noms et portraits choisis ne changent pas.
+
+1. **Version.** L’accueil affiche `0.15.0` ; « Démarrage précédent » donne `0.14.0`. Films et TMDB sont toujours installés et en marche.
+2. **Découvrir.** Films s’ouvre sur des rangées d’affiches. La première s’appelle « Fichiers les plus récents » : la date d’ajout des films déjà présents est inconnue. Les autres rangées dépendent de la bibliothèque ; aucune n’est vide. Juste après la mise à jour, notes, genres et acteurs peuvent mettre une minute à arriver : recharger la page.
+3. **Bibliothèque.** Le nombre de films est le bon. Essayer un tri, un filtre, puis un second : le nombre de résultats suit. « Réinitialiser les filtres » remet tout. Tri et taille des affiches sont gardés en revenant plus tard.
+4. **Retour.** Défiler une rangée et la page, ouvrir un film, revenir avec « ← Films », puis avec le bouton Précédent : tout est à la même place. Recommencer pendant une lecture en bandeau : la vidéo continue.
+5. **Ajout.** Ajouter un film, puis Réindexer (en bas de la Bibliothèque) : trié par date d’ajout, il est en tête. À partir de quatre ajouts, la première rangée devient « Ajoutés récemment ».
+6. **Téléphone.** Découvrir et Bibliothèque tiennent dans la largeur ; les filtres s’utilisent au doigt.
+7. **Rapidité.** Noter si l’ouverture de Découvrir ou d’un filtre paraît lente : les temps n’ont pas encore été mesurés sur ce matériel.
+
+À rapporter : un film manquant ou en double, une position perdue au retour, une rangée sans rapport avec son titre, une page lente à s’ouvrir.
+
 ## Version 0.14.0 : rangées, lecture et personnalisation des personnes
 
 Passer à `0.14.0`. Même volume. Retour arrière possible vers `0.13.0` : les pages des personnes y sont redemandées à TMDB, et les noms et portraits choisis pour des personnes n’y sont plus appliqués. Ils restent sur le volume et reviennent avec la 0.14.0.
