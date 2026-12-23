@@ -49,6 +49,9 @@ jobs:
         run: |
           go vet ./...
           go test -count=1 ./...
+      - name: Téléchargement d'une image avec nouvelles tentatives
+        if: runner.os == 'Linux'
+        run: bash scripts/test-pull-image.sh
       # The race detector needs cgo: the tests only, never the image.
       - name: Tests sous le détecteur de concurrence
         if: runner.os == 'Linux'
@@ -212,7 +215,7 @@ jobs:
           PREVIOUS: ${{ steps.previous.outputs.version }}
         run: |
           new="$IMAGE:sha-$GITHUB_SHA"
-          docker pull --platform linux/arm64 "$new"
+          bash scripts/pull-image.sh linux/arm64 "$new"
           if [ -n "$PREVIOUS" ]; then
             old="$IMAGE:$PREVIOUS"
             bash scripts/test-image.sh linux/arm64 "$old=$PREVIOUS" "$new=$VERSION" "$old=$PREVIOUS"
