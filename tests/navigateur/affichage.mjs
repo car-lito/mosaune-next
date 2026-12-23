@@ -140,6 +140,64 @@ try {
   await page.eval(`(document.querySelector("#essai [value=c]").textContent = "Trois bis", true)`);
   await page.jusqua(`${B("essai")}.textContent === "Trois bis"`, "le bouton suit un changement des options");
 
+  // Options changées pendant que la liste est ouverte : l’option désignée est
+  // reconnue par sa valeur, pas par sa place.
+  await page.eval(`(() => {
+    const s = document.querySelector("#essai");
+    window.__remplir = (valeurs, choisie) => s.replaceChildren(...valeurs.map((v) => new Option("Option " + v + " (" + window.__tour + ")", v, false, v === choisie)));
+    window.__tour = 1;
+    window.__suite = Array.from({ length: 40 }, (_, i) => "v" + i);
+    window.__remplir(window.__suite, "v0");
+    window.__evenements = [];
+    return true;
+  })()`);
+  const texte = () => page.eval(`${ACTIF}?.textContent`);
+  const vue = () => page.eval(`(() => { const o = ${ACTIF}.getBoundingClientRect(), l = ${LISTE}.getBoundingClientRect(); return { haut: Math.round(o.top - l.top), visible: o.top >= l.top && o.bottom <= l.bottom + 1, focus: document.activeElement === ${B("essai")}, ouverte: ${B("essai")}.getAttribute("aria-expanded"), marquees: ${LISTE}.querySelectorAll("[data-actif]").length }; })()`);
+  await page.jusqua(`${B("essai")}.textContent.startsWith("Option v0")`, "nouvelles options");
+  await page.cliquer(B("essai"));
+  await ouverte("essai", "longue liste ouverte");
+  await page.touche("End");
+  for (let i = 0; i < 3; i++) await page.touche("ArrowUp");
+  const placeAvant = await vue();
+  await page.eval(`(window.__tour = 2, window.__remplir(["neuve", ...window.__suite.filter((v) => v !== "v3" && v !== "v4" && v !== "v5")], "v0"), true)`);
+  await page.jusqua(`${ACTIF}?.textContent === "Option v36 (2)"`, "l’option désignée le reste quand les places changent");
+  const placeApres = await vue();
+  page.verifier(placeApres.visible && placeApres.focus && placeApres.ouverte === "true" && placeApres.marquees === 1 && Math.abs(placeApres.haut - placeAvant.haut) <= 1, "elle reste visible, à la même hauteur, avec le focus", [placeAvant, placeApres]);
+  await page.touche("ArrowDown");
+  page.verifier((await texte()) === "Option v37 (2)", "les flèches repartent de cette option");
+  await page.eval(`(window.__tour = 3, window.__remplir(window.__suite.filter((v) => v !== "v37"), "v0"), true)`);
+  await page.jusqua(`${ACTIF}?.textContent === "Option v0 (3)"`, "option désignée disparue : le choix en cours est désigné");
+  page.verifier((await vue()).visible && (await vue()).focus, "le choix en cours est montré");
+  await page.touche("Enter");
+  await fermee("Entrée ferme");
+  page.verifier((await valeur("essai")) === "v0" && (await page.eval(`window.__evenements.length`)) === 0, "option disparue : Entrée ne choisit rien d’autre");
+
+  // Le même cas dans la Bibliothèque : une suite arrive et met à jour les
+  // nombres pendant que l’utilisateur désigne une année.
+  await page.aller(`${base}/x/films/bibliotheque?taille=liste`);
+  await page.eval(`(document.querySelector("details").open = true)`);
+  const modifie = await page.eval(`(async () => {
+    const fiche = document.querySelectorAll("#films a")[10].href.split("?")[0];
+    const r = await fetch(fiche + "/modifier", { method: "POST", body: new URLSearchParams({ revision: "0", titre: "Essai 0011", tri: "Essai 0011", annee: "2002" }) });
+    const vrai = window.fetch;
+    window.fetch = async (...a) => { if (String(a[0]).includes("depuis=")) await new Promise((r) => (window.__liberer = r)); return vrai(...a); };
+    window.scrollTo(0, document.documentElement.scrollHeight);
+    return r.status;
+  })()`);
+  page.verifier(modifie === 200, "film modifié : les nombres des années vont changer", modifie);
+  await page.jusqua(`!!window.__liberer`, "suite demandée, réponse retenue");
+  await page.eval(`(window.scrollTo(0, 0), true)`);
+  await page.cliquer(B("annee"));
+  await ouverte("annee", "années");
+  await page.touche("End");
+  await page.touche("ArrowUp");
+  const annee = await page.eval(`${ACTIF}.querySelector(".mosaune-deroulant-texte").textContent`);
+  await page.eval(`(window.__nombres = ${LISTE}.textContent, window.__liberer(), true)`);
+  await page.jusqua(`document.querySelectorAll("#films > li").length === 240 && ${LISTE}.textContent !== window.__nombres`, "suite reçue, nombres mis à jour dans la liste ouverte");
+  page.verifier((await page.eval(`${ACTIF}?.querySelector(".mosaune-deroulant-texte").textContent`)) === annee, "l’année désignée le reste", annee);
+  await page.touche("Enter");
+  await charge("annee", annee, "Entrée filtre sur l’année désignée");
+
   // 4. Modes d’affichage.
   await ecran(1280, 800);
   await page.aller(`${base}/x/films/bibliotheque`);

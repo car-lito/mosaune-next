@@ -5,7 +5,9 @@
 // bouton de même taille le remplace à l’écran et ouvre une liste aux couleurs
 // du thème. Le choix d’une option émet « input » et « change » sur le select.
 //
-// - Les options peuvent changer (data-mosaune-suivi) : le bouton suit.
+// - Les options peuvent changer (data-mosaune-suivi) : le bouton suit. Liste
+//   ouverte, l’option désignée le reste, reconnue par sa valeur ; si elle n’est
+//   plus possible, le choix en cours est désigné : Entrée ne change alors rien.
 // - <optgroup label> : titre de groupe. <option data-nombre="12"> : le nombre,
 //   écrit « (12) » à la fin du texte, est montré à droite.
 // - Clavier : flèches, Début, Fin, Page, premières lettres, Entrée ou Espace
@@ -61,6 +63,7 @@ export function equiperDeroulant(select) {
   if (avaitFocus) bouton.focus({ preventScroll: true });
 
   let actif = -1; // place, dans select.options, de l’option désignée
+  let designee = null; // cette option et sa valeur, si les places changent
   const ouvert = () => liste.matches(":popover-open");
   const ligne = (i) => document.getElementById(`${id}-${i}`);
   const possible = (i) => {
@@ -104,6 +107,7 @@ export function equiperDeroulant(select) {
     liste.querySelector("[data-actif]")?.removeAttribute("data-actif");
     const l = ligne(i);
     actif = l ? i : -1;
+    designee = l ? { option: select.options[i], valeur: select.options[i].value } : null;
     if (!l) return bouton.removeAttribute("aria-activedescendant");
     l.dataset.actif = "";
     bouton.setAttribute("aria-activedescendant", l.id);
@@ -114,6 +118,25 @@ export function equiperDeroulant(select) {
   function chercher(i, sens) {
     for (; i >= 0 && i < select.options.length; i += sens) if (possible(i)) return i;
     return actif;
+  }
+
+  // Refait la liste ouverte après un changement des options, sans changer
+  // l’option désignée ni la faire bouger à l’écran.
+  function refaire() {
+    const hauteur = (i) => ligne(i).getBoundingClientRect().top - liste.getBoundingClientRect().top;
+    const visible = (i) => hauteur(i) >= 0 && hauteur(i) + ligne(i).offsetHeight <= liste.offsetHeight;
+    const avant = designee;
+    const vue = actif >= 0 && ligne(actif) ? { haut: hauteur(actif), visible: visible(actif) } : null;
+    const tourne = liste.scrollTop;
+    remplir();
+    const places = [...select.options].filter((o) => avant && o.value === avant.valeur && possible(o.index));
+    const gardee = places.find((o) => o === avant.option) || places[0];
+    designer(gardee ? gardee.index : select.selectedIndex, false);
+    liste.scrollTop = tourne;
+    placer();
+    if (!ouvert() || actif < 0) return;
+    if (gardee && vue) liste.scrollTop += hauteur(actif) - vue.haut;
+    if (!gardee || vue?.visible) ligne(actif).scrollIntoView({ block: "nearest" });
   }
 
   function placer() {
@@ -241,10 +264,7 @@ export function equiperDeroulant(select) {
   select.form?.addEventListener("reset", () => setTimeout(afficher));
   new MutationObserver(() => {
     afficher();
-    if (!ouvert()) return;
-    remplir();
-    designer(select.selectedIndex, false);
-    placer();
+    if (ouvert()) refaire();
   }).observe(select, { childList: true, subtree: true, characterData: true, attributes: true, attributeFilter: ["disabled", "label"] });
   afficher();
 }
