@@ -22,8 +22,10 @@ const (
 	listsFile = "listes.json"
 	listTTL   = 24 * time.Hour
 	listPages = 2
-	inCinemas = 45 // days since the release
-	upcoming  = 60 // days until the release
+	pageFilms = 20  // films TMDB puts on a page, the last one excepted
+	maxPages  = 500 // TMDB counts no further: the totals can then disagree
+	inCinemas = 45  // days since the release
+	upcoming  = 60  // days until the release
 	// After a failure, the next attempt waits longer each time.
 	listRetry    = 5 * time.Minute
 	maxListRetry = 6 * time.Hour
@@ -236,6 +238,7 @@ func (c *client) list(ctx context.Context, key Key, id, region string, now time.
 		endpoint, from, to = "/3/discover/movie", day(1), day(upcoming)
 	}
 	var out []Suggestion
+	total := 0
 	for page := 1; page <= listPages; page++ {
 		params := url.Values{"language": {language}, "page": {fmt.Sprint(page)}}
 		if from != "" {
@@ -253,9 +256,10 @@ func (c *client) list(ctx context.Context, key Key, id, region string, now time.
 			return nil, err
 		}
 		// Popular films exist everywhere; a small country may have no release.
-		if !found.valid(page, from != "") {
+		if !found.valid(page, total, from != "") {
 			return nil, errIncomplete
 		}
+		total = *found.Total
 		for _, f := range *found.Results {
 			// Without a date known for the region, TMDB can give another one.
 			if from == "" || (f.ReleaseDate >= from && f.ReleaseDate <= to) {
@@ -280,17 +284,31 @@ type listAnswer struct {
 
 var errIncomplete = errors.New("Réponse TMDB incomplète.")
 
-// valid: the page asked, whose films and totals agree. mayBeEmpty: the list
-// can have no film at all, and says so itself.
-func (a listAnswer) valid(page int, mayBeEmpty bool) bool {
+// valid: the page asked, whose films and totals agree. before is the total the
+// page before announced. dated: the films need a release date, and the list
+// can have no film at all, if it says so itself.
+func (a listAnswer) valid(page, before int, dated bool) bool {
 	if a.Page == nil || a.Results == nil || a.Pages == nil || a.Total == nil || *a.Page != page {
 		return false
 	}
 	n := len(*a.Results)
 	if n == 0 {
-		return mayBeEmpty && page == 1 && *a.Total == 0 && *a.Pages >= 0 && *a.Pages <= 1
+		return dated && page == 1 && *a.Total == 0 && *a.Pages >= 0 && *a.Pages <= 1
 	}
-	return *a.Total >= n && *a.Pages >= page && len(cleanFilms(*a.Results)) > 0
+	if *a.Total < n || *a.Pages < page || *a.Pages < maxPages && *a.Pages != (*a.Total+pageFilms-1)/pageFilms {
+		return false
+	}
+	usable := 0
+	for _, f := range cleanFilms(*a.Results) {
+		// A date out of the period is a good answer, sorted out later.
+		if _, err := time.Parse(time.DateOnly, f.ReleaseDate); err == nil || !dated {
+			usable++
+		}
+	}
+	// One film in five can be missing or unusable, so that a single bad one
+	// does not block the list; a short page has to be whole.
+	expected := min(pageFilms, max(*a.Total, before)-pageFilms*(page-1))
+	return usable > 0 && 5*usable >= 4*expected
 }
 
 // cleanFilms keeps the films that can be shown, each once.

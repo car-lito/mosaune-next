@@ -11,7 +11,7 @@ Les fiches TMDB enregistrées passent au format 6 et leur résumé au format 2. 
 - **Suggestions** : tirées chaque jour parmi les soixante plus proches de la bibliothèque.
 - **Limites** : dix rangées au plus, dont trois avec des films extérieurs. Même page toute la journée.
 - **Panne de TMDB** : les nouvelles tentatives s’espacent, et les dernières listes restent affichées sept jours (quatorze pour les films populaires). Un film retiré de TMDB ne bloque plus la mise à jour des autres.
-- **Réponse de TMDB incomplète** : elle ne remplace jamais une liste valide ; elle compte comme une panne.
+- **Réponse de TMDB incomplète** : page, totaux, nombre de films ou dates manquants ou contradictoires. Elle ne remplace jamais une liste valide ; elle compte comme une panne.
 - **Correspondances** : la sélection du jour reste la même, mais le lien vers un film du serveur suit toujours la correspondance actuelle.
 - **Diversité** : une rangée de cinéma ne répète pas les rangées du dessus ; au plus la moitié de ses films y figurent déjà.
 - **Mots-clés** : un bouton des réglages TMDB vérifie qu’ils arrivent bien, avec la clé enregistrée, sans rien modifier.

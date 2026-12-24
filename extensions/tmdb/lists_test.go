@@ -232,6 +232,14 @@ func TestListsIncomplete(t *testing.T) {
 		"total not zero": `{"page":1,"results":[],"total_pages":2,"total_results":40}`,
 		"total too low":  `{"page":1,"results":[` + film + `],"total_pages":1,"total_results":0}`,
 		"empty films":    `{"page":1,"results":[{},{}],"total_pages":1,"total_results":2}`,
+		"no date":        `{"page":1,"results":[{"id":9,"title":"Neuf"}],"total_pages":1,"total_results":1}`,
+		"not a date":     `{"page":1,"results":[{"id":9,"title":"Neuf","release_date":"2026"}],"total_pages":1,"total_results":1}`,
+		"mostly undated": `{"page":1,"results":[` + film + `,{"id":10,"title":"A"},{"id":11,"title":"B"}],"total_pages":1,"total_results":3}`,
+		"one of 45":      `{"page":1,"results":[` + film + `],"total_pages":1,"total_results":45}`,
+		"one of 45, 3 p": `{"page":1,"results":[` + film + `],"total_pages":3,"total_results":45}`,
+		"one of 20":      `{"page":1,"results":[` + film + `],"total_pages":1,"total_results":20}`,
+		"same film":      `{"page":1,"results":[` + film + `,` + film + `],"total_pages":1,"total_results":2}`,
+		"too many pages": `{"page":1,"results":[` + film + `],"total_pages":2,"total_results":1}`,
 		"error":          `{"success":false,"status_code":11}`,
 	} {
 		t.Run(name, func(t *testing.T) {
@@ -258,18 +266,67 @@ func TestListsIncomplete(t *testing.T) {
 			}
 		})
 	}
-	// The second page counts as much as the first.
-	run, f, _ := startCinema(t)
-	say := func(page string) string {
-		if page == "2" {
-			return `{"page":2,"results":[],"total_pages":9,"total_results":180}`
+	// The second page counts as much as the first, and agrees with it.
+	for _, answer := range []string{
+		`{"page":2,"results":[],"total_pages":9,"total_results":180}`,
+		`{"page":2,"results":[` + film + `],"total_pages":9,"total_results":180}`,
+		`{"page":2,"results":[` + film + `],"total_pages":2,"total_results":21}`,
+	} {
+		run, f, _ := startCinema(t)
+		say := func(page string) string {
+			if page == "2" {
+				return answer
+			}
+			return ""
 		}
-		return ""
+		f.says.Store(&say)
+		run.listsPass(context.Background(), time.Now())
+		if len(lists(run)) != 0 || run.lists.failures != 1 {
+			t.Fatal("half a list kept", answer)
+		}
 	}
-	f.says.Store(&say)
-	run.listsPass(context.Background(), time.Now())
-	if len(lists(run)) != 0 || run.lists.failures != 1 {
-		t.Fatal("half a list kept")
+}
+
+// Good answers, even short, imperfect or out of the period.
+func TestListsAccepted(t *testing.T) {
+	now := time.Now()
+	today := now.Format(time.DateOnly)
+	films := func(first, n int, date string) string {
+		var out []string
+		for i := range n {
+			out = append(out, fmt.Sprintf(`{"id":%d,"title":"F","release_date":"%s"}`, first+i, date))
+		}
+		return strings.Join(out, ",")
+	}
+	page := func(n, pages, total int, films string) string {
+		return fmt.Sprintf(`{"page":%d,"total_pages":%d,"total_results":%d,"results":[%s]}`, n, pages, total, films)
+	}
+	for name, c := range map[string]struct {
+		pages [2]string
+		want  int
+	}{
+		"one film":         {[2]string{page(1, 1, 1, films(1, 1, today))}, 1},
+		"out of period":    {[2]string{page(1, 1, 2, films(1, 2, "1990-01-01"))}, 0},
+		"some out":         {[2]string{page(1, 1, 3, films(1, 1, today)+","+films(2, 2, "1990-01-01"))}, 1},
+		"one undated":      {[2]string{page(1, 1, 20, films(1, 19, today)+","+films(20, 1, ""))}, 19},
+		"nineteen of them": {[2]string{page(1, 1, 20, films(1, 19, today))}, 19},
+		"short last page":  {[2]string{page(1, 2, 21, films(1, 20, today)), page(2, 2, 21, films(21, 1, today))}, 21},
+		"beyond the count": {[2]string{page(1, 500, 90000, films(1, 20, today)), page(2, 500, 90000, films(21, 20, today))}, 40},
+	} {
+		t.Run(name, func(t *testing.T) {
+			run, f, _ := startCinema(t)
+			say := func(p string) string {
+				if p == "2" {
+					return c.pages[1]
+				}
+				return c.pages[0]
+			}
+			f.says.Store(&say)
+			got, err := run.client.list(context.Background(), *run.session().key, extension.ListInCinemas, "FR", now)
+			if err != nil || len(got) != c.want {
+				t.Fatal(len(got), err)
+			}
+		})
 	}
 }
 
