@@ -1,6 +1,6 @@
 # Historique
 
-## 0.15.2 — Découvrir enrichi (en préparation)
+## 0.15.2 — Découvrir enrichi
 
 Les fiches TMDB enregistrées passent au format 6 et leur résumé au format 2. Les anciennes restent affichées, puis sont redemandées une fois, en arrière-plan. Retour arrière possible vers la 0.15.1 : elle redemande simplement ces fiches à TMDB ; films reconnus, images et noms choisis ne changent pas. Nouveaux fichiers de TMDB : `listes.json` et `reglages.json`, ignorés par la 0.15.1.
 

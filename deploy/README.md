@@ -35,6 +35,20 @@ sudo chmod 700 <dossier-de-données>
 
 Le fichier `instance.json` reste lisible par toutes les versions. Plus tard, quand Mosaune aura une vraie base de données, le retour arrière devra être vérifié séparément pour chaque changement de format.
 
+## Version 0.15.2 : Découvrir enrichi
+
+Passer à `0.15.2`. Même volume. Les fiches TMDB déjà enregistrées restent affichées, puis sont redemandées une fois, en arrière-plan. Retour arrière possible vers `0.15.1` : elle redemande ces fiches à TMDB ; en attendant, les genres peuvent manquer. Films reconnus, titres, images et noms choisis ne changent pas.
+
+1. **Version.** L’accueil affiche `0.15.2` ; « Démarrage précédent » donne `0.15.1`. Films et TMDB sont toujours installés et en marche.
+2. **Mots-clés.** Dans les réglages de TMDB, cliquer sur « Vérifier les mots-clés » : un seul appel, avec la clé enregistrée. Noter le message affiché. S’ils manquent, seule la rangée de Noël ne pourra pas apparaître.
+3. **Pays des sorties.** Dans les mêmes réglages : France par défaut.
+4. **Découvrir.** Attendre quelques minutes, puis recharger : « Au cinéma », « Prochainement » (dates de sortie affichées) et « Populaires en ce moment » apparaissent si elles ont assez de films. Les films du serveur passent d’abord, sauf dans « Prochainement » ; les autres sont atténués et leur page n’a pas de bouton Lire.
+5. **Rangées.** Dix au plus, sans longues répétitions. Recharger la page dans la journée ne les mélange pas ; le lendemain, certaines changent.
+6. **Vitesse.** Ouvrir Découvrir plusieurs fois, dont une juste après le démarrage : la page s’ouvre sans attendre TMDB.
+7. **Lecture et retour.** Ouvrir un film depuis une rangée de cinéma, revenir : même place, y compris pendant une lecture en bandeau.
+
+À rapporter : un film présent sur le serveur annoncé comme absent, un lien vers un mauvais film, une date de sortie fausse, une rangée hors sujet, une page lente à s’ouvrir.
+
 ## Version 0.15.1 : menus déroulants et modes d’affichage
 
 Passer à `0.15.1`. Même volume, aucun format ne change. Retour arrière possible vers `0.15.0` : si la liste était choisie, elle montre des affiches moyennes.

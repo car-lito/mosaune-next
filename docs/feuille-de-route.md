@@ -4,10 +4,10 @@ Ce qui vient ensuite, dans l’ordre. Les versions publiées sont dans le [CHANG
 
 ## En cours
 
-- **Accueil Films** ([films.md](films.md)) : Découvrir enrichi (0.15.2, [règles](decouvrir-enrichi.md)), développé, à relire avant publication ; ensuite Collections et Catégories (0.16.0), puis personnalisation des rangées (0.17.0).
+- **Accueil Films** ([films.md](films.md)) : Collections et Catégories (0.16.0), puis personnalisation des rangées (0.17.0).
 - **Page de recherche sans attente** : comme le panneau, montrer la bibliothèque avant les sources en ligne.
 
-Fait : menus déroulants et modes d’affichage (0.15.1) ; Découvrir et Bibliothèque (0.15.0) ; corrections après l’essai de la 0.13.0 (rangées, rond de lecture, fiche et personnalisation d’une personne, 0.14.0) ; fiches des personnes et filtre « Acteurs », titre long sur petit écran (#21, #22, 0.13.0) ; chargement des fiches Films (0.12.0).
+Fait : Découvrir enrichi (0.15.2, [règles](decouvrir-enrichi.md)), à essayer sur le serveur de test ; menus déroulants et modes d’affichage (0.15.1) ; Découvrir et Bibliothèque (0.15.0) ; corrections après l’essai de la 0.13.0 (rangées, rond de lecture, fiche et personnalisation d’une personne, 0.14.0) ; fiches des personnes et filtre « Acteurs », titre long sur petit écran (#21, #22, 0.13.0) ; chargement des fiches Films (0.12.0).
 
 ## Ensuite
 
