@@ -205,7 +205,7 @@ func TestExternalPage(t *testing.T) {
 	code, body := get(t, run, "/externe/603")
 	for _, want := range []string{
 		`<script type="module" src="/x/tmdb/fiche.js"></script>`,
-		`<div id="fiche-en-ligne" data-mosaune-fiche-film data-reference="603" data-externe="./" aria-live="polite"></div>`,
+		`<div id="fiche-en-ligne" data-mosaune-preparer data-mosaune-fiche-film data-reference="603" data-externe="./" aria-live="polite"></div>`,
 		`<a href="../" data-icone="retour" data-mosaune-retour>Films</a>`,
 	} {
 		if !strings.Contains(body, want) {
@@ -233,8 +233,8 @@ func TestPersonPage(t *testing.T) {
 	code, body := get(t, run, "/personne/502")
 	for _, want := range []string{
 		`<script type="module" src="/x/tmdb/fiche.js"></script>`,
-		`<div id="fiche-en-ligne" data-mosaune-fiche-personne data-reference="502" aria-live="polite"></div>`,
-		`<span class="mosaune-attente" data-mosaune-attente role="status">`,
+		`<div id="fiche-en-ligne" data-mosaune-preparer data-mosaune-fiche-personne data-reference="502" aria-live="polite"></div>`,
+		`data-mosaune-preparation>`,
 		`<a href="../" data-icone="retour" data-mosaune-retour>Films</a>`,
 		`<div class="mosaune-fiche-suite" data-mosaune-fiche-suite></div>`,
 	} {

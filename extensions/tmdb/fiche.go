@@ -164,7 +164,7 @@ func (r *running) fetchDetails(ctx context.Context, id int, force bool) (d *Deta
 		err = errKeyChanged
 	}
 	if ok && !errors.Is(err, errNotFound) {
-		return saved.Details, "Fiche enregistrée le " + saved.Fetched.Local().Format("02/01/2006") + " ; mise à jour impossible : " + err.Error(), -1, nil
+		return saved.Details, "Fiche enregistrée le " + r.env.Zone.In(saved.Fetched).Format("02/01/2006") + " ; mise à jour impossible : " + err.Error(), -1, nil
 	}
 	return nil, "", -1, err
 }

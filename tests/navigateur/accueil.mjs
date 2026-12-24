@@ -33,8 +33,8 @@ try {
   const sansDebord = async (nom) => page.verifier(await page.eval(`document.documentElement.scrollWidth <= innerWidth`), `${nom} : rien ne dépasse en largeur`, await page.eval(`[document.documentElement.scrollWidth, innerWidth]`));
   const proche = (a, b) => Math.abs(a - b) <= 40;
   const choisir = async (nom, valeur) => {
-    await page.eval(`(() => { window.__avant = true; const s = document.querySelector('select[name="${nom}"]'); s.value = ${JSON.stringify(valeur)}; s.dispatchEvent(new Event("change", { bubbles: true })); return true; })()`);
-    await page.jusqua(`!window.__avant && document.readyState === "complete" && document.querySelector('select[name="${nom}"]')?.value === ${JSON.stringify(valeur)}`, `${nom} : ${valeur || "tous"}`);
+    await page.eval(`(() => { window.__suivie = false; document.addEventListener("mosaune:page", () => (window.__suivie = true), { once: true }); const s = document.querySelector('select[name="${nom}"]'); s.nextElementSibling?.focus({ preventScroll: true }); s.value = ${JSON.stringify(valeur)}; s.dispatchEvent(new Event("change", { bubbles: true })); return true; })()`);
+    await page.jusqua(`window.__suivie && document.querySelector('select[name="${nom}"]')?.value === ${JSON.stringify(valeur)}`, `${nom} : ${valeur || "tous"}`);
   };
 
   // 1. Trois films, aucune information d’une source : une seule rangée.

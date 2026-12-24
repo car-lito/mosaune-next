@@ -16,6 +16,7 @@ import (
 	"io"
 	"mime"
 	"net/http"
+	"net/url"
 	"os"
 	"path"
 	"path/filepath"
@@ -97,6 +98,14 @@ func (f films) Start(env extension.Env) (extension.Running, error) {
 	r.mux.HandleFunc("GET /fiche/{id}", r.detail)
 	r.mux.HandleFunc("POST /fiche/{id}/modifier", r.customize)
 	r.mux.HandleFunc("POST /fiche/{id}/retablir", r.restore)
+	// A form refused is shown at its own address: reloading it goes back to
+	// the film.
+	back := func(w http.ResponseWriter, req *http.Request) {
+		w.Header().Set("Location", "../"+url.PathEscape(req.PathValue("id")))
+		w.WriteHeader(http.StatusSeeOther)
+	}
+	r.mux.HandleFunc("GET /fiche/{id}/modifier", back)
+	r.mux.HandleFunc("GET /fiche/{id}/retablir", back)
 	r.mux.HandleFunc("GET /fichier/{id}", r.file)
 	r.mux.HandleFunc("GET /externe/{ref}", r.external)
 	r.mux.HandleFunc("GET /personne/{ref}", r.person)
@@ -322,7 +331,7 @@ func (r *running) renderDetail(w http.ResponseWriter, req *http.Request, id stri
 		Details  string // prefix of the online details source, "" without one
 		Type     string
 		Ref      string // the film in the kernel's index
-	}{Ref: extID + "/" + id, Film: film, Revision: revision, Message: message, Problem: problem, Size: formatSize(film.Size), Modified: formatTime(film.Modified), Type: mimeType(film.Path)}
+	}{Ref: extID + "/" + id, Film: film, Revision: revision, Message: message, Problem: problem, Size: formatSize(film.Size), Modified: r.formatTime(film.Modified), Type: mimeType(film.Path)}
 	// The page is also shown at the address of its forms (…/modifier):
 	// its links are written from the film's own address.
 	if strings.HasSuffix(req.URL.Path, "/modifier") || strings.HasSuffix(req.URL.Path, "/retablir") {
@@ -344,6 +353,7 @@ func (r *running) renderDetail(w http.ResponseWriter, req *http.Request, id stri
 		scripts = append(scripts, data.Details+"fiche.js")
 	}
 	data.Shell = extension.NewShell(req, r.env.Services, film.Title, scripts...)
+	data.Shell.Waits = data.Details != ""
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
 	w.WriteHeader(code)
 	_ = detailTemplate.Execute(w, data)
@@ -375,6 +385,7 @@ func (r *running) external(w http.ResponseWriter, req *http.Request) {
 		}
 	}
 	data.Shell = extension.NewShell(req, r.env.Services, "Film", scripts...)
+	data.Shell.Waits = data.Details != ""
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
 	if data.Details == "" {
 		w.WriteHeader(http.StatusNotFound)
@@ -410,6 +421,7 @@ func (r *running) person(w http.ResponseWriter, req *http.Request) {
 		}
 	}
 	data.Shell = extension.NewShell(req, r.env.Services, "Personne", scripts...)
+	data.Shell.Waits = data.Details != ""
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
 	if data.Details == "" {
 		w.WriteHeader(http.StatusNotFound)
@@ -475,11 +487,11 @@ func mimeType(p string) string {
 	return "application/octet-stream"
 }
 
-func formatTime(t time.Time) string {
+func (r *running) formatTime(t time.Time) string {
 	if t.IsZero() {
 		return ""
 	}
-	return t.UTC().Format("2006-01-02 15:04:05 MST")
+	return r.env.Zone.Format(t)
 }
 
 func formatSize(n int64) string {
@@ -544,13 +556,13 @@ var detailTemplate = extension.Page("detail", funcs, `
 </div>
 <div class="mosaune-fiche-corps">
 <h1 id="title" data-mosaune-fiche-titre{{if .Film.Custom}} data-mosaune-personnalise{{end}}>{{.Film.Title}}</h1>
-<p class="mosaune-fiche-sous-titre" data-mosaune-fiche-sous-titre{{if .Details}} data-mosaune-reserve{{end}}>{{if .Details}}{{template "attente" "Chargement de la fiche…"}}{{end}}</p>
+<p class="mosaune-fiche-sous-titre" data-mosaune-fiche-sous-titre></p>
 <ul class="mosaune-fiche-meta" data-mosaune-fiche-meta>
 {{- if .Film.Custom}}<li data-mosaune-fait="annee" data-mosaune-personnalise{{if not .Film.Year}} hidden{{end}}>{{with .Film.Year}}{{.}}{{end}}</li>
 {{- else if .Film.Year}}<li data-mosaune-fait="annee">{{.Film.Year}}</li>{{end}}
 </ul>
 {{- if .Details}}
-<div id="fiche-en-ligne" data-mosaune-fiche-film data-element="{{.Ref}}" data-externe="{{.Base}}../externe/" aria-live="polite"></div>
+<div id="fiche-en-ligne" data-mosaune-preparer data-mosaune-fiche-film data-element="{{.Ref}}" data-externe="{{.Base}}../externe/" aria-live="polite"></div>
 {{- end}}
 </div>
 </article>
@@ -612,11 +624,11 @@ var externalTemplate = extension.Page("external", funcs, `
 <span class="mosaune-jaquette" data-teinte="{{.Tint}}" data-mosaune-fiche-affiche></span>
 </div>
 <div class="mosaune-fiche-corps">
-<h1 id="title" data-mosaune-fiche-titre>{{if .Details}}<span class="mosaune-invisible">Film</span>{{template "attente" "Chargement de la fiche…"}}{{else}}Film{{end}}</h1>
+<h1 id="title" data-mosaune-fiche-titre>Film</h1>
 <p class="mosaune-fiche-sous-titre" data-mosaune-fiche-sous-titre></p>
 <ul class="mosaune-fiche-meta" data-mosaune-fiche-meta></ul>
 {{- if .Details}}
-<div id="fiche-en-ligne" data-mosaune-fiche-film data-reference="{{.Ref}}" data-externe="./" aria-live="polite"></div>
+<div id="fiche-en-ligne" data-mosaune-preparer data-mosaune-fiche-film data-reference="{{.Ref}}" data-externe="./" aria-live="polite"></div>
 {{- else}}
 <p class="mosaune-panneau">Aucune source de fiches n’est installée : ce film ne peut pas être affiché.</p>
 {{- end}}
@@ -644,11 +656,11 @@ var personTemplate = extension.Page("person", funcs, `
 {{- end}}
 </div>
 <div class="mosaune-fiche-corps">
-<h1 id="title" data-mosaune-fiche-titre>{{if .Details}}<span class="mosaune-invisible">Personne</span>{{template "attente" "Chargement de la fiche…"}}{{else}}Personne{{end}}</h1>
+<h1 id="title" data-mosaune-fiche-titre>Personne</h1>
 <p class="mosaune-fiche-sous-titre" data-mosaune-fiche-sous-titre></p>
 <ul class="mosaune-fiche-meta" data-mosaune-fiche-meta></ul>
 {{- if .Details}}
-<div id="fiche-en-ligne" data-mosaune-fiche-personne data-reference="{{.Ref}}" aria-live="polite"></div>
+<div id="fiche-en-ligne" data-mosaune-preparer data-mosaune-fiche-personne data-reference="{{.Ref}}" aria-live="polite"></div>
 {{- else}}
 <p class="mosaune-panneau">Aucune source de fiches n’est installée : cette personne ne peut pas être affichée.</p>
 {{- end}}

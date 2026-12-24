@@ -7,7 +7,7 @@ import "mosaune/internal/extension"
 const cardTemplate = `{{define "carte"}}<a class="mosaune-carte" href="{{.Href}}"><span class="mosaune-jaquette" data-teinte="{{.Tint}}" aria-hidden="true">{{if .Image}}<img src="{{.Image}}" alt="" loading="lazy" decoding="async">{{else}}{{.Title}}{{end}}</span><span class="mosaune-carte-titre">{{.Title}}</span>{{if .Date}}<span class="mosaune-carte-annee">{{.Date}}</span>{{else if .Year}}<span class="mosaune-carte-annee">{{.Year}}</span>{{end}}{{if .Absent}}<span class="mosaune-invisible"> (hors de la bibliothèque)</span>{{end}}{{template "details" .}}</a>{{end}}
 {{- define "details"}}{{if .Length}}<span class="mosaune-carte-duree">{{.Length}}</span>{{end}}{{if .Genres}}<span class="mosaune-carte-genres">{{.Genres}}</span>{{end}}{{if .Rating}}<span class="mosaune-carte-note" data-icone="note"><span class="mosaune-invisible">Note : </span>{{.Rating}}<span class="mosaune-invisible"> sur 10</span></span>{{end}}{{end}}
 {{- define "tete"}}
-<header class="mosaune-entete">
+<header class="mosaune-entete" data-mosaune-commun="films">
 <h1>Films</h1>
 {{template "pages" .Tabs}}
 </header>
@@ -44,7 +44,7 @@ var libraryTemplate = extension.Page("library", funcs, cardTemplate+`
 {{- template "debut" .Shell}}
 {{- template "tete" .}}
 {{- if .Total}}
-<form method="get" action="bibliotheque" class="mosaune-filtres" data-mosaune-auto autocomplete="off" aria-label="Affichage et filtres">
+<form id="filtres" method="get" action="bibliotheque" class="mosaune-filtres" data-mosaune-auto autocomplete="off" aria-label="Affichage et filtres">
 <input type="hidden" name="garder" value="1">
 <input type="hidden" name="tri-affiche" value="{{.Display.Sort}}">
 <input type="hidden" name="ordre" value="{{.Display.Order}}">
@@ -54,9 +54,9 @@ var libraryTemplate = extension.Page("library", funcs, cardTemplate+`
 <label><span>Trier par</span> <select name="tri" data-mosaune-deroulant>
 {{- range .Sorts}}<option value="{{.Value}}"{{if eq .Value $.Display.Sort}} selected{{end}}>{{.Title}}</option>{{end -}}
 </select></label>
-<a class="mosaune-bouton" id="ordre" href="{{.Reverse}}">{{if .Reversed}}<span aria-hidden="true">↓</span> Décroissant{{else}}<span aria-hidden="true">↑</span> Croissant{{end}}<span class="mosaune-invisible"> : inverser l’ordre</span></a>
+<a class="mosaune-bouton" id="ordre" href="{{.Reverse}}" data-mosaune-forme="filtres" data-mosaune-regle="ordre={{if .Reversed}}croissant{{else}}decroissant{{end}}&amp;ordre-choisi=1">{{if .Reversed}}<span aria-hidden="true">↓</span> Décroissant{{else}}<span aria-hidden="true">↑</span> Croissant{{end}}<span class="mosaune-invisible"> : inverser l’ordre</span></a>
 <div class="mosaune-modes" role="group" aria-label="Affichage">
-{{- range .Sizes}}<a id="mode-{{.Value}}" href="{{.Href}}" data-icone="{{.Icon}}" data-mosaune-infobulle="{{.Title}}"{{if eq .Value $.Display.Size}} aria-current="true"{{end}}><span class="mosaune-invisible">{{.Title}}</span></a>{{end -}}
+{{- range .Sizes}}<a id="mode-{{.Value}}" href="{{.Href}}" data-mosaune-forme="filtres" data-mosaune-regle="taille={{.Value}}" data-mosaune-disposition="films" data-taille="{{.Value}}" data-icone="{{.Icon}}" data-mosaune-infobulle="{{.Title}}"{{if eq .Value $.Display.Size}} aria-current="true"{{end}}><span class="mosaune-invisible">{{.Title}}</span></a>{{end -}}
 </div>
 </div>
 {{- if .Filters}}
@@ -78,9 +78,9 @@ var libraryTemplate = extension.Page("library", funcs, cardTemplate+`
 {{- if .Chips}}
 <ul class="mosaune-puces" aria-label="Filtres actifs">
 {{- range .Chips}}
-<li><a class="mosaune-puce" data-icone="fermer" href="{{.Href}}"><span class="mosaune-invisible">Retirer le filtre </span>{{.Title}} : {{.Name}}</a></li>
+<li><a class="mosaune-puce" id="puce-{{.Filter}}" data-icone="fermer" href="{{.Href}}" data-mosaune-forme="filtres" data-mosaune-regle="{{.Filter}}="><span class="mosaune-invisible">Retirer le filtre </span>{{.Title}} : {{.Name}}</a></li>
 {{- end}}
-<li><a id="reinitialiser" href="{{.Reset}}">Réinitialiser les filtres</a></li>
+<li><a id="reinitialiser" href="{{.Reset}}" data-mosaune-forme="filtres" data-mosaune-regle="{{range $i, $f := .Filters}}{{if $i}}&amp;{{end}}{{$f.Name}}={{end}}">Réinitialiser les filtres</a></li>
 </ul>
 {{- end}}
 {{- if .Cards}}

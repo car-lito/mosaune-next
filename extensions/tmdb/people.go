@@ -403,7 +403,7 @@ func (r *running) loadPerson(ctx context.Context, id int) (*Person, string, erro
 		err = errKeyChanged
 	}
 	if ok && !errors.Is(err, errNotFound) {
-		return saved.Person, "Fiche enregistrée le " + saved.Fetched.Local().Format("02/01/2006") + " ; mise à jour impossible : " + err.Error(), nil
+		return saved.Person, "Fiche enregistrée le " + r.env.Zone.In(saved.Fetched).Format("02/01/2006") + " ; mise à jour impossible : " + err.Error(), nil
 	}
 	return nil, "", err
 }

@@ -24,10 +24,14 @@ import { equiperDeroulant } from "/noyau/deroulant.js";
 // - .mosaune-onglets : chaque .mosaune-onglet (attribut data-nom-onglet : son
 //   nom) devient un onglet. Sans script, les panneaux restent les uns sous
 //   les autres, chacun avec son titre.
-// - form[data-mosaune-auto] : envoyé dès qu’un choix change ; le contrôle
-//   utilisé reprend le focus sur la page suivante. Sans script, un bouton
-//   dans <noscript> l’envoie. Un lien de ce formulaire, avec un identifiant,
-//   reprend le focus de même.
+// - form[data-mosaune-auto] : envoyé dès qu’un choix change. Sans script, un
+//   bouton dans <noscript> l’envoie.
+// - a[data-mosaune-regle="nom=valeur&…"][data-mosaune-forme="<id>"] : pose ces
+//   valeurs dans ce formulaire et l’envoie, au lieu de suivre l’adresse. Des
+//   actions rapprochées se cumulent ainsi, même si la page n’a pas encore
+//   suivi la première ; une adresse, elle, date de la page affichée.
+//   data-mosaune-disposition="<id>" avec data-taille : la disposition de cet
+//   élément change aussitôt, sans attendre le serveur.
 // - select[data-mosaune-deroulant] : menu déroulant de Mosaune (deroulant.js).
 // - [data-mosaune-suite="<id>"] : contient un lien vers la même page avec
 //   plus d’éléments. Quand il approche de l’écran, les éléments qui manquent
@@ -223,34 +227,44 @@ function choisir(boite, id, focus) {
   }
 }
 
-const CLE_CHOIX = "mosaune-dernier-choix";
-
 function equiperAuto(form) {
   form.dataset.mosauneEquipee = "";
-  try {
-    const nom = sessionStorage.getItem(CLE_CHOIX);
-    if (nom) {
-      sessionStorage.removeItem(CLE_CHOIX);
-      const controle = form.elements.namedItem(nom) || document.getElementById(nom);
-      // Un menu déroulant est représenté par son bouton (deroulant.js).
-      const bouton = controle?.nextElementSibling;
-      (bouton?.matches(".mosaune-deroulant") ? bouton : controle)?.focus({ preventScroll: true });
-    }
-  } catch {}
-  const retenir = (nom) => {
-    try {
-      sessionStorage.setItem(CLE_CHOIX, nom);
-    } catch {}
-  };
-  form.addEventListener("change", (ev) => {
-    retenir(ev.target.name);
-    form.requestSubmit();
-  });
-  form.addEventListener("click", (ev) => {
-    const lien = ev.target instanceof Element ? ev.target.closest("a[href][id]") : null;
-    if (lien && !ev.metaKey && !ev.ctrlKey && !ev.shiftKey && !ev.altKey) retenir(lien.id);
-  });
+  form.addEventListener("change", () => form.requestSubmit());
 }
+
+// Avant la navigation (mosaune.js), qui laisse un clic déjà traité.
+document.addEventListener(
+  "click",
+  (ev) => {
+    if (ev.button !== 0 || ev.metaKey || ev.ctrlKey || ev.shiftKey || ev.altKey) return;
+    const lien = ev.target instanceof Element ? ev.target.closest("a[data-mosaune-regle]") : null;
+    const form = lien && document.getElementById(lien.dataset.mosauneForme);
+    if (!(form instanceof HTMLFormElement)) return;
+    ev.preventDefault();
+    const passagers = [];
+    for (const [nom, valeur] of new URLSearchParams(lien.dataset.mosauneRegle)) {
+      let champ = form.elements.namedItem(nom);
+      if (!champ) {
+        champ = document.createElement("input");
+        champ.type = "hidden";
+        champ.name = nom;
+        form.append(champ);
+        passagers.push(champ);
+      }
+      champ.value = valeur;
+      if (champ instanceof HTMLSelectElement) champ.dispatchEvent(new CustomEvent("mosaune:accorde"));
+    }
+    const dispose = document.getElementById(lien.dataset.mosauneDisposition || "");
+    if (dispose && lien.dataset.taille) {
+      dispose.dataset.taille = lien.dataset.taille;
+      for (const autre of lien.parentElement.querySelectorAll("a[aria-current]")) autre.removeAttribute("aria-current");
+      lien.setAttribute("aria-current", "true");
+    }
+    form.requestSubmit(); // les données sont lues pendant cet appel
+    for (const champ of passagers) champ.remove();
+  },
+  { capture: true },
+);
 
 // Page gardée telle quelle par le navigateur : le choix qui l’a fait quitter
 // n’est pas celui de la liste qu’elle montre.
@@ -278,7 +292,8 @@ function equiperSuite(bloc) {
   async function charger() {
     const lien = bloc.querySelector("a[href]");
     const liste = document.getElementById(bloc.dataset.mosauneSuite);
-    if (encours || !lien || !liste) return;
+    // Une page qui s’en va (inerte) ne se prolonge plus.
+    if (encours || !lien || !liste || bloc.closest("[inert]")) return;
     encours = true;
     bloc.setAttribute("aria-busy", "true");
     const cible = new URL(lien.href);
@@ -304,7 +319,7 @@ function equiperSuite(bloc) {
       return;
     }
     // La page a pu changer pendant la demande.
-    if (!bloc.isConnected || !liste.isConnected) return;
+    if (!bloc.isConnected || !liste.isConnected || bloc.closest("[inert]")) return;
     const recus = [...(neuve?.children || [])];
     if (change) reprendreListe(liste, neuve);
     else liste.append(...recus.map((n) => document.adoptNode(n)));
@@ -317,7 +332,7 @@ function equiperSuite(bloc) {
     }
     if (neuve?.dataset.mosauneClassement) liste.dataset.mosauneClassement = neuve.dataset.mosauneClassement;
     history.replaceState(history.state, "", cible);
-    document.dispatchEvent(new CustomEvent("mosaune:suite"));
+    document.dispatchEvent(new CustomEvent("mosaune:adresse"));
     const suivante = doc.querySelector(`[data-mosaune-suite="${CSS.escape(liste.id)}"] a[href]`);
     bloc.removeAttribute("aria-busy");
     encours = false;

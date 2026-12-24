@@ -72,7 +72,8 @@ func readDisplay(req *http.Request) (d display) {
 		d.Order = v
 	}
 	// Another sort chosen in the form: its natural order.
-	if was := q.Get("tri-affiche"); was != "" && was != d.Sort {
+	// The order chosen just after the sort, before the page followed, stays.
+	if was := q.Get("tri-affiche"); was != "" && was != d.Sort && q.Get("ordre-choisi") == "" {
 		d.Order = ""
 	}
 	if v := q.Get("taille"); v != "" {
@@ -140,7 +141,7 @@ type filterView struct {
 }
 
 // chip is a filter in use, with the address without it.
-type chip struct{ Title, Name, Href string }
+type chip struct{ Filter, Title, Name, Href string }
 
 const maxFilterValue = 200
 
@@ -314,7 +315,7 @@ func (r *running) library(w http.ResponseWriter, req *http.Request) {
 	before, after := rankings(kept, from, until)
 
 	r.mu.RLock()
-	scanned, problem := formatTime(r.scanned), r.problem
+	scanned, problem := r.formatTime(r.scanned), r.problem
 	r.mu.RUnlock()
 	data := struct {
 		Shell    extension.Shell
@@ -342,10 +343,11 @@ func (r *running) library(w http.ResponseWriter, req *http.Request) {
 		Reset: address(nil, shows), Cards: r.cards(req.Context(), kept[from:until]),
 		Before: before, Ranking: after,
 	}
-	if shows.Size == asList {
-		for i, e := range kept[from:until] {
-			data.Cards[i].details(e)
-		}
+	data.Shell.View = "films/bibliotheque"
+	// Always there, shown by the list only: choosing another size changes
+	// nothing but the layout.
+	for i, e := range kept[from:until] {
+		data.Cards[i].details(e)
 	}
 	for _, s := range sizes {
 		other := shows
@@ -370,7 +372,7 @@ func (r *running) library(w http.ResponseWriter, req *http.Request) {
 				rest[k] = v
 			}
 		}
-		data.Chips = append(data.Chips, chip{Title: d.Title, Name: valueName(all, d, want), Href: address(rest, shows)})
+		data.Chips = append(data.Chips, chip{Filter: d.Name, Title: d.Title, Name: valueName(all, d, want), Href: address(rest, shows)})
 	}
 	if until < len(kept) {
 		data.Next = address(filters, shows) + "&jusqua=" + strconv.Itoa(until+pageSize)

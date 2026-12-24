@@ -10,12 +10,19 @@ package main
 
 import (
 	"bufio"
+	"bytes"
 	"context"
 	"flag"
 	"fmt"
+	"hash/fnv"
+	"image"
+	"image/color"
+	"image/draw"
+	"image/png"
 	"log"
 	"net"
 	"net/http"
+	"net/url"
 	"os"
 	"path/filepath"
 	"strconv"
@@ -124,11 +131,13 @@ type running struct {
 	// Set by POST /x/faux/mode: the fiche answers after lent milliseconds,
 	// or fails (echec); its poster and backdrop (affiche): "ok", "absente"
 	// (an address that does not exist) or none.
-	lent    atomic.Int64
-	echec   atomic.Bool
-	affiche atomic.Value
-	grand   atomic.Bool // a logo of 500 × 220 in place of the title
-	long    atomic.Bool // a long title and subtitle (#21)
+	// "lente" is an image that takes lent-image milliseconds.
+	lent      atomic.Int64
+	echec     atomic.Bool
+	affiche   atomic.Value
+	lentImage atomic.Int64
+	grand     atomic.Bool // a logo of 500 × 220 in place of the title
+	long      atomic.Bool // a long title and subtitle (#21)
 	// longues: the cast and a row of posters hold more than the width, for
 	// the tests of the rows' arrows and wheel.
 	longues atomic.Bool
@@ -158,6 +167,19 @@ func (r *running) ServeHTTP(w http.ResponseWriter, req *http.Request) {
 		w.Header().Set("Content-Type", "image/png")
 		w.Header().Set("Cache-Control", "max-age=3600")
 		w.Write(pixel)
+	case req.Method == http.MethodGet && req.URL.Path == "/jaquette.png":
+		w.Header().Set("Content-Type", "image/png")
+		w.Header().Set("Cache-Control", "max-age=3600")
+		w.Write(poster(req.URL.Query().Get("film")))
+	case req.Method == http.MethodGet && req.URL.Path == "/lente.png":
+		select {
+		case <-time.After(time.Duration(r.lentImage.Load()) * time.Millisecond):
+		case <-req.Context().Done():
+			return
+		}
+		w.Header().Set("Content-Type", "image/png")
+		w.Header().Set("Cache-Control", "no-store")
+		w.Write(poster("lente"))
 	case req.Method == http.MethodPost && req.URL.Path == "/logo":
 		r.logo.Store(req.URL.Query().Get("oui") == "1")
 	case req.Method == http.MethodPost && req.URL.Path == "/listes":
@@ -166,6 +188,8 @@ func (r *running) ServeHTTP(w http.ResponseWriter, req *http.Request) {
 		q := req.URL.Query()
 		ms, _ := strconv.ParseInt(q.Get("lent"), 10, 64)
 		r.lent.Store(ms)
+		ms, _ = strconv.ParseInt(q.Get("lent-image"), 10, 64)
+		r.lentImage.Store(ms)
 		r.echec.Store(q.Get("echec") == "1")
 		r.affiche.Store(q.Get("affiche"))
 		r.grand.Store(q.Get("logo") == "grand")
@@ -199,12 +223,14 @@ func (r *running) ServeHTTP(w http.ResponseWriter, req *http.Request) {
 		if r.long.Load() {
 			titre, sousTitre = longTitre, longSousTitre
 		}
-		image := ""
+		image := "" // its address
 		switch mode, _ := r.affiche.Load().(string); mode {
 		case "ok":
 			image = "/x/faux/affiche.png"
 		case "absente":
 			image = "/x/faux/absente.png"
+		case "lente":
+			image = "/x/faux/lente.png?n=" + strconv.FormatInt(time.Now().UnixNano(), 36) // never in memory
 		}
 		w.Header().Set("Content-Type", "text/html; charset=utf-8")
 		if image != "" {
@@ -388,7 +414,21 @@ func (r *running) Image(_ context.Context, e extension.Entry) string {
 	if !r.facts || e.Year%2 == 1 {
 		return ""
 	}
-	return "/x/faux/affiche.png"
+	return "/x/faux/jaquette.png?film=" + url.QueryEscape(e.Ref)
+}
+
+// poster is a distinct image for each film: a border and a colour of its own.
+func poster(film string) []byte {
+	h := fnv.New32a()
+	h.Write([]byte(film))
+	n := h.Sum32()
+	colour := color.RGBA{uint8(60 + n%150), uint8(60 + (n>>8)%150), uint8(60 + (n>>16)%150), 255}
+	img := image.NewRGBA(image.Rect(0, 0, 200, 300))
+	draw.Draw(img, img.Bounds(), image.White, image.Point{}, draw.Src)
+	draw.Draw(img, img.Bounds().Inset(12), image.NewUniform(colour), image.Point{}, draw.Src)
+	var b bytes.Buffer
+	_ = png.Encode(&b, img)
+	return b.Bytes()
 }
 
 func (*running) Sections() []extension.Section { return nil }

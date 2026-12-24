@@ -210,7 +210,7 @@ func (r *running) discover(w http.ResponseWriter, req *http.Request) {
 		Problem string
 		Total   int
 		Rows    []row
-	}{extension.NewShell(req, r.env.Services, "Films"), tabs("Découvrir"), problem, len(all), r.homeRows(req.Context(), all, time.Now())}
+	}{extension.NewShell(req, r.env.Services, "Films"), tabs("Découvrir"), problem, len(all), r.homeRows(req.Context(), all, r.env.Zone.Now())}
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
 	_ = discoverTemplate.Execute(w, data)
 }

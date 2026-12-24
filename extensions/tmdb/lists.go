@@ -72,6 +72,9 @@ func (r *running) loadLists() {
 	for _, id := range listIDs {
 		if l, ok := s.Lists[id]; ok {
 			l.Films = cleanFilms(l.Films)
+			if id != extension.ListPopular {
+				l.Films = datedFilms(l.Films)
+			}
 			r.lists.lists[id] = l
 		}
 	}
@@ -270,7 +273,28 @@ func (c *client) list(ctx context.Context, key Key, id, region string, now time.
 			break
 		}
 	}
-	return cleanFilms(out), nil
+	out = cleanFilms(out)
+	if from != "" {
+		out = datedFilms(out)
+	}
+	return out, nil
+}
+
+// datedFilms keeps the films whose release date is a day that exists: a page
+// is accepted with a few bad ones, never shown with them.
+func datedFilms(list []Suggestion) []Suggestion {
+	out := []Suggestion{}
+	for _, f := range list {
+		if isDay(f.ReleaseDate) {
+			out = append(out, f)
+		}
+	}
+	return out
+}
+
+func isDay(s string) bool {
+	_, err := time.Parse(time.DateOnly, s)
+	return err == nil
 }
 
 // listAnswer is one page of a list. The fields are pointers: an answer that
@@ -301,7 +325,7 @@ func (a listAnswer) valid(page, before int, dated bool) bool {
 	usable := 0
 	for _, f := range cleanFilms(*a.Results) {
 		// A date out of the period is a good answer, sorted out later.
-		if _, err := time.Parse(time.DateOnly, f.ReleaseDate); err == nil || !dated {
+		if !dated || isDay(f.ReleaseDate) {
 			usable++
 		}
 	}

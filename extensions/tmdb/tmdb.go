@@ -16,6 +16,7 @@ import (
 	"os"
 	"path/filepath"
 	"strconv"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -125,6 +126,15 @@ func (t tmdb) Start(env extension.Env) (extension.Running, error) {
 	r.mux.HandleFunc("POST /cle/retirer", r.removeKey)
 	r.mux.HandleFunc("POST /region", r.setRegion)
 	r.mux.HandleFunc("POST /mots-cles", r.checkKeywords)
+	// The answer to a form is shown at its address: reloading it goes back to
+	// the settings.
+	for _, form := range []string{"cle", "cle/retirer", "region", "mots-cles"} {
+		up := "./" + strings.Repeat("../", strings.Count(form, "/"))
+		r.mux.HandleFunc("GET /"+form, func(w http.ResponseWriter, _ *http.Request) {
+			w.Header().Set("Location", up)
+			w.WriteHeader(http.StatusSeeOther)
+		})
+	}
 	r.mux.HandleFunc("GET /films/fiche", r.filmDetails)
 	r.mux.HandleFunc("GET /films/correspondances", r.candidates)
 	r.mux.HandleFunc("POST /films/correspondance", r.rematch)
@@ -269,9 +279,8 @@ var messages = map[string]string{
 func (r *running) render(w http.ResponseWriter, req *http.Request, code int, message, problem string) {
 	key, revision := r.current()
 	page := settingsPage{Shell: extension.NewShell(req, r.env.Services, "TMDB"), HasKey: key != nil, Revision: revision, Message: message, Problem: problem}
-	var region string
-	region, page.RegionRevision = r.region()
-	page.Regions = regionOptions(region)
+	_, page.RegionRevision = r.region()
+	page.Regions = r.regionOptions()
 	page.Prefix, _ = r.env.Services.Provider(extension.FilmDetails)
 	if key != nil {
 		page.Kind = map[string]string{"v3": "clé API", "v4": "jeton d’accès en lecture"}[key.Kind]
@@ -419,7 +428,8 @@ var settingsTemplate = extension.Page("settings", template.FuncMap{
 <p><label for="region">Pays des sorties au cinéma</label><br>
 <select id="region" name="region" data-mosaune-deroulant>
 {{- range .Regions}}<option value="{{.Code}}"{{if .Selected}} selected{{end}}>{{.Name}}</option>{{end -}}
-</select></p>
+</select><br>
+<small class="mosaune-discret">« Automatique » suit le fuseau horaire du serveur (variable TZ). Un pays choisi ici passe toujours avant.</small></p>
 <p><button type="submit" class="mosaune-bouton">Enregistrer le pays</button></p>
 </form>
 </section>

@@ -221,7 +221,7 @@ func TestOnlineDetails(t *testing.T) {
 	id := list[0].ID
 
 	run, _ := start(t, extension.Env{Media: media, Services: player{prefix: "/x/lecteur/"}})
-	if _, body := get(t, run, "/fiche/"+id); strings.Contains(body, "data-mosaune-fiche-film") || strings.Contains(body, "fiche.js") || strings.Contains(body, "data-mosaune-attente") {
+	if _, body := get(t, run, "/fiche/"+id); strings.Contains(body, "data-mosaune-fiche-film") || strings.Contains(body, "fiche.js") || strings.Contains(body, "data-mosaune-prepar") {
 		t.Fatal("online details without a provider", body)
 	}
 	run, _ = start(t, extension.Env{Media: media, Services: player{"/x/lecteur/", "/x/tmdb/"}})
@@ -229,8 +229,8 @@ func TestOnlineDetails(t *testing.T) {
 	for _, want := range []string{
 		`<script type="module" src="/x/tmdb/fiche.js"></script>`,
 		// The kernel's waiting mark holds the line of the subtitle.
-		`<p class="mosaune-fiche-sous-titre" data-mosaune-fiche-sous-titre data-mosaune-reserve><span class="mosaune-attente" data-mosaune-attente role="status"><span class="mosaune-invisible">Chargement de la fiche…</span></span></p>`,
-		`<div id="fiche-en-ligne" data-mosaune-fiche-film data-element="films/` + id + `" data-externe="../externe/" aria-live="polite"></div>`,
+		`<main id="contenu" class="mosaune-contenu" data-mosaune-preparation>`, `data-mosaune-preparer data-mosaune-fiche-film`,
+		`<div id="fiche-en-ligne" data-mosaune-preparer data-mosaune-fiche-film data-element="films/` + id + `" data-externe="../externe/" aria-live="polite"></div>`,
 		`<div class="mosaune-onglets-place" data-mosaune-fiche-onglets></div>`,
 		`<section class="mosaune-onglet" id="onglet-info" data-nom-onglet="Info">`,
 		`<dd id="year">2024</dd>`,

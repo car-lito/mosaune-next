@@ -323,6 +323,20 @@ function activer(p, el) {
   }
 }
 
+// Autre page : le panneau, resté en place, repart de sa portée, sans les
+// résultats de la recherche précédente.
+panneau()?.addEventListener("mosaune:accorde", (ev) => {
+  if (ev.target !== ev.currentTarget) return;
+  clearTimeout(minuterie);
+  invalider(ev.target);
+  vider(ev.target, ev.target.querySelector(".mosaune-recherche-resultats"));
+});
+
+// La page de recherche s’ouvre sur place : le panneau se ferme.
+document.addEventListener("submit", (ev) => {
+  if (ev.target.closest?.("#mosaune-recherche")) panneau().hidePopover();
+});
+
 document.addEventListener("input", (ev) => {
   const p = ev.target instanceof Element ? ev.target.closest("#mosaune-recherche") : null;
   if (p) planifier(p, ev.target.type === "checkbox");

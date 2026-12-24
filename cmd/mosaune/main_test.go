@@ -6,6 +6,7 @@ import (
 	"net/http/httptest"
 	"strings"
 	"testing"
+	"time"
 )
 
 func TestHealthcheck(t *testing.T) {
@@ -31,5 +32,18 @@ func TestHealthcheck(t *testing.T) {
 func TestVersionFlag(t *testing.T) {
 	if run([]string{"-version"}) != 0 || run([]string{"-inconnu"}) != 2 {
 		t.Fatal("flags")
+	}
+}
+
+func TestTimeZone(t *testing.T) {
+	if z, problem := timeZone("Europe/Brussels"); problem != "" || z.Country() != "BE" {
+		t.Error(z, problem)
+	}
+	if z, problem := timeZone(""); problem != "" || z.Country() != "" {
+		t.Error(z, problem)
+	}
+	z, problem := timeZone("Europe/Bruxelles")
+	if problem == "" || z.Format(time.Unix(0, 0)) != "1970-01-01 00:00:00 UTC" {
+		t.Error(z, problem)
 	}
 }

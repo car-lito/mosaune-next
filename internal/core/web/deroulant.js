@@ -52,6 +52,8 @@ export function equiperDeroulant(select) {
   const liste = el("div", "mosaune-deroulant-liste", { id, role: "listbox", popover: "auto" });
   nommer(bouton);
   nommer(liste);
+  // Absents de la page du serveur : gardés quand elle est accordée.
+  bouton.dataset.mosauneGenere = liste.dataset.mosauneGenere = "";
   bouton.popoverTargetElement = liste;
   select.after(bouton);
   // Hors de l’étiquette : un clic y serait renvoyé au select.
@@ -261,6 +263,7 @@ export function equiperDeroulant(select) {
   });
 
   select.addEventListener("change", afficher);
+  select.addEventListener("mosaune:accorde", afficher);
   select.form?.addEventListener("reset", () => setTimeout(afficher));
   new MutationObserver(() => {
     afficher();

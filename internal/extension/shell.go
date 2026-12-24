@@ -16,7 +16,16 @@ type Shell struct {
 	Title   string     // content of <title>
 	Nav     []NavEntry // from Services.Navigation
 	Scripts []string   // module scripts the page needs (player, details…)
-	path    string     // address of the page, to mark the current entry
+	// Waits: the page is shown only once complete. Each element waiting for
+	// a source carries data-mosaune-preparer, removed by the script that fills
+	// it, whatever the outcome; until then the kernel shows its loading
+	// screen, for ten seconds at most (docs/themes.md).
+	Waits bool
+	// View names a page whose address only changes the settings (sort,
+	// filters): going from one to the other keeps every element they share.
+	// "" for the other pages.
+	View string
+	path string // address of the page, to mark the current entry
 
 	// Search is set by the kernel's search page only: the search shown,
 	// kept in the search panel. Elsewhere the panel starts from the scope of
@@ -162,6 +171,12 @@ func (s Shell) ToYear() string {
 	return s.Search.To
 }
 
+// Build identifies the running build in the pages; set by the kernel.
+var Build string
+
+// Build is that of the kernel, for the templates.
+func (Shell) Build() string { return Build }
+
 // NewShell prepares the frame of a page answering req.
 func NewShell(req *http.Request, services Services, title string, scripts ...string) Shell {
 	s := Shell{Title: title, Scripts: scripts}
@@ -233,7 +248,7 @@ var shell = template.Must(template.New("shell").Parse(`
 {{- end}}
 {{- define "debut" -}}
 <!doctype html>
-<html lang="fr">
+<html lang="fr" data-mosaune-version="{{.Build}}">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
@@ -252,7 +267,7 @@ var shell = template.Must(template.New("shell").Parse(`
 <a class="mosaune-evitement" href="#contenu">Aller au contenu</a>
 <nav class="mosaune-barre" aria-label="Navigation principale">
 <a class="mosaune-logo" href="/"><span class="mosaune-logo-marque" aria-hidden="true"></span>Mosaune</a>
-<button type="button" class="mosaune-barre-bascule" data-icone="barre-reduire" data-mosaune-barre-bascule aria-label="Réduire la barre latérale" title="Réduire la barre latérale" hidden></button>
+<button type="button" class="mosaune-barre-bascule" data-icone="barre-reduire" data-mosaune-barre-bascule data-mosaune-garder aria-label="Réduire la barre latérale" title="Réduire la barre latérale" hidden></button>
 <ul class="mosaune-barre-liens">
 <li><button type="button" class="mosaune-recherche-bouton" data-icone="recherche" popovertarget="mosaune-recherche" aria-keyshortcuts="/ Control+K" title="Rechercher (/ ou Ctrl+K)">Rechercher<kbd aria-hidden="true">/</kbd></button></li>
 <li><a href="/" data-icone="accueil"{{if .Home}} aria-current="page"{{end}}>Accueil</a></li>
@@ -297,8 +312,8 @@ var shell = template.Must(template.New("shell").Parse(`
 </fieldset>
 </div>
 </form>
-<div id="mosaune-recherche-resultats" class="mosaune-recherche-resultats" role="listbox" aria-label="Résultats de la recherche"></div>
-</div><main id="contenu" class="mosaune-contenu">
+<div id="mosaune-recherche-resultats" class="mosaune-recherche-resultats" data-mosaune-garder role="listbox" aria-label="Résultats de la recherche"></div>
+</div><main id="contenu" class="mosaune-contenu"{{with .View}} data-mosaune-vue="{{.}}"{{end}}{{if .Waits}} data-mosaune-preparation{{end}}>
 {{- end}}
 {{- define "fin"}}
 </main>

@@ -1,5 +1,17 @@
 # Historique
 
+## 0.15.3 — navigation continue et écran de chargement (en préparation)
+
+Aucun format de données ne change. Le réglage du pays garde un champ de plus, ignoré par la 0.15.2 ; retour arrière possible.
+
+- **Navigation** (noyau, toutes les extensions) : la barre latérale, ses icônes et le lecteur restent les mêmes éléments d’une page à l’autre ; seul le contenu change, une fois la page suivante prête. Historique, adresses, positions et focus sont gardés. Des clics rapprochés ou des réponses dans le désordre ne montrent que la dernière page demandée.
+- **Bibliothèque** : trier, filtrer ou changer de taille garde les commandes, les cartes et leurs images. La taille change dès le clic. Des réglages rapprochés se cumulent.
+- **Écran de chargement** (noyau) : une page qui attend une source montre le fond du thème et une boucle au centre, puis apparaît complète, en fondu de 0,2 s. Une page prête aussitôt s’ouvre sans lui. Délai limité : sans réponse de TMDB en 8 s, la page locale s’ouvre et la lecture reste possible.
+- **Fuseau horaire** : la variable `TZ` règle les heures affichées, le changement de jour et les saisons, heure d’été comprise. Les données restent datées en UTC. Un fuseau inconnu est signalé sur l’accueil, et UTC est utilisé.
+- **Pays des sorties** : « Automatique » le déduit du fuseau horaire. Un pays choisi à la main reste prioritaire.
+- **TMDB** : un film dont la date n’existe pas (31 février) est écarté des listes de cinéma.
+- **Contrat** : `Shell.Waits`, `Shell.View`, `data-mosaune-preparer`, `data-mosaune-commun`, `data-mosaune-garder`, `data-mosaune-genere`, `data-mosaune-regle`, `data-mosaune-disposition` ; `Env.Zone`. L’événement `mosaune:suite` devient `mosaune:adresse`. `data-mosaune-reserve` est retiré.
+
 ## 0.15.2 — Découvrir enrichi
 
 Les fiches TMDB enregistrées passent au format 6 et leur résumé au format 2. Les anciennes restent affichées, puis sont redemandées une fois, en arrière-plan. Retour arrière possible vers la 0.15.1 : elle redemande simplement ces fiches à TMDB ; films reconnus, images et noms choisis ne changent pas. Nouveaux fichiers de TMDB : `listes.json` et `reglages.json`, ignorés par la 0.15.1.

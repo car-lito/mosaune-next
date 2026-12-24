@@ -5,6 +5,7 @@
 //	-addr     MOSAUNE_ADDR      listening address (default 127.0.0.1:47841)
 //	-data     MOSAUNE_DATA_DIR  data folder (default ./data)
 //	-media    MOSAUNE_MEDIA_DIR media folder, read-only (default none)
+//	-tz       TZ                time zone, "Europe/Paris" (default: the system's, UTC in the image)
 //
 // The extensions built into this image are listed in extensions.go; the
 // kernel installs only those chosen on its page.
@@ -28,6 +29,7 @@ import (
 	"time"
 
 	"mosaune/internal/core"
+	"mosaune/internal/extension"
 )
 
 func main() {
@@ -39,6 +41,7 @@ func run(args []string) int {
 	addr := flags.String("addr", env("MOSAUNE_ADDR", "127.0.0.1:47841"), "listening address")
 	data := flags.String("data", env("MOSAUNE_DATA_DIR", "data"), "data folder")
 	mediaDir := flags.String("media", env("MOSAUNE_MEDIA_DIR", ""), "media folder, read-only")
+	tz := flags.String("tz", env("TZ", ""), "time zone, by its IANA name")
 	showVersion := flags.Bool("version", false, "print the version and exit")
 	health := flags.Bool("healthcheck", false, "check the running server and exit")
 	if err := flags.Parse(args); err != nil {
@@ -54,6 +57,10 @@ func run(args []string) int {
 	}
 
 	started := time.Now()
+	zone, zoneProblem := timeZone(*tz)
+	if zoneProblem != "" {
+		log.Print(zoneProblem)
+	}
 	if err := os.MkdirAll(*data, 0o700); err != nil {
 		log.Printf("dossier de données : %v", err)
 	}
@@ -70,12 +77,12 @@ func run(args []string) int {
 	if volume.Instance != nil {
 		// Extensions write to the volume: without a usable volume the kernel
 		// page opens alone and shows the problem.
-		extensions = core.OpenExtensions(*data, media.FS, builtIn())
+		extensions = core.OpenExtensionsIn(zone, *data, media.FS, builtIn())
 		defer extensions.Close()
 	}
 	srv := &http.Server{
 		Addr:              *addr,
-		Handler:           (&core.Server{Build: build, Volume: volume, Media: media, Extensions: extensions, Started: started}).Handler(),
+		Handler:           (&core.Server{Build: build, Volume: volume, Media: media, Extensions: extensions, Started: started, Zone: zone, ZoneProblem: zoneProblem}).Handler(),
 		ReadHeaderTimeout: 10 * time.Second,
 		ReadTimeout:       30 * time.Second,
 		WriteTimeout:      30 * time.Second,
@@ -101,6 +108,16 @@ func run(args []string) int {
 		}
 	}
 	return 0
+}
+
+// timeZone reads the time zone asked. An unknown one is said on the home page
+// and in the log, and the times are those of UTC.
+func timeZone(name string) (extension.Zone, string) {
+	zone, err := extension.ParseZone(name)
+	if err != nil {
+		return zone, fmt.Sprintf("Le fuseau horaire demandé (TZ=%.60q) n’existe pas : l’heure affichée est celle d’UTC. Utiliser un nom comme Europe/Paris.", name)
+	}
+	return zone, ""
 }
 
 func env(name, fallback string) string {

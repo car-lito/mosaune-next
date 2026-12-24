@@ -95,12 +95,21 @@ func startCinema(t *testing.T) (*running, *cinemaTMDB, *services) {
 
 func cinemaRun(t *testing.T, f *cinemaTMDB, data string, lib *services) *running {
 	t.Helper()
+	return zoneRun(t, f, data, lib, "UTC")
+}
+
+func zoneRun(t *testing.T, f *cinemaTMDB, data string, lib *services, name string) *running {
+	t.Helper()
+	zone, err := extension.ParseZone(name)
+	if err != nil {
+		t.Fatal(err)
+	}
 	ext := tmdb{newClient: func() *client {
 		c := newClient()
 		c.api, c.images = f.URL, f.URL
 		return c
 	}}
-	run, err := ext.Start(extension.Env{Data: data, Log: log.New(io.Discard, "", 0), Services: lib, Catalog: &catalog{}})
+	run, err := ext.Start(extension.Env{Data: data, Log: log.New(io.Discard, "", 0), Services: lib, Catalog: &catalog{}, Zone: zone})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -284,6 +293,31 @@ func TestListsIncomplete(t *testing.T) {
 		if len(lists(run)) != 0 || run.lists.failures != 1 {
 			t.Fatal("half a list kept", answer)
 		}
+	}
+}
+
+// The films of a page accepted in spite of a bad one: the bad one is left out,
+// also from a list kept by 0.15.2.
+func TestListsBadDates(t *testing.T) {
+	run, f, lib := startCinema(t)
+	say := func(string) string {
+		var out []string
+		for i := 1; i <= 6; i++ {
+			out = append(out, fmt.Sprintf(`{"id":%d,"title":"F","release_date":"2026-03-0%d"}`, i, i))
+		}
+		out = append(out, `{"id":7,"title":"G","release_date":"2026-02-31"}`)
+		return `{"page":1,"total_pages":1,"total_results":7,"results":[` + strings.Join(out, ",") + `]}`
+	}
+	f.says.Store(&say)
+	got, err := run.client.list(context.Background(), *run.session().key, extension.ListUpcoming, "FR", time.Date(2026, 2, 10, 12, 0, 0, 0, time.UTC))
+	if err != nil || len(got) != 6 {
+		t.Fatal(len(got), err)
+	}
+	kept := filmList{Fetched: time.Now().UTC(), Films: append(got, Suggestion{ID: 7, Title: "G", ReleaseDate: "2026-02-31"})}
+	run.keepList(extension.ListUpcoming, "FR", run.saved.Revision, kept)
+	_ = run.Close()
+	if next := cinemaRun(t, f, run.env.Data, lib); len(next.lists.lists[extension.ListUpcoming].Films) != 6 {
+		t.Fatal(next.lists.lists)
 	}
 }
 
@@ -549,11 +583,14 @@ func TestRegionForm(t *testing.T) {
 			t.Error(name, code)
 		}
 	}
-	// Same country: nothing changes, the lists stay.
-	if send(url.Values{"revision": {"0"}, "region": {"FR"}}) != http.StatusSeeOther || len(lists(run)) != 3 || regionRevision(t, run) != "0" {
+	// Same choice: nothing changes. Same country, now chosen: the lists stay.
+	if send(url.Values{"revision": {"0"}, "region": {"auto"}}) != http.StatusSeeOther || len(lists(run)) != 3 || regionRevision(t, run) != "0" {
+		t.Fatal("same choice")
+	}
+	if send(url.Values{"revision": {"0"}, "region": {"FR"}}) != http.StatusSeeOther || len(lists(run)) != 3 || regionRevision(t, run) != "1" {
 		t.Fatal("same country")
 	}
-	if send(url.Values{"revision": {"0"}, "region": {"BE"}}) != http.StatusSeeOther {
+	if send(url.Values{"revision": {"1"}, "region": {"BE"}}) != http.StatusSeeOther {
 		t.Fatal("refused")
 	}
 	if len(lists(run)) != 0 {
@@ -562,7 +599,7 @@ func TestRegionForm(t *testing.T) {
 	if _, err := os.Stat(filepath.Join(run.env.Data, listsFile)); !os.IsNotExist(err) {
 		t.Fatal("file of the former country", err)
 	}
-	if send(url.Values{"revision": {"0"}, "region": {"CH"}}) != http.StatusConflict {
+	if send(url.Values{"revision": {"1"}, "region": {"CH"}}) != http.StatusConflict {
 		t.Fatal("stale form accepted")
 	}
 	_, body, _ := do(t, run, "GET", "/", nil)
@@ -572,14 +609,14 @@ func TestRegionForm(t *testing.T) {
 	if key, _ := run.current(); key == nil {
 		t.Fatal("key lost")
 	}
-	if _, _, h := do(t, run, "POST", "/region", url.Values{"revision": {"1"}, "region": {"CH"}}); h.Get("Location") != "./?etat=region" {
+	if _, _, h := do(t, run, "POST", "/region", url.Values{"revision": {"2"}, "region": {"CH"}}); h.Get("Location") != "./?etat=region" {
 		t.Fatal(h)
 	}
 	_, rev := run.current()
 	if err := run.writeKey(rev, nil); err != nil {
 		t.Fatal(err)
 	}
-	if _, _, h := do(t, run, "POST", "/region", url.Values{"revision": {"2"}, "region": {"BE"}}); h.Get("Location") != "./?etat=region-sans-cle" {
+	if _, _, h := do(t, run, "POST", "/region", url.Values{"revision": {"3"}, "region": {"BE"}}); h.Get("Location") != "./?etat=region-sans-cle" {
 		t.Fatal(h)
 	}
 	_ = run.Close()
@@ -602,6 +639,58 @@ func TestRegionForm(t *testing.T) {
 
 // A country or a key changed between the answer of TMDB and its writing: the
 // answer is dropped, from the memory and the file, and asked again.
+// The country follows the time zone until one is chosen; the choice stays
+// after a restart, in another time zone too, until "automatique".
+func TestRegionOfZone(t *testing.T) {
+	first, f, lib := startCinema(t)
+	data := first.env.Data
+	_ = first.Close()
+	start := func(zone, want string, auto bool) *running {
+		t.Helper()
+		run := zoneRun(t, f, data, lib, zone)
+		if region, _ := run.region(); region != want || run.options.Automatic != auto {
+			t.Fatalf("%s: %+v, want %s %v", zone, run.options, want, auto)
+		}
+		return run
+	}
+	for zone, want := range map[string]string{"Europe/Brussels": "BE", "Europe/Paris": "FR", "Europe/Zurich": "CH", "America/Montreal": "CA", "UTC": "FR", "CET": "FR", "Europe/Monaco": "FR"} {
+		_ = start(zone, want, true).Close()
+	}
+	run := start("Europe/Brussels", "BE", true)
+	run.listsPass(context.Background(), time.Now())
+	if got := lists(run)[extension.ListInCinemas]; got.Region != "BE" || len(got.Items) == 0 {
+		t.Fatal(got.Region, len(got.Items))
+	}
+	if _, body, _ := do(t, run, "GET", "/", nil); !strings.Contains(body, `<option value="auto" selected>Automatique : Belgique, d’après le fuseau horaire</option>`) {
+		t.Fatal(body)
+	}
+	_ = run.Close()
+	// Another zone: the lists of the former country are not read.
+	if run = start("Europe/Zurich", "CH", true); len(lists(run)) != 0 {
+		t.Fatal("lists of the former zone")
+	}
+	if err := run.writeRegion(0, "CA"); err != nil {
+		t.Fatal(err)
+	}
+	_ = run.Close()
+	run = start("Europe/Brussels", "CA", false)
+	if err := run.writeRegion(1, automatic); err != nil {
+		t.Fatal(err)
+	}
+	_ = run.Close()
+	// The version before reads a country it knows.
+	if raw, _ := os.ReadFile(filepath.Join(data, optionsFile)); !strings.Contains(string(raw), `"region":"BE"`) {
+		t.Fatal(string(raw))
+	}
+	_ = start("Europe/Brussels", "BE", true).Close()
+	_ = start("Europe/Paris", "FR", true).Close()
+	// The choice made with 0.15.2 stays.
+	if err := os.WriteFile(filepath.Join(data, optionsFile), []byte(`{"format":1,"revision":4,"region":"BE"}`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	_ = start("Europe/Paris", "BE", false).Close()
+}
+
 func TestListsAnswerStale(t *testing.T) {
 	for name, change := range map[string]func(*testing.T, *running){
 		"region": func(t *testing.T, run *running) {

@@ -26,6 +26,9 @@ type Server struct {
 	Extensions *Extensions // nil: no extension support (tests of the page alone)
 	Started    time.Time
 	Now        func() time.Time
+	Zone       extension.Zone // of the times shown
+	// ZoneProblem says why the time zone asked is not used, "" otherwise.
+	ZoneProblem string
 }
 
 // Handler returns the kernel's routes. Anything else is 404.
@@ -42,6 +45,8 @@ func (s *Server) Handler() http.Handler {
 	})
 	mux.HandleFunc("POST /extensions/{id}/install", s.change(true))
 	mux.HandleFunc("POST /extensions/{id}/remove", s.change(false))
+	// A refusal is shown at the address of the form: reloading it goes home.
+	mux.HandleFunc("GET /extensions/{id}/{action}", func(w http.ResponseWriter, r *http.Request) { http.Redirect(w, r, "/", http.StatusSeeOther) })
 	mux.Handle("GET /noyau/", http.StripPrefix("/noyau/", extension.StaticFiles(webFiles)))
 	if s.Extensions != nil {
 		mux.Handle("/x/{id}/", s.Extensions)
@@ -275,8 +280,9 @@ var pageTemplate = extension.Page("page", template.FuncMap{"join": func(s []stri
 <dt>Construite le</dt><dd>{{.Build.Built}}</dd>
 {{- end}}
 <dt>Démarrée le</dt><dd>{{.Started}}</dd>
+<dt>Fuseau horaire</dt><dd id="zone">{{if .ZoneProblem}}UTC{{else}}{{with .Zone.Name}}{{.}}{{else}}celui du système{{end}}{{end}}</dd>
 {{- with .Volume.Instance}}
-<dt>Instance créée le</dt><dd>{{.Created.Format "2006-01-02 15:04:05 MST"}} avec la version <span id="created-with">{{.CreatedWith}}</span></dd>
+<dt>Instance créée le</dt><dd>{{$.Zone.Format .Created}} avec la version <span id="created-with">{{.CreatedWith}}</span></dd>
 <dt>Démarrage précédent</dt><dd>{{if .PreviousVersion}}version <span id="previous-version">{{.PreviousVersion}}</span>{{else}}<span id="first-start">aucun : premier démarrage de cette instance</span>{{end}}</dd>
 {{- end}}
 <dt>Dossier médias</dt><dd id="media">{{if .Media.FS}}disponible{{else}}absent{{end}}</dd>
@@ -284,6 +290,9 @@ var pageTemplate = extension.Page("page", template.FuncMap{"join": func(s []stri
 </dl>
 {{- if not .Volume.Instance}}
 <p class="mosaune-alerte"><strong>Problème :</strong> {{.Volume.Problem}}</p>
+{{- end}}
+{{- with .ZoneProblem}}
+<p class="mosaune-alerte" id="zone-problem"><strong>Attention :</strong> {{.}}</p>
 {{- end}}
 {{- with .Media.Problem}}
 <p class="mosaune-alerte"><strong>Attention :</strong> {{.}}</p>
@@ -309,8 +318,10 @@ func (s *Server) page(w http.ResponseWriter, r *http.Request) {
 		Extensions        []ExtensionState
 		ExtensionsProblem string
 		Installed         bool
-	}{Shell: extension.NewShell(r, services, "Mosaune "+s.Build.Version), Build: s.Build, Volume: s.Volume, Media: s.Media, Themes: Themes(), DefaultTheme: DefaultTheme,
-		Started: s.Started.UTC().Format("2006-01-02 15:04:05 MST")}
+		Zone              extension.Zone
+		ZoneProblem       string
+	}{Zone: s.Zone, ZoneProblem: s.ZoneProblem, Shell: extension.NewShell(r, services, "Mosaune "+s.Build.Version), Build: s.Build, Volume: s.Volume, Media: s.Media, Themes: Themes(), DefaultTheme: DefaultTheme,
+		Started: s.Zone.Format(s.Started)}
 	if s.Extensions != nil {
 		data.Extensions = s.Extensions.States()
 		data.ExtensionsProblem = s.Extensions.FileProblem()

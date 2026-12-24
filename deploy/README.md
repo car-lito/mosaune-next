@@ -27,6 +27,21 @@ sudo chmod 700 <dossier-de-données>
 
 **À prévoir pour l’installation grand public :** Mosaune devra s’installer depuis l’interface d’un NAS sans passer par le terminal. La façon de préparer les droits du dossier sans affaiblir le conteneur reste à choisir et à essayer.
 
+## Fuseau horaire
+
+La variable d’environnement `TZ` donne le fuseau du serveur : heures affichées, changement de jour de Découvrir, saisons, et pays des sorties proposé par TMDB (« Automatique »). Utiliser un nom comme `Europe/Brussels`, `Europe/Paris`, `Europe/Zurich` ou `America/Montreal` ; l’heure d’été est suivie. L’image contient la liste des fuseaux : rien à monter ni à installer.
+
+- **Docker Compose** : `TZ=Europe/Brussels docker compose up -d`, une ligne `TZ=Europe/Brussels` dans un fichier `.env` à côté du fichier Compose, ou la valeur écrite directement :
+
+  ```yaml
+  environment:
+    TZ: Europe/Brussels
+  ```
+
+- **CasaOS** : dans les réglages de l’application, rubrique des variables d’environnement, donner à `TZ` la valeur `Europe/Brussels`, puis enregistrer. Le conteneur redémarre.
+
+L’accueil affiche le fuseau utilisé. Sans `TZ`, c’est UTC. Un nom inconnu est signalé sur l’accueil et UTC est utilisé. Sans pays à déduire (UTC), TMDB propose la France. Un pays choisi dans les réglages de TMDB passe toujours avant. Les données enregistrées restent datées en UTC : changer `TZ` ne les modifie pas.
+
 ## Changer de version
 
 1. Dans la configuration du conteneur, remplacer le numéro après `mosaune-next:` (le *tag*).

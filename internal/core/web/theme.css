@@ -215,7 +215,65 @@ body.mosaune {
 
 .mosaune-contenu {
   min-width: 0;
+  box-sizing: border-box;
   padding: var(--mosaune-marge);
+}
+/* La place de la barre de défilement est gardée : passer d'une page longue à
+   une page courte ne décale rien. */
+html { scrollbar-gutter: stable; }
+/* La page suivante tarde (mosaune.js) ; celle-ci reste affichée. */
+html[data-mosaune-navigation="lente"] body { cursor: progress; }
+/* Page qui se met en place hors de la vue, à la taille de la vraie. */
+.mosaune-contenu[data-mosaune-arrive] { position: fixed; top: 0; visibility: hidden; pointer-events: none; }
+
+/* Écran de chargement (Shell.Waits, mosaune.js) : le fond du thème et une
+   boucle au centre, rien d'autre, jusqu'à ce que la page soit complète. Le
+   contenu est là, caché, à sa taille : ses images se chargent. Sans script,
+   rien n'est caché ; si les scripts manquent en route, la page se montre
+   d'elle-même après douze secondes. */
+html[data-mosaune-script] .mosaune-contenu[data-mosaune-preparation] {
+  position: relative;
+  height: 100vh;
+  overflow: clip;
+  animation: mosaune-secours-cadre 0s linear 12s forwards;
+}
+html[data-mosaune-lecteur="bandeau"][data-mosaune-script] .mosaune-contenu[data-mosaune-preparation] { height: calc(100vh - var(--lecteur-bandeau-hauteur) - var(--mosaune-espace)); }
+html[data-mosaune-script] .mosaune-contenu[data-mosaune-preparation][data-mosaune-arrive] { position: fixed; }
+html[data-mosaune-script] .mosaune-contenu[data-mosaune-preparation] > * { visibility: hidden; animation: mosaune-secours 0s linear 12s forwards; }
+html[data-mosaune-script] .mosaune-contenu[data-mosaune-preparation]:not([data-mosaune-arrive])::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  margin: auto;
+  box-sizing: border-box;
+  width: var(--mosaune-chargement-taille, 2.75rem);
+  height: var(--mosaune-chargement-taille, 2.75rem);
+  border: var(--mosaune-chargement-trait, 3px) solid color-mix(in srgb, var(--mosaune-texte-doux) 22%, transparent);
+  border-top-color: var(--mosaune-accent);
+  border-radius: 50%;
+  opacity: 0;
+  animation:
+    mosaune-attente-vient 0.25s ease var(--mosaune-chargement-delai, 0.15s) forwards,
+    mosaune-boucle 0.9s linear infinite,
+    mosaune-chargement-fin 0s linear 12s forwards;
+}
+.mosaune-contenu[data-mosaune-revele] { animation: mosaune-revele 0.2s ease-out; }
+@keyframes mosaune-boucle { to { rotate: 1turn; } }
+@keyframes mosaune-revele { from { opacity: 0; } }
+@keyframes mosaune-secours { to { visibility: visible; } }
+@keyframes mosaune-secours-cadre { to { height: auto; overflow: visible; } }
+@keyframes mosaune-chargement-fin { to { visibility: hidden; } }
+@media (max-width: 47.5rem) {
+  html[data-mosaune-script] .mosaune-contenu[data-mosaune-preparation] { height: calc(100vh - 4rem); }
+  html[data-mosaune-lecteur="bandeau"][data-mosaune-script] .mosaune-contenu[data-mosaune-preparation] { height: calc(100vh - 4rem - var(--lecteur-bandeau-hauteur) - var(--mosaune-espace)); }
+}
+@media (prefers-reduced-motion: reduce) {
+  html[data-mosaune-script] .mosaune-contenu[data-mosaune-preparation]:not([data-mosaune-arrive])::after {
+    animation:
+      mosaune-attente-vient 0s linear var(--mosaune-chargement-delai, 0.15s) forwards,
+      mosaune-chargement-fin 0s linear 12s forwards;
+  }
+  .mosaune-contenu[data-mosaune-revele] { animation: none; }
 }
 
 /* Icônes : tout élément data-icone reçoit la sienne, ou l'icône générique. */
@@ -838,6 +896,9 @@ html:not([data-mosaune-pointeur="tactile"]) [data-mosaune-infobulle]:hover::afte
 .mosaune-grille[data-taille="liste"] .mosaune-carte-titre { grid-area: titre; }
 .mosaune-grille[data-taille="liste"] .mosaune-carte-annee { grid-area: annee; }
 .mosaune-carte-duree, .mosaune-carte-genres, .mosaune-carte-note { color: var(--mosaune-texte-doux); font-size: 0.9rem; font-variant-numeric: tabular-nums; }
+/* Toujours envoyés, montrés par la liste seule : changer de disposition ne
+   refait aucun élément. */
+.mosaune-grille:not([data-taille="liste"]) > li > .mosaune-carte > :is(.mosaune-carte-duree, .mosaune-carte-genres, .mosaune-carte-note) { display: none; }
 .mosaune-carte-duree { grid-area: duree; }
 .mosaune-carte-genres { grid-area: genres; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .mosaune-carte-note { grid-area: note; display: inline-flex; align-items: center; gap: 0.3rem; }
@@ -1114,7 +1175,6 @@ button.mosaune-rond-lecture:hover { transform: scale(1.06); }
 .mosaune-fiche-sous-titre:empty { display: none; }
 /* Ligne réservée par la page pour un sous-titre attendu : elle reste, même
    vide, pour que les boutons qui suivent ne bougent pas. */
-.mosaune-fiche-sous-titre[data-mosaune-reserve] { display: block; min-height: 1lh; }
 .mosaune-fiche-meta {
   display: flex;
   flex-wrap: wrap;
@@ -1637,7 +1697,12 @@ body.mosaune > .mosaune-avis {
 }
 
 /* La page laisse la place du bandeau et ne défile pas sous le lecteur en grand. */
+@media (min-width: 47.51rem) {
+  /* La barre latérale s'arrête au bandeau : une page courte ne défile pas. */
+  html[data-mosaune-lecteur="bandeau"] .mosaune-barre { height: calc(100vh - var(--lecteur-bandeau-hauteur)); margin-bottom: calc(-1 * var(--mosaune-espace)); }
+}
 html[data-mosaune-lecteur="bandeau"] body {
+  box-sizing: border-box;
   padding-bottom: calc(var(--lecteur-bandeau-hauteur) + var(--mosaune-espace));
 }
 /* Un élément amené à l'écran (focus au clavier) s'arrête au-dessus. */

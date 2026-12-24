@@ -86,6 +86,10 @@ const VideoPlayer = "lecteur-video"
 //	                added. The suggested films of the library lead to their
 //	                page in the index, the others there.
 //
+// A page made ready before being shown (Shell.Waits) marks the element
+// data-mosaune-preparer: fiche.js removes it once the details, their poster,
+// backdrop and logo are in place, or after its own deadline.
+//
 // The element shows a message when the source has no key, finds nothing or
 // cannot be reached: the local detail page stays usable as it is. The page
 // may also offer slots whose content the details replace:
@@ -132,6 +136,8 @@ func StaticFiles(files fs.FS) http.Handler {
 			w.Header().Set("Content-Type", "text/css; charset=utf-8")
 		case ".svg":
 			w.Header().Set("Content-Type", "image/svg+xml")
+			// Drawn at once on the next page; an hour, not more, after an update.
+			w.Header().Set("Cache-Control", "private, max-age=3600")
 		}
 		server.ServeHTTP(w, r)
 	})
@@ -175,6 +181,9 @@ type Env struct {
 	// Catalog receives the items this extension adds to the kernel's
 	// index. Never nil; it may be called from Start.
 	Catalog Catalog
+	// Zone is the time zone of this server: an extension takes from it the
+	// present day and the times it shows, never from the system.
+	Zone Zone
 }
 
 // Services is the kernel's directory of capabilities.

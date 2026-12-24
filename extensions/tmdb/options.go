@@ -17,20 +17,37 @@ import (
 // and one of the country do not refuse each other.
 
 const (
-	optionsFile   = "reglages.json"
-	defaultRegion = "FR" // the texts are asked in French
+	optionsFile = "reglages.json"
+	// defaultRegion is used when the time zone of the server gives no country
+	// of the list: the texts are asked in French.
+	defaultRegion = "FR"
+	// automatic is the choice that follows the time zone.
+	automatic = "auto"
 )
 
 type savedOptions struct {
 	Format   int    `json:"format"`
 	Revision int    `json:"revision"`
 	Region   string `json:"region"`
+	// Automatic: Region follows the time zone. It is saved all the same: the
+	// versions before 0.15.3 read only it.
+	Automatic bool `json:"automatic,omitempty"`
 }
 
-// loadOptions reads the settings. An unreadable file is kept as it is: the
-// default country is used, and no form writes over it.
+// zoneRegion is the country of the time zone of this server, if it is one of
+// those offered.
+func (r *running) zoneRegion() (region string, found bool) {
+	if c := r.env.Zone.Country(); regionName(c) != "" {
+		return c, true
+	}
+	return defaultRegion, false
+}
+
+// loadOptions reads the settings. Until a country is chosen, that of the time
+// zone is used. An unreadable file is kept as it is: no form writes over it.
 func (r *running) loadOptions() {
-	r.options = savedOptions{Format: 1, Region: defaultRegion}
+	region, _ := r.zoneRegion()
+	r.options = savedOptions{Format: 1, Region: region, Automatic: true}
 	raw, err := os.ReadFile(filepath.Join(r.env.Data, optionsFile))
 	if errors.Is(err, fs.ErrNotExist) {
 		return
@@ -38,8 +55,11 @@ func (r *running) loadOptions() {
 	var s savedOptions
 	if err != nil || json.Unmarshal(raw, &s) != nil || s.Format != 1 || regionName(s.Region) == "" {
 		r.broken = true
-		r.env.Log.Printf("%s illisible : %s utilisé", optionsFile, defaultRegion)
+		r.env.Log.Printf("%s illisible : %s utilisé", optionsFile, region)
 		return
+	}
+	if s.Automatic {
+		s.Region = region // the time zone may have changed
 	}
 	r.options = s
 }
@@ -55,9 +75,15 @@ var (
 	errOptionsBroken = errors.New("Les réglages enregistrés sont illisibles : ils sont gardés tels quels, rien n’est modifié.")
 )
 
-// writeRegion changes the country if the settings are still at revision. The
-// lists of the former one, saved, in memory or on their way, are dropped.
-func (r *running) writeRegion(revision int, region string) error {
+// writeRegion changes the country (automatic: that of the time zone) if the
+// settings are still at revision. The lists of another country, saved, in
+// memory or on their way, are dropped.
+func (r *running) writeRegion(revision int, choice string) error {
+	next := savedOptions{Format: 1, Revision: revision + 1, Region: choice}
+	if choice == automatic {
+		next.Automatic = true
+		next.Region, _ = r.zoneRegion()
+	}
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	switch {
@@ -65,10 +91,9 @@ func (r *running) writeRegion(revision int, region string) error {
 		return errOptionsBroken
 	case r.options.Revision != revision:
 		return errRegionChanged
-	case r.options.Region == region:
+	case r.options.Region == next.Region && r.options.Automatic == next.Automatic:
 		return nil
 	}
-	next := savedOptions{Format: 1, Revision: revision + 1, Region: region}
 	raw, err := json.Marshal(next)
 	if err != nil {
 		return err
@@ -76,16 +101,19 @@ func (r *running) writeRegion(revision int, region string) error {
 	if err := writeFile(r.env.Data, optionsFile, raw); err != nil {
 		return err
 	}
+	same := r.options.Region == next.Region
 	r.options = next
-	r.dropLists()
-	r.poke()
+	if !same {
+		r.dropLists()
+		r.poke()
+	}
 	return nil
 }
 
 func (r *running) setRegion(w http.ResponseWriter, req *http.Request) {
 	values, ok := form(w, req, "revision", "region")
 	revision, err := strconv.Atoi(values["revision"])
-	if !ok || err != nil || regionName(values["region"]) == "" {
+	if !ok || err != nil || (values["region"] != automatic && regionName(values["region"]) == "") {
 		r.render(w, req, http.StatusBadRequest, "", "Formulaire incomplet ou inattendu.")
 		return
 	}
@@ -146,10 +174,20 @@ type regionOption struct {
 	Selected   bool
 }
 
-func regionOptions(current string) []regionOption {
-	out := make([]regionOption, len(regions))
-	for i, r := range regions {
-		out[i] = regionOption{r.ID, r.Name, r.ID == current}
+// regionOptions lists the choices, the automatic one first with the country it
+// gives and why.
+func (r *running) regionOptions() []regionOption {
+	r.mu.RLock()
+	current := r.options
+	r.mu.RUnlock()
+	auto, found := r.zoneRegion()
+	why := "par défaut"
+	if found {
+		why = "d’après le fuseau horaire"
+	}
+	out := []regionOption{{automatic, "Automatique : " + regionName(auto) + ", " + why, current.Automatic}}
+	for _, c := range regions {
+		out = append(out, regionOption{c.ID, c.Name, !current.Automatic && c.ID == current.Region})
 	}
 	return out
 }

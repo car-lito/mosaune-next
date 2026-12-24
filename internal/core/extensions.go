@@ -60,6 +60,7 @@ type Extensions struct {
 	// catalog is the index of what the server holds, written by the
 	// running extensions.
 	catalog *catalog
+	zone    extension.Zone // given to every extension
 }
 
 // ExtensionState is one line of the home page and of /api/extensions.
@@ -87,7 +88,13 @@ type ExtensionState struct {
 // extension. A failure is shown on the page, never hidden; the kernel page
 // opens in every case.
 func OpenExtensions(dataDir string, media fs.FS, available []extension.Extension) *Extensions {
+	return OpenExtensionsIn(extension.Zone{}, dataDir, media, available)
+}
+
+// OpenExtensionsIn is OpenExtensions on a server in the time zone given.
+func OpenExtensionsIn(zone extension.Zone, dataDir string, media fs.FS, available []extension.Extension) *Extensions {
 	e := &Extensions{
+		zone:      zone,
 		dataDir:   dataDir,
 		media:     media,
 		available: map[string]extension.Extension{},
@@ -205,6 +212,7 @@ func (e *Extensions) start(ext extension.Extension) error {
 	}
 	pub := &publisher{c: e.catalog, ext: id}
 	run, err := ext.Start(extension.Env{
+		Zone:     e.zone,
 		Data:     dir,
 		Media:    e.media,
 		Log:      log.New(log.Writer(), id+" : ", log.Flags()),

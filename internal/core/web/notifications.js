@@ -20,7 +20,6 @@ const MAX = 4;
 let pile = null;
 
 function conteneur() {
-  // Une page chargée sur place remplace le corps : la pile est recréée.
   if (!pile || !pile.isConnected) {
     pile = document.createElement("div");
     pile.className = "mosaune-notifications";
@@ -123,7 +122,10 @@ function depuisLaPage() {
     if (retirer.length) {
       const url = new URL(location.href);
       for (const nom of retirer) url.searchParams.delete(nom);
-      if (url.href !== location.href) history.replaceState(history.state, "", url);
+      if (url.href !== location.href) {
+        history.replaceState(history.state, "", url);
+        document.dispatchEvent(new CustomEvent("mosaune:adresse"));
+      }
     }
   }
 }

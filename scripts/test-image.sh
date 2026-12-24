@@ -37,7 +37,7 @@ for pair in "$@"; do
   docker rm -f "$name" >/dev/null 2>&1 || true
   docker run -d --name "$name" --platform "$platform" \
     --read-only --cap-drop ALL --security-opt no-new-privileges:true \
-    -p "127.0.0.1:$port:47841" -v "$data:/data" "$image" >/dev/null
+    -e TZ=Europe/Brussels -p "127.0.0.1:$port:47841" -v "$data:/data" "$image" >/dev/null
 
   served=""
   for _ in $(seq 1 60); do
@@ -55,6 +55,14 @@ for pair in "$@"; do
     "$release" check-page "http://127.0.0.1:$port/" "$expected" "$first"
   else
     "$release" check-page "http://127.0.0.1:$port/" "$expected" "$first" "$previous"
+  fi
+
+  # The image has no time zone file: the names come with the program. The
+  # versions before 0.15.3 do not show the zone.
+  page=$(curl -fsS "http://127.0.0.1:$port/")
+  if grep -q 'id="zone"' <<<"$page" && ! grep -q '<dd id="zone">Europe/Brussels</dd>' <<<"$page"; then
+    echo "Fuseau horaire non reconnu dans l'image" >&2
+    exit 1
   fi
 
   health=""

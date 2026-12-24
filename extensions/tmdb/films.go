@@ -213,7 +213,7 @@ func (r *running) resolve(ctx context.Context, every time.Duration) {
 		r.publishPeople()
 		pause := r.resolvePass(ctx)
 		// A few calls a day: before the details, which can take long.
-		r.listsPass(ctx, time.Now())
+		r.listsPass(ctx, r.env.Zone.Now())
 		if pause == 0 && !r.failed.Load() && ctx.Err() == nil {
 			pause = r.prefetchPass(ctx)
 		}

@@ -17,18 +17,39 @@ async function texteHTML(adresse, signal) {
   return reponse.text();
 }
 
+// Les demandes en cours, chacune avec l’élément qui l’attend : quitter la
+// page les annule.
+const demandes = new Set();
+
+// Le texte, ou null : échec, délai passé ou page quittée.
+async function demander(el, adresse, fin) {
+  const demande = { el, controle: new AbortController() };
+  const minuterie = setTimeout(() => demande.controle.abort(), Math.max(0, fin - performance.now()));
+  demandes.add(demande);
+  try {
+    return await texteHTML(adresse, demande.controle.signal);
+  } catch {
+    return null;
+  } finally {
+    clearTimeout(minuterie);
+    demandes.delete(demande);
+  }
+}
+
 // Le fragment vient de Mosaune, déjà échappé ; DOMParser n’exécute rien.
 function noeuds(texte) {
   const doc = new DOMParser().parseFromString(texte, "text/html");
   return [...doc.body.childNodes].map((n) => document.adoptNode(n));
 }
 
-// Au-delà de ces délais, l’attente se termine : sans fiche (message), ou
-// avec les images qui finiront d’arriver à leur place.
-const DELAI_FICHE = 15000;
+// Au-delà de ces délais, comptés depuis l’ouverture, l’attente se termine :
+// sans fiche (message), ou avec les images qui finiront d’arriver à leur
+// place. Le noyau montre la page à dix secondes quoi qu’il arrive.
+const DELAI_FICHE = 8000;
 const DELAI_IMAGES = 4000;
+const DELAI_TOTAL = 9000;
 
-// La page (Films) a placé l’indicateur d’attente du noyau là où la fiche
+// Une page sans écran de chargement a pu placer l’indicateur d’attente du noyau là où la fiche
 // viendra ([data-mosaune-attente]) : il est retiré quand la fiche arrive ou
 // que la recherche s’arrête, quel qu’en soit le résultat.
 function finAttente(el) {
@@ -57,8 +78,17 @@ function sansImage(img) {
   else img.remove();
 }
 
-async function remplir(el) {
+// La page à préparer (Shell.Waits) est montrée quand cet attribut part.
+async function preparer(el) {
   el.dataset.mosauneFicheChargee = "";
+  try {
+    await remplir(el, performance.now());
+  } finally {
+    el.removeAttribute("data-mosaune-preparer");
+  }
+}
+
+async function remplir(el, debut) {
   el.setAttribute("aria-busy", "true");
   const personne = el.hasAttribute("data-mosaune-fiche-personne");
   const adresse = new URL(personne ? "personnes/fiche" : "films/fiche", base);
@@ -68,12 +98,7 @@ async function remplir(el) {
     const externe = new URL(el.dataset.externe, location.href);
     if (externe.origin === location.origin) adresse.searchParams.set("externe", externe.pathname);
   }
-  let texte;
-  try {
-    texte = await texteHTML(adresse, AbortSignal.timeout(DELAI_FICHE));
-  } catch {
-    texte = null;
-  }
+  const texte = await demander(el, adresse, debut + DELAI_FICHE);
   // La page a pu changer pendant la recherche.
   if (!el.isConnected) return;
   if (texte === null) {
@@ -88,7 +113,7 @@ async function remplir(el) {
   const recu = document.createElement("div");
   recu.replaceChildren(...noeuds(texte));
   const images = [...recu.querySelectorAll('[data-mosaune-place="affiche"] img, [data-mosaune-place="fond"] img, [data-mosaune-place="titre"] img')];
-  const etats = await Promise.all(images.map((img) => attendreImage(img.src, DELAI_IMAGES)));
+  const etats = await Promise.all(images.map((img) => attendreImage(img.src, Math.min(DELAI_IMAGES, debut + DELAI_TOTAL - performance.now()))));
   if (!el.isConnected) return;
   images.forEach((img, i) => {
     if (etats[i] === "absent") sansImage(img);
@@ -155,24 +180,17 @@ async function remplir(el) {
   // Page d’un film hors bibliothèque ou d’une personne : son titre vient de
   // la fiche.
   if (el.dataset.reference && titre && titre.textContent.trim()) document.title = titre.textContent.trim();
-  for (const suite of document.querySelectorAll("[data-tmdb-personne-suite]")) completer(suite);
+  await Promise.all([...document.querySelectorAll("[data-tmdb-personne-suite]")].map((suite) => completer(suite, debut + DELAI_FICHE)));
 }
 
-// Page d’une personne : les films de la bibliothèque sont déjà là ; ce que
-// TMDB sait d’autre (biographie, filmographie) arrive ensuite, en dernier
-// bloc de la page, sans rien déplacer au-dessus. Si TMDB ne répond pas,
-// l’attente se termine par un message et le reste de la page demeure.
-async function completer(suite) {
+// Page d’une personne : après les films de la bibliothèque, ce que TMDB sait
+// d’autre (biographie, filmographie). Si TMDB ne répond pas, un message prend
+// sa place et le reste de la page demeure.
+async function completer(suite, fin) {
   suite.removeAttribute("data-tmdb-personne-suite");
   const adresse = new URL(suite.dataset.adresse || "", location.href);
   let texte = null;
-  if (adresse.origin === location.origin) {
-    try {
-      texte = await texteHTML(adresse, AbortSignal.timeout(DELAI_FICHE));
-    } catch {
-      texte = null;
-    }
-  }
+  if (adresse.origin === location.origin) texte = await demander(suite, adresse, fin);
   if (!suite.isConnected) return;
   if (texte === null) {
     const message = document.createElement("p");
@@ -231,8 +249,12 @@ document.addEventListener("submit", async (ev) => {
 const PLACES = new Set(["fond", "affiche", "titre", "sous-titre", "meta", "onglets", "suite"]);
 
 function tout() {
-  for (const el of document.querySelectorAll("[data-mosaune-fiche-film]:not([data-mosaune-fiche-chargee]), [data-mosaune-fiche-personne]:not([data-mosaune-fiche-chargee])")) remplir(el);
+  for (const el of document.querySelectorAll("[data-mosaune-fiche-film]:not([data-mosaune-fiche-chargee]), [data-mosaune-fiche-personne]:not([data-mosaune-fiche-chargee])")) preparer(el);
 }
+
+document.addEventListener("mosaune:page", () => {
+  for (const d of demandes) if (!d.el.isConnected || d.el.closest("[inert]")) d.controle.abort();
+});
 
 tout();
 document.addEventListener("mosaune:page", tout);

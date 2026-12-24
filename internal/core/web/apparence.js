@@ -100,6 +100,8 @@
     barre();
   }
 
+  // Les pages à préparer ne sont cachées que si les scripts tournent.
+  racine.dataset.mosauneScript = "";
   appliquer(lire());
   if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", pret);
   else pret();

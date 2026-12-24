@@ -189,7 +189,7 @@ func TestLibrarySortsAndFilters(t *testing.T) {
 		`<option value="501" data-nombre="1">Alex Martin (1)</option>`,
 		`<details class="mosaune-filtres-choix" open>`,
 		`Genre : Drame</a>`,
-		`href="bibliotheque?ordre=decroissant&amp;taille=normale&amp;tri=note">Réinitialiser les filtres</a>`,
+		`href="bibliotheque?ordre=decroissant&amp;taille=normale&amp;tri=note" data-mosaune-forme="filtres" data-mosaune-regle="`,
 	} {
 		if !strings.Contains(body, want) {
 			t.Errorf("missing %s", want)
@@ -516,7 +516,7 @@ func TestLibraryAsList(t *testing.T) {
 		`<span class="mosaune-carte-duree">2 h 05</span><span class="mosaune-carte-genres">Drame, Action, Comédie</span>`,
 		`<span class="mosaune-carte-duree">45 min</span></a>`, // no vote: no rating
 		`<span class="mosaune-carte-annee">1980</span></a>`,
-		`<a id="mode-liste" href="bibliotheque?ordre=croissant&amp;taille=liste&amp;tri=titre&amp;garder=1" data-icone="liste" data-mosaune-infobulle="Liste" aria-current="true">`,
+		`<a id="mode-liste" href="bibliotheque?ordre=croissant&amp;taille=liste&amp;tri=titre&amp;garder=1" data-mosaune-forme="filtres" data-mosaune-regle="taille=liste" data-mosaune-disposition="films" data-taille="liste" data-icone="liste" data-mosaune-infobulle="Liste" aria-current="true">`,
 		`<input type="hidden" name="taille" value="liste">`,
 	} {
 		if !strings.Contains(body, want) {
@@ -526,8 +526,9 @@ func TestLibraryAsList(t *testing.T) {
 	if strings.Count(body, "mosaune-carte-note") != 1 || strings.Count(body, `aria-current="true"`) != 1 {
 		t.Error(body)
 	}
-	if _, grid := get(t, run, "/bibliotheque?taille=grande"); strings.Contains(grid, "mosaune-carte-duree") {
-		t.Error("details in a grid")
+	// The same elements in a grid: only the layout changes, in the theme.
+	if _, grid := get(t, run, "/bibliotheque?taille=grande"); !strings.Contains(grid, "mosaune-carte-duree") {
+		t.Error("no details in a grid")
 	}
 	for value, want := range map[string]string{"note.croissant.grande": "grande", "titre.croissant.liste": "liste", "titre.croissant.x": "normale"} {
 		req := httptest.NewRequest(http.MethodGet, "/bibliotheque", nil)
