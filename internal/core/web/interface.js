@@ -29,9 +29,12 @@ import { equiperDeroulant } from "/noyau/deroulant.js";
 // - a[data-mosaune-regle="nom=valeur&…"][data-mosaune-forme="<id>"] : pose ces
 //   valeurs dans ce formulaire et l’envoie, au lieu de suivre l’adresse. Des
 //   actions rapprochées se cumulent ainsi, même si la page n’a pas encore
-//   suivi la première ; une adresse, elle, date de la page affichée.
-//   data-mosaune-disposition="<id>" avec data-taille : la disposition de cet
-//   élément change aussitôt, sans attendre le serveur.
+//   suivi la première ; une adresse, elle, date de la page affichée. Une
+//   valeur sans champ en reçoit un, caché, gardé jusqu’à la page suivante, ou
+//   jusqu’à ce que change le champ nommé par data-mosaune-tant-que.
+//   data-mosaune-disposition="<id>" avec data-taille : la disposition de cette
+//   liste change aussitôt, sans attendre le serveur, qui reçoit le nombre
+//   d’éléments à garder (jusqua).
 // - select[data-mosaune-deroulant] : menu déroulant de Mosaune (deroulant.js).
 // - [data-mosaune-suite="<id>"] : contient un lien vers la même page avec
 //   plus d’éléments. Quand il approche de l’écran, les éléments qui manquent
@@ -229,7 +232,10 @@ function choisir(boite, id, focus) {
 
 function equiperAuto(form) {
   form.dataset.mosauneEquipee = "";
-  form.addEventListener("change", () => form.requestSubmit());
+  form.addEventListener("change", (ev) => {
+    for (const c of form.querySelectorAll("input[data-mosaune-tant-que]")) if (c.dataset.mosauneTantQue === ev.target.name) c.remove();
+    form.requestSubmit();
+  });
 }
 
 // Avant la navigation (mosaune.js), qui laisse un clic déjà traité.
@@ -241,27 +247,37 @@ document.addEventListener(
     const form = lien && document.getElementById(lien.dataset.mosauneForme);
     if (!(form instanceof HTMLFormElement)) return;
     ev.preventDefault();
-    const passagers = [];
+    const cacher = (nom, valeur) => {
+      const champ = document.createElement("input");
+      champ.type = "hidden";
+      champ.name = nom;
+      champ.value = valeur;
+      form.append(champ);
+      return champ;
+    };
     for (const [nom, valeur] of new URLSearchParams(lien.dataset.mosauneRegle)) {
       let champ = form.elements.namedItem(nom);
       if (!champ) {
-        champ = document.createElement("input");
-        champ.type = "hidden";
-        champ.name = nom;
-        form.append(champ);
-        passagers.push(champ);
+        champ = cacher(nom, valeur);
+        champ.dataset.mosauneTantQue = lien.dataset.mosauneTantQue || "";
       }
       champ.value = valeur;
       if (champ instanceof HTMLSelectElement) champ.dispatchEvent(new CustomEvent("mosaune:accorde"));
     }
     const dispose = document.getElementById(lien.dataset.mosauneDisposition || "");
+    const jusqua = dispose && cacher("jusqua", String(dispose.children.length));
+    form.requestSubmit(); // données lues et position notée pendant cet appel
+    jusqua?.remove();
     if (dispose && lien.dataset.taille) {
+      // Ce que l’on regarde ne bouge pas, si la liste a défilé.
+      const repere = dispose.getBoundingClientRect().top < 0 ? [...dispose.children].find((n) => n.getBoundingClientRect().bottom > 0) : null;
+      const haut = repere?.getBoundingClientRect().top;
+      dispose.dataset.mosauneProvisoire = "";
       dispose.dataset.taille = lien.dataset.taille;
+      if (repere) window.scrollBy({ top: repere.getBoundingClientRect().top - haut, behavior: "instant" });
       for (const autre of lien.parentElement.querySelectorAll("a[aria-current]")) autre.removeAttribute("aria-current");
       lien.setAttribute("aria-current", "true");
     }
-    form.requestSubmit(); // les données sont lues pendant cet appel
-    for (const champ of passagers) champ.remove();
   },
   { capture: true },
 );
@@ -285,15 +301,30 @@ function reprendreListe(liste, neuve) {
   memeQue(choisi)?.querySelector("a[href]").focus({ preventScroll: true });
 }
 
+// Une page qui s’en va, ou pas encore montrée, ne se prolonge pas : l’adresse
+// n’est pas la sienne.
+const enAttente = (el) => el.closest("[inert]") !== null || document.querySelector("main[data-mosaune-arrive]") !== null;
+
+// Une page vient d’être montrée, ou reprend sa place : ses listes regardent
+// de nouveau si la suite est proche.
+const suites = new Map();
+document.addEventListener("mosaune:depart", () => {
+  for (const [bloc, veille] of suites) {
+    veille.unobserve(bloc);
+    if (bloc.isConnected) veille.observe(bloc);
+    else suites.delete(bloc);
+  }
+});
+
 function equiperSuite(bloc) {
   bloc.dataset.mosauneEquipee = "";
   let encours = false;
   const veille = new IntersectionObserver((vus) => vus.some((v) => v.isIntersecting) && charger(), { rootMargin: "800px 0px" });
   async function charger() {
     const lien = bloc.querySelector("a[href]");
-    const liste = document.getElementById(bloc.dataset.mosauneSuite);
-    // Une page qui s’en va (inerte) ne se prolonge plus.
-    if (encours || !lien || !liste || bloc.closest("[inert]")) return;
+    const page = bloc.closest("main") || document;
+    const liste = page.querySelector(`#${CSS.escape(bloc.dataset.mosauneSuite)}`);
+    if (encours || !lien || !liste || enAttente(bloc)) return;
     encours = true;
     bloc.setAttribute("aria-busy", "true");
     const cible = new URL(lien.href);
@@ -315,18 +346,23 @@ function equiperSuite(bloc) {
       }
     } catch {
       veille.disconnect(); // le lien reste, à cliquer
+      suites.delete(bloc);
       bloc.removeAttribute("aria-busy");
       return;
     }
     // La page a pu changer pendant la demande.
-    if (!bloc.isConnected || !liste.isConnected || bloc.closest("[inert]")) return;
+    if (!bloc.isConnected || !liste.isConnected || enAttente(bloc)) {
+      encours = false;
+      bloc.removeAttribute("aria-busy");
+      return;
+    }
     const recus = [...(neuve?.children || [])];
     if (change) reprendreListe(liste, neuve);
     else liste.append(...recus.map((n) => document.adoptNode(n)));
     // Un élément a pu entrer ou sortir plus loin que ceux déjà affichés. Sans
     // changement, rien n’est touché : un nombre identique n’est pas relu.
     // Copiés, pas déplacés un à un : une liste de choix y perdrait le sien.
-    for (const s of document.querySelectorAll("[data-mosaune-suivi][id]")) {
+    for (const s of page.querySelectorAll("[data-mosaune-suivi][id]")) {
       const suivi = doc.getElementById(s.id);
       if (suivi && suivi.innerHTML !== s.innerHTML) s.replaceChildren(...[...suivi.childNodes].map((n) => document.importNode(n, true)));
     }
@@ -338,6 +374,7 @@ function equiperSuite(bloc) {
     encours = false;
     if (!suivante || recus.length === 0) {
       veille.disconnect();
+      suites.delete(bloc);
       bloc.remove();
       return;
     }
@@ -346,6 +383,7 @@ function equiperSuite(bloc) {
     veille.unobserve(bloc);
     veille.observe(bloc);
   }
+  suites.set(bloc, veille);
   veille.observe(bloc);
 }
 

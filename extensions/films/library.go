@@ -295,7 +295,11 @@ func (r *running) library(w http.ResponseWriter, req *http.Request) {
 		// clean address.
 		http.SetCookie(w, &http.Cookie{Name: displayCookie, Value: shows.Sort + "." + shows.Order + "." + shows.Size,
 			Path: "/x/" + extID + "/", MaxAge: 365 * 24 * 3600, HttpOnly: true, SameSite: http.SameSiteStrictMode})
-		w.Header().Set("Location", address(filters, shows))
+		to := address(filters, shows)
+		if n, _ := strconv.Atoi(q.Get("jusqua")); n > pageSize {
+			to += "&jusqua=" + strconv.Itoa(n) // another layout of the films already sent
+		}
+		w.Header().Set("Location", to)
 		w.WriteHeader(http.StatusSeeOther)
 		return
 	}
@@ -353,6 +357,9 @@ func (r *running) library(w http.ResponseWriter, req *http.Request) {
 		other := shows
 		other.Size = s.Value
 		s.Href = address(filters, other) + "&garder=1"
+		if until > pageSize {
+			s.Href += "&jusqua=" + strconv.Itoa(until)
+		}
 		data.Sizes = append(data.Sizes, s)
 	}
 	back := shows

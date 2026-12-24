@@ -54,7 +54,7 @@ var libraryTemplate = extension.Page("library", funcs, cardTemplate+`
 <label><span>Trier par</span> <select name="tri" data-mosaune-deroulant>
 {{- range .Sorts}}<option value="{{.Value}}"{{if eq .Value $.Display.Sort}} selected{{end}}>{{.Title}}</option>{{end -}}
 </select></label>
-<a class="mosaune-bouton" id="ordre" href="{{.Reverse}}" data-mosaune-forme="filtres" data-mosaune-regle="ordre={{if .Reversed}}croissant{{else}}decroissant{{end}}&amp;ordre-choisi=1">{{if .Reversed}}<span aria-hidden="true">↓</span> Décroissant{{else}}<span aria-hidden="true">↑</span> Croissant{{end}}<span class="mosaune-invisible"> : inverser l’ordre</span></a>
+<a class="mosaune-bouton" id="ordre" href="{{.Reverse}}" data-mosaune-forme="filtres" data-mosaune-regle="ordre={{if .Reversed}}croissant{{else}}decroissant{{end}}&amp;ordre-choisi=1" data-mosaune-tant-que="tri">{{if .Reversed}}<span aria-hidden="true">↓</span> Décroissant{{else}}<span aria-hidden="true">↑</span> Croissant{{end}}<span class="mosaune-invisible"> : inverser l’ordre</span></a>
 <div class="mosaune-modes" role="group" aria-label="Affichage">
 {{- range .Sizes}}<a id="mode-{{.Value}}" href="{{.Href}}" data-mosaune-forme="filtres" data-mosaune-regle="taille={{.Value}}" data-mosaune-disposition="films" data-taille="{{.Value}}" data-icone="{{.Icon}}" data-mosaune-infobulle="{{.Title}}"{{if eq .Value $.Display.Size}} aria-current="true"{{end}}><span class="mosaune-invisible">{{.Title}}</span></a>{{end -}}
 </div>

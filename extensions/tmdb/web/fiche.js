@@ -9,7 +9,12 @@
 // Le module ne s’exécute qu’une fois par document : les pages chargées sur
 // place par /noyau/mosaune.js sont traitées à l’événement « mosaune:page ».
 
+// Deux pages coexistent pendant une navigation : tout ce qui est cherché ou
+// rempli l’est dans la page de l’élément, jamais dans tout le document.
+
 const base = new URL(".", import.meta.url);
+
+const pageDe = (el) => el.closest("main") || document.body;
 
 async function texteHTML(adresse, signal) {
   const reponse = await fetch(adresse, { signal, credentials: "same-origin", headers: { Accept: "text/html" } });
@@ -53,7 +58,7 @@ const DELAI_TOTAL = 9000;
 // viendra ([data-mosaune-attente]) : il est retiré quand la fiche arrive ou
 // que la recherche s’arrête, quel qu’en soit le résultat.
 function finAttente(el) {
-  const zones = [el, ...[...PLACES].map((nom) => document.querySelector(`[data-mosaune-fiche-${nom}]`))];
+  const zones = [el, ...[...PLACES].map((nom) => pageDe(el).querySelector(`[data-mosaune-fiche-${nom}]`))];
   for (const zone of zones) for (const marque of zone?.querySelectorAll("[data-mosaune-attente]") || []) marque.remove();
 }
 
@@ -99,8 +104,9 @@ async function remplir(el, debut) {
     if (externe.origin === location.origin) adresse.searchParams.set("externe", externe.pathname);
   }
   const texte = await demander(el, adresse, debut + DELAI_FICHE);
-  // La page a pu changer pendant la recherche.
+  // La page a pu être quittée pendant la recherche.
   if (!el.isConnected) return;
+  const page = pageDe(el);
   if (texte === null) {
     finAttente(el);
     el.removeAttribute("aria-busy");
@@ -133,7 +139,7 @@ async function remplir(el, debut) {
   let titreTMDB = "";
   for (const morceau of el.querySelectorAll("[data-mosaune-place]")) {
     const nom = morceau.dataset.mosaunePlace;
-    const place = PLACES.has(nom) ? document.querySelector(`[data-mosaune-fiche-${nom}]`) : null;
+    const place = PLACES.has(nom) ? page.querySelector(`[data-mosaune-fiche-${nom}]`) : null;
     // Les commandes de la page sont sous l’affiche (#21) : un logo garde sa
     // taille, la hauteur du titre ne les déplace pas.
     const logo = nom === "titre" && place ? morceau.querySelector("img.mosaune-fiche-logo") : null;
@@ -165,11 +171,11 @@ async function remplir(el, debut) {
   }
   // Page d'une personne : son bouton Modifier n'apparaît qu'avec les onglets
   // que la fiche propose.
-  if (document.querySelector("[data-mosaune-fiche-onglets] .mosaune-onglet")) {
-    for (const b of document.querySelectorAll("[data-mosaune-fiche-modifier]")) b.hidden = false;
+  if (page.querySelector("[data-mosaune-fiche-onglets] .mosaune-onglet")) {
+    for (const b of page.querySelectorAll("[data-mosaune-fiche-modifier]")) b.hidden = false;
   }
-  const titre = document.querySelector("[data-mosaune-fiche-titre]");
-  const sousTitre = document.querySelector("[data-mosaune-fiche-sous-titre]");
+  const titre = page.querySelector("[data-mosaune-fiche-titre]");
+  const sousTitre = page.querySelector("[data-mosaune-fiche-sous-titre]");
   if (titreTMDB && titre && sousTitre && titreTMDB !== titre.textContent.trim()) {
     const rappel = document.createElement("span");
     rappel.className = "mosaune-fiche-provenance";
@@ -178,9 +184,12 @@ async function remplir(el, debut) {
     sousTitre.append(rappel);
   }
   // Page d’un film hors bibliothèque ou d’une personne : son titre vient de
-  // la fiche.
-  if (el.dataset.reference && titre && titre.textContent.trim()) document.title = titre.textContent.trim();
-  await Promise.all([...document.querySelectorAll("[data-tmdb-personne-suite]")].map((suite) => completer(suite, debut + DELAI_FICHE)));
+  // la fiche. Pas encore montrée, elle le donne au noyau (mosaune.js).
+  if (el.dataset.reference && titre && titre.textContent.trim()) {
+    if (page.hasAttribute("data-mosaune-arrive")) page.dataset.mosauneTitre = titre.textContent.trim();
+    else document.title = titre.textContent.trim();
+  }
+  await Promise.all([...page.querySelectorAll("[data-tmdb-personne-suite]")].map((suite) => completer(suite, debut + DELAI_FICHE)));
 }
 
 // Page d’une personne : après les films de la bibliothèque, ce que TMDB sait
@@ -205,7 +214,7 @@ async function completer(suite, fin) {
   const recu = document.createElement("div");
   recu.replaceChildren(...noeuds(texte));
   for (const morceau of recu.querySelectorAll("[data-tmdb-personne-place]")) {
-    const cible = document.querySelector(`[data-tmdb-personne-cible="${CSS.escape(morceau.dataset.tmdbPersonnePlace)}"]`);
+    const cible = pageDe(suite).querySelector(`[data-tmdb-personne-cible="${CSS.escape(morceau.dataset.tmdbPersonnePlace)}"]`);
     if (cible) cible.replaceChildren(...morceau.childNodes);
     morceau.remove();
   }
@@ -252,8 +261,8 @@ function tout() {
   for (const el of document.querySelectorAll("[data-mosaune-fiche-film]:not([data-mosaune-fiche-chargee]), [data-mosaune-fiche-personne]:not([data-mosaune-fiche-chargee])")) preparer(el);
 }
 
-document.addEventListener("mosaune:page", () => {
-  for (const d of demandes) if (!d.el.isConnected || d.el.closest("[inert]")) d.controle.abort();
+document.addEventListener("mosaune:depart", () => {
+  for (const d of demandes) if (!d.el.isConnected) d.controle.abort();
 });
 
 tout();
