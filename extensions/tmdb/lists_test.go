@@ -6,12 +6,14 @@ import (
 	"fmt"
 	"io"
 	"log"
+	"math/rand/v2"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
 	"os"
 	"path/filepath"
 	"slices"
+	"strconv"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -27,7 +29,8 @@ type cinemaTMDB struct {
 	*httptest.Server
 	calls atomic.Int32
 	down  atomic.Bool
-	ill   atomic.Bool // answers something else than JSON
+	ill   atomic.Bool                              // answers something else than JSON
+	says  atomic.Pointer[func(page string) string] // answers this, "" for the usual
 	mu    sync.Mutex
 	asked []url.Values
 }
@@ -53,6 +56,12 @@ func startCinema(t *testing.T) (*running, *cinemaTMDB, *services) {
 			_, _ = w.Write([]byte("<html>"))
 			return
 		}
+		if say := f.says.Load(); say != nil {
+			if answer := (*say)(q.Get("page")); answer != "" {
+				_, _ = w.Write([]byte(answer))
+				return
+			}
+		}
 		f.mu.Lock()
 		f.asked = append(f.asked, q)
 		f.mu.Unlock()
@@ -75,7 +84,7 @@ func startCinema(t *testing.T) (*running, *cinemaTMDB, *services) {
 			films = append(films, fmt.Sprintf(`{"id":%d,"title":"Film %s %d","release_date":"%s","poster_path":"/a%d.jpg"}`, base+i, q.Get("region"), base+i, first, i))
 		}
 		films = append(films, `{"id":0,"title":"Sans identifiant"}`, `{"id":5000,"title":"Hors période","release_date":"1990-01-01"}`)
-		fmt.Fprintf(w, `{"page":%s,"total_pages":9,"results":[%s]}`, page, strings.Join(films, ","))
+		fmt.Fprintf(w, `{"page":%s,"total_pages":9,"total_results":180,"results":[%s]}`, page, strings.Join(films, ","))
 	}))
 	t.Cleanup(f.Close)
 	lib := &services{}
@@ -136,7 +145,7 @@ func TestLists(t *testing.T) {
 	lib.add("b", "Film FR 1002", 1980)
 	run.films["films/a"] = filmState{ID: 1001, Manual: true}
 	in = lists(run)[extension.ListInCinemas]
-	if it := in.Items[1]; !it.InLibrary || it.Href != "/x/films/fiche/a" || it.Title != "Mon titre" || in.Items[2].ID != "tmdb:1003" {
+	if it := in.Items[1]; !it.InLibrary || it.Local != "/x/films/fiche/a" || it.Href != "/x/films/externe/1001" || it.Title != "Film FR 1001" || in.Items[2].ID != "tmdb:1003" {
 		t.Fatalf("%+v", in.Items[:3])
 	}
 
@@ -204,6 +213,234 @@ func TestListsWhileDown(t *testing.T) {
 		if got := retryAfter(3*time.Minute, i, maxRetry); got != want*time.Minute {
 			t.Error(i, got)
 		}
+	}
+}
+
+// An answer that is JSON but not a whole list is a failure: what is kept
+// stays, in memory and in the file, and the next attempt waits.
+func TestListsIncomplete(t *testing.T) {
+	film := `{"id":9,"title":"Neuf","release_date":"` + time.Now().Format(time.DateOnly) + `"}`
+	for name, answer := range map[string]string{
+		"object":         `{}`,
+		"null":           `null`,
+		"null results":   `{"page":1,"results":null,"total_pages":1,"total_results":0}`,
+		"no results":     `{"page":1,"total_pages":1,"total_results":0}`,
+		"no page":        `{"results":[],"total_pages":1,"total_results":0}`,
+		"no pages":       `{"page":1,"results":[` + film + `],"total_results":1}`,
+		"no total":       `{"page":1,"results":[],"total_pages":1}`,
+		"other page":     `{"page":3,"results":[` + film + `],"total_pages":3,"total_results":41}`,
+		"total not zero": `{"page":1,"results":[],"total_pages":2,"total_results":40}`,
+		"total too low":  `{"page":1,"results":[` + film + `],"total_pages":1,"total_results":0}`,
+		"empty films":    `{"page":1,"results":[{},{}],"total_pages":1,"total_results":2}`,
+		"error":          `{"success":false,"status_code":11}`,
+	} {
+		t.Run(name, func(t *testing.T) {
+			run, f, lib := startCinema(t)
+			ctx, now := context.Background(), time.Now()
+			run.listsPass(ctx, now)
+			before := fmt.Sprint(lists(run))
+			file, _ := os.ReadFile(filepath.Join(run.env.Data, listsFile))
+			say := func(string) string { return answer }
+			f.says.Store(&say)
+			later := now.Add(25 * time.Hour)
+			calls := f.calls.Load()
+			run.listsPass(ctx, later)
+			run.listsPass(ctx, later.Add(time.Minute))
+			if f.calls.Load() != calls+1 || run.lists.failures != 1 {
+				t.Fatal("calls", f.calls.Load()-calls, "failures", run.lists.failures)
+			}
+			if again, _ := os.ReadFile(filepath.Join(run.env.Data, listsFile)); fmt.Sprint(lists(run)) != before || string(again) != string(file) {
+				t.Fatal("replaced")
+			}
+			_ = run.Close()
+			if next := cinemaRun(t, f, run.env.Data, lib); fmt.Sprint(lists(next)) != before {
+				t.Fatal("lost after a restart")
+			}
+		})
+	}
+	// The second page counts as much as the first.
+	run, f, _ := startCinema(t)
+	say := func(page string) string {
+		if page == "2" {
+			return `{"page":2,"results":[],"total_pages":9,"total_results":180}`
+		}
+		return ""
+	}
+	f.says.Store(&say)
+	run.listsPass(context.Background(), time.Now())
+	if len(lists(run)) != 0 || run.lists.failures != 1 {
+		t.Fatal("half a list kept")
+	}
+}
+
+// A list that says itself it is empty replaces the former one; the popular
+// films never are.
+func TestListsReallyEmpty(t *testing.T) {
+	run, f, _ := startCinema(t)
+	ctx, now := context.Background(), time.Now()
+	run.listsPass(ctx, now)
+	say := func(string) string { return `{"page":1,"results":[],"total_pages":1,"total_results":0}` }
+	f.says.Store(&say)
+	run.listsPass(ctx, now.Add(25*time.Hour))
+	got := lists(run)
+	if len(got[extension.ListInCinemas].Items) != 0 || len(got[extension.ListUpcoming].Items) != 0 || len(got[extension.ListPopular].Items) == 0 || run.lists.failures != 1 {
+		t.Fatalf("%+v", got)
+	}
+}
+
+// looseByScan is the comparison the index replaced: it says what is right.
+func looseByScan(loose []extension.Entry, title, original, year string) (extension.Entry, bool) {
+	keys := []string{extension.Fold(title), extension.Fold(original)}
+	y, _ := strconv.Atoi(year)
+	var found []extension.Entry
+	for _, e := range loose {
+		if y != 0 && e.Year != 0 && e.Year != y {
+			continue
+		}
+		for _, n := range append([]string{e.Title}, e.Other...) {
+			if k := extension.Fold(n); k != "" && (k == keys[0] || k == keys[1]) {
+				found = append(found, e)
+				break
+			}
+		}
+	}
+	if len(found) != 1 {
+		return extension.Entry{}, false
+	}
+	return found[0], true
+}
+
+func TestLooseIndex(t *testing.T) {
+	names := []string{"Le Phare", "le phare !", "Été", "ete", "Alien", "Aliens", "…", "", "1917"}
+	years := []int{0, 2000, 2001}
+	random := rand.New(rand.NewPCG(1, 2))
+	name := func() string { return names[random.IntN(len(names))] }
+	one := 0
+	for range 20000 {
+		var loose []extension.Entry
+		for i := range random.IntN(5) {
+			e := extension.Entry{Ref: fmt.Sprint(i)}
+			e.Title, e.Year = name(), years[random.IntN(3)]
+			for range random.IntN(3) {
+				e.Other = append(e.Other, name())
+			}
+			loose = append(loose, e)
+		}
+		title, original, year := name(), name(), []string{"", "2000", "2001"}[random.IntN(3)]
+		want, ok := looseByScan(loose, title, original, year)
+		got, same := newLooseIndex(loose).find(title, original, year)
+		if ok != same || got.Ref != want.Ref {
+			t.Fatalf("%+v %q %q %q: %v %v", loose, title, original, year, got.Ref, want.Ref)
+		}
+		if ok {
+			one++
+		}
+	}
+	if one < 1000 {
+		t.Fatal("nothing compared", one)
+	}
+	// A title without letters hides only itself, never every film whose
+	// original title is unknown.
+	x := newLooseIndex([]extension.Entry{{Item: extension.Item{Title: "…"}}})
+	if !x.has("!!!", "") || x.has("Alien", "") {
+		t.Fatal("title without letters")
+	}
+}
+
+func BenchmarkLists(b *testing.B) {
+	lib := &services{}
+	for i := range 5000 {
+		lib.add(fmt.Sprint(i), fmt.Sprintf("Une aventure en trois actes %d", i), 2020)
+	}
+	var films []tmdbFilm
+	for i := range 135 {
+		films = append(films, tmdbFilm{ID: i + 1, Title: fmt.Sprintf("Film inconnu numéro %d", i), Original: "Unknown film", Year: "2020"})
+	}
+	loose := lib.Library(extension.KindFilm)
+	b.Run("index", func(b *testing.B) {
+		for range b.N {
+			placeAll(nil, loose, films)
+		}
+	})
+	b.Run("scan", func(b *testing.B) {
+		for range b.N {
+			for _, f := range films {
+				looseByScan(loose, f.Title, f.Original, f.Year)
+			}
+		}
+	})
+}
+
+// The check of the keywords uses the key saved, asks one film, writes
+// nothing and never says the key.
+func TestKeywordsCheck(t *testing.T) {
+	gap := resolveGap
+	resolveGap = 0
+	t.Cleanup(func() { resolveGap = gap })
+	var answer atomic.Value
+	var calls atomic.Int32
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/3/authentication" {
+			_, _ = w.Write([]byte(`{"success":true}`))
+			return
+		}
+		calls.Add(1)
+		if r.URL.Path != "/3/movie/771" || !strings.Contains(r.URL.Query().Get("append_to_response"), "keywords") {
+			t.Error(r.URL.Path)
+		}
+		_, _ = w.Write([]byte(answer.Load().(string)))
+	}))
+	defer srv.Close()
+	var logged strings.Builder
+	run := cinemaRun(t, &cinemaTMDB{Server: srv}, t.TempDir(), &services{})
+	run.env.Log = log.New(&logged, "", 0)
+	send := func(form url.Values) (int, string, http.Header) { return do(t, run, "POST", "/mots-cles", form) }
+	if code, _, _ := send(url.Values{"revision": {"0"}}); code != http.StatusConflict {
+		t.Fatal("without a key", code)
+	}
+	if _, body, _ := do(t, run, "GET", "/", nil); strings.Contains(body, "mots-cles\"") {
+		t.Fatal("offered without a key")
+	}
+	setKey(t, run, goodV3)
+	rev := currentRevision(t, run)
+	files := func() string {
+		list, _ := os.ReadDir(run.env.Data)
+		return fmt.Sprint(list)
+	}
+	before := files()
+	for _, form := range []url.Values{{}, {"revision": {"x"}}, {"revision": {rev}, "cle": {"x"}}} {
+		if code, _, _ := send(form); code != http.StatusBadRequest {
+			t.Error(form, code)
+		}
+	}
+	if code, _, _ := send(url.Values{"revision": {"0"}}); code != http.StatusConflict || calls.Load() != 0 {
+		t.Fatal("stale page", code)
+	}
+	for body, want := range map[string]string{
+		`{"id":771,"title":"x","keywords":{"keywords":[{"id":1,"name":"christmas"}]}}`: "",
+		`{"id":771,"title":"x"}`: "sans aucun mot-clé",
+		`{"id":771,"title":"x","keywords":{"keywords":[{"id":1,"name":"boat"}]}}`: "aucun de ceux",
+		`{}`: "inattendue",
+	} {
+		answer.Store(body)
+		code, page, h := send(url.Values{"revision": {rev}})
+		if strings.Contains(page, goodV3) {
+			t.Fatal("key shown")
+		}
+		if want == "" {
+			if code != http.StatusSeeOther || h.Get("Location") != "./?etat=mots-cles" {
+				t.Fatal(code, h)
+			}
+		} else if code != http.StatusBadGateway || !strings.Contains(page, want) {
+			t.Fatal(want, code)
+		}
+	}
+	srv.Close()
+	if code, page, _ := send(url.Values{"revision": {rev}}); code != http.StatusBadGateway || strings.Contains(page, goodV3) {
+		t.Fatal("down", code)
+	}
+	if files() != before || strings.Contains(logged.String(), goodV3) {
+		t.Fatal("written or logged", files())
 	}
 }
 

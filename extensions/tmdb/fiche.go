@@ -267,7 +267,7 @@ func (r *running) referenceView(ctx context.Context, id int) view {
 	byID, loose := r.library()
 	if e, ok := byID[id]; ok {
 		v.Library = &e
-	} else if _, ok := findLoose(loose, d.Title, d.OriginalTitle, v.Year); ok {
+	} else if _, ok := newLooseIndex(loose).find(d.Title, d.OriginalTitle, v.Year); ok {
 		v.Unmatched = true
 	}
 	return v

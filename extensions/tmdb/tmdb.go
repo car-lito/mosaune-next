@@ -124,6 +124,7 @@ func (t tmdb) Start(env extension.Env) (extension.Running, error) {
 	r.mux.HandleFunc("POST /cle", r.setKey)
 	r.mux.HandleFunc("POST /cle/retirer", r.removeKey)
 	r.mux.HandleFunc("POST /region", r.setRegion)
+	r.mux.HandleFunc("POST /mots-cles", r.checkKeywords)
 	r.mux.HandleFunc("GET /films/fiche", r.filmDetails)
 	r.mux.HandleFunc("GET /films/correspondances", r.candidates)
 	r.mux.HandleFunc("POST /films/correspondance", r.rematch)
@@ -261,6 +262,7 @@ var messages = map[string]string{
 	"enregistree":     "Clé vérifiée par TMDB et enregistrée.",
 	"retiree":         "Clé retirée. Les fiches déjà enregistrées restent affichées.",
 	"region":          "Pays enregistré. Les sorties au cinéma arrivent dans quelques instants.",
+	"mots-cles":       "TMDB envoie bien les mots-clés avec les fiches : les films de Noël sont reconnus.",
 	"region-sans-cle": "Pays enregistré. Les sorties au cinéma demandent aussi une clé TMDB.",
 }
 
@@ -405,6 +407,11 @@ var settingsTemplate = extension.Page("settings", template.FuncMap{
 <form method="post" action="{{.Prefix}}cle/retirer">
 <input type="hidden" name="revision" value="{{.Revision}}">
 <p><button type="submit" class="mosaune-bouton">Retirer la clé</button></p>
+</form>
+<form method="post" action="{{.Prefix}}mots-cles">
+<input type="hidden" name="revision" value="{{.Revision}}">
+<p><button type="submit" class="mosaune-bouton">Vérifier les mots-clés</button><br>
+<small class="mosaune-discret">Demande une fiche connue à TMDB avec la clé enregistrée. Rien n’est modifié.</small></p>
 </form>
 {{- end}}
 <form method="post" action="{{.Prefix}}region">

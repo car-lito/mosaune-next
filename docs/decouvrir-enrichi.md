@@ -1,6 +1,6 @@
 # Découvrir enrichi (0.15.2)
 
-**État : développé, à relire avant publication. Reste à vérifier avec une vraie réponse de TMDB : les mots-clés reçus avec la fiche (`append_to_response`). Sans eux, seule la rangée de Noël manque.** Règles actuelles : [films.md](films.md#découvrir).
+**État : développé, à relire avant publication. Reste à vérifier avec une vraie réponse de TMDB : les mots-clés reçus avec la fiche (`append_to_response`), par le bouton « Vérifier les mots-clés » des réglages TMDB. Sans eux, seule la rangée de Noël manque.** Règles actuelles : [films.md](films.md#découvrir).
 
 But : une page qui change régulièrement et reste intéressante avec peu de films. Elle ne prétend pas connaître les goûts ni ce qui a été vu : aucun « Pour vous », « Parce que vous avez aimé » ou « À revoir » avant les comptes et le suivi de lecture.
 
@@ -56,6 +56,7 @@ type List struct {
 - Échec : la liste précédente reste. Le délai avant un nouvel essai s’allonge à chaque échec de suite, jusqu’à un plafond, et revient au départ après une réussite : une panne ne provoque pas un appel à chaque passage.
 - Changement de région ou de clé : listes enregistrées, listes gardées en mémoire pour la journée et réponses encore en vol sont toutes écartées. Une réponse n’est acceptée que si région et clé sont encore celles de sa demande, vérifiées au moment d’écrire.
 - Attente après une panne : 5 minutes, puis le double à chaque échec, 6 heures au plus. Pour la reconnaissance des films et les fiches : de 3 à 30 minutes. Changer de clé ou de région relance aussitôt.
+- Une réponse sans page, films ou totaux, ou dont les totaux contredisent les films, est une panne. Seule une liste qui se dit vide elle-même est vide ; les films populaires ne le sont jamais.
 - Âge maximal : une liste de sorties de plus de 7 jours n’est plus montrée ; « Populaires » après 14 jours. Les conditions de TMDB interdisent de garder ses données plus de 6 mois : ces durées en sont loin.
 - Clé retirée : plus d’appel, et les listes disparaissent aussitôt.
 - Le renouvellement des fiches au format 6 suit le rythme actuel (0,4 s entre deux films, soit environ 7 minutes pour 1 000 films, réponses non comptées). Les anciennes fiches restent affichées pendant ce temps.
@@ -72,7 +73,7 @@ Ordre de la page, chaque ligne étant masquée si elle n’a pas assez de conten
 6. **Prochainement**, puis **Populaires en ce moment**.
 7. **Au hasard**, puis **À découvrir, hors de votre bibliothèque**.
 
-Dix rangées au plus. S’il en faut une de moins, « Au hasard » cède sa place. « À découvrir » tire chaque jour vingt films parmi les soixante premières suggestions.
+Dix rangées au plus. Dans une rangée de cinéma, au plus la moitié des films figurent déjà plus haut ; les autres répétitions sont retirées, et la rangée disparaît sous six films. S’il en faut une de moins, « Au hasard » cède sa place. « À découvrir » tire chaque jour vingt films parmi les soixante premières suggestions.
 
 ### Saisons
 

@@ -318,24 +318,6 @@ func (r *running) Facts(ctx context.Context, kind string) map[string]extension.F
 // qualify writes a TMDB identifier as the contract asks: named by its source.
 func qualify(id int) string { return "tmdb:" + strconv.Itoa(id) }
 
-// ownedTitles are the folded titles of the films of the library without a
-// confirmed match: a TMDB film of the same title, whatever its year, is not
-// said missing.
-func ownedTitles(loose []extension.Entry) map[string]bool {
-	titles := map[string]bool{}
-	for _, e := range loose {
-		titles[extension.Fold(e.Title)] = true
-		for _, o := range e.Other {
-			titles[extension.Fold(o)] = true
-		}
-	}
-	return titles
-}
-
-func (s Suggestion) in(titles map[string]bool) bool {
-	return len(titles) > 0 && (titles[extension.Fold(s.Title)] || titles[extension.Fold(s.OriginalTitle)])
-}
-
 // outside is a film not in the library as other extensions receive it: its
 // page is the one of pages (FilmPages), or TMDB's site without.
 func (s Suggestion) outside(pages string) extension.Result {
@@ -366,7 +348,7 @@ func (r *running) Suggest(ctx context.Context, kind string, limit int) []extensi
 		owned[m.id] = true
 	}
 	_, loose := r.library()
-	titles := ownedTitles(loose)
+	titles := newLooseIndex(loose)
 	pages, _ := r.env.Services.Provider(extension.FilmPages)
 
 	r.credits.mu.RLock()
@@ -400,7 +382,7 @@ func (r *running) Suggest(ctx context.Context, kind string, limit int) []extensi
 			break
 		}
 		s, ok := r.credits.suggested[id]
-		if !ok || s.in(titles) {
+		if !ok || titles.has(s.Title, s.OriginalTitle) {
 			continue
 		}
 		out = append(out, s.outside(pages))

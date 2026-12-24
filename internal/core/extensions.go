@@ -714,8 +714,7 @@ func (e *Extensions) Facts(ctx context.Context, kind string) map[string]extensio
 				continue
 			}
 			if it, ok := e.catalog.entry(ref); ok && it.Kind == kind {
-				f.ID = qualified(id, f.ID)
-				out[ref] = f
+				out[ref] = qualifiedFacts(id, f)
 			}
 		}
 	}
@@ -741,7 +740,7 @@ func (e *Extensions) Suggest(ctx context.Context, kind string, limit int) []exte
 			if _, in := e.catalog.at(r.Href); in || len(out) >= limit {
 				continue
 			}
-			r.InLibrary, r.ID = false, qualified(id, r.ID)
+			r.InLibrary, r.Local, r.ID = false, "", qualified(id, r.ID)
 			out = append(out, r)
 		}
 	}
@@ -785,6 +784,11 @@ func (e *Extensions) Lists(ctx context.Context, kind string) []extension.List {
 				it := &l.Items[i]
 				it.ID = qualified(id, it.ID)
 				_, it.InLibrary = e.catalog.at(it.Href)
+				if _, in := e.catalog.at(it.Local); in {
+					it.InLibrary = true
+				} else {
+					it.Local = ""
+				}
 			}
 			out = append(out, l)
 		}
@@ -803,6 +807,22 @@ func qualified(source, id string) string {
 		return ""
 	}
 	return id
+}
+
+// qualifiedFacts keeps, of the identifiers of the item, its collection and its
+// studios, those qualified by the source. The codes of the countries (ISO)
+// and the people (addresses of their pages) are not. What the source gave
+// may be its own memory: nothing of it is changed in place.
+func qualifiedFacts(source string, f extension.Facts) extension.Facts {
+	f.ID, f.CollectionID = qualified(source, f.ID), qualified(source, f.CollectionID)
+	if len(f.Studios) > 0 {
+		studios := make([]extension.Named, len(f.Studios))
+		for i, s := range f.Studios {
+			studios[i] = extension.Named{ID: qualified(source, s.ID), Name: s.Name}
+		}
+		f.Studios = studios
+	}
+	return f
 }
 
 // Sources implements extension.Services. The names are asked without the

@@ -21,7 +21,7 @@ type rowKind struct {
 var rowKinds = []rowKind{
 	{"ajouts", (*home).added},
 	{"saison", (*home).season},
-	{"cinema", func(h *home) []row { return h.outside.cinema }},
+	{"cinema", (*home).cinema},
 	{"sorties", (*home).released},
 	{"notes", (*home).rated},
 	{"redecouverte", (*home).rediscover},
@@ -65,12 +65,16 @@ type home struct {
 func (r *running) homeRows(ctx context.Context, all []entry, now time.Time) []row {
 	h := &home{r: r, ctx: ctx, now: now, all: all, size: rowSize(len(all)), seen: map[string]bool{}}
 	h.day, h.week = period(now)
-	h.outside = h.findOutside()
 	var out []row
 	for _, k := range rowKinds {
 		for _, line := range k.build(h) {
-			// A row already made of cards was checked by its rule.
-			if line.Cards == nil {
+			if line.Cards != nil {
+				// Checked against the rows above it when it was made; others
+				// were added since.
+				if !h.worthCards(line) {
+					continue
+				}
+			} else {
 				if !h.worth(line.films, len(out) == 0) {
 					continue
 				}
@@ -115,6 +119,18 @@ func (h *home) worth(list []entry, first bool) bool {
 	return fresh*2 >= len(list)
 }
 
+// worthCards is worth for a row that may hold films outside the library, all
+// of them new to the page.
+func (h *home) worthCards(line row) bool {
+	fresh := len(line.Cards) - len(line.films)
+	for _, e := range line.films {
+		if !h.seen[e.ID] {
+			fresh++
+		}
+	}
+	return fresh*2 >= len(line.Cards)
+}
+
 func (h *home) top(list []entry) []entry { return list[:min(len(list), h.size)] }
 
 // fresh takes the films not seen above first, for the rows whose order has
@@ -151,6 +167,11 @@ func (h *home) added() []row {
 	}
 	sortEntries(list, by, descending)
 	return []row{{ID: "ajouts", Title: title, films: h.top(list)}}
+}
+
+func (h *home) cinema() []row {
+	h.outside = h.findOutside()
+	return h.outside.cinema
 }
 
 func (h *home) released() []row {

@@ -276,6 +276,12 @@ func TestCinemaRows(t *testing.T) {
 	now := at("2026-11-20")
 	r := run.(*running)
 	mine := r.entries(context.Background())
+	// Not matched yet: only the source knows it, by its title.
+	was := testFacts["films/"+mine[7].ID]
+	t.Cleanup(func() { testFacts["films/"+mine[7].ID] = was })
+	unmatched := was
+	unmatched.ID = ""
+	testFacts["films/"+mine[7].ID] = unmatched
 	day := func(n int) string { return now.AddDate(0, 0, n).Format(time.DateOnly) }
 	result := func(id, href, date string, in bool) extension.Result {
 		return extension.Result{ID: id, Title: "Reçu", Kind: extension.KindFilm, Href: href, Released: date, InLibrary: in}
@@ -376,6 +382,118 @@ func TestListsOfTheDay(t *testing.T) {
 	give("3", "g", now)
 	if titles(now) == "" {
 		t.Fatal("renewed list not shown")
+	}
+}
+
+// What the day keeps is the choice of the films, never the file one of them
+// was: the match of now decides.
+func TestListsOfTheDayReassigned(t *testing.T) {
+	run, _ := start(t, extension.Env{Media: manyFilms(t, 30, true), Services: player{}})
+	themed()
+	t.Cleanup(func() { testLists = nil })
+	now := at("2026-11-20")
+	mine := run.(*running).entries(context.Background())
+	ref := func(i int) string { return "films/" + mine[i].ID }
+	give := func(fetched time.Time, items ...extension.Result) {
+		l := listOf(extension.ListInCinemas, "1.FR", fetched, now, -1)
+		l.Items = append(slices.Clone(items), l.Items...)
+		testLists = []extension.List{l}
+	}
+	item := func(id, name, local string) extension.Result {
+		return extension.Result{ID: id, Title: "Reçu " + name, Kind: extension.KindFilm, Href: "/x/films/externe/" + name, Local: local, InLibrary: local != "", Released: "2026-11-19"}
+	}
+	page := func(i int) string { return "/x/films/fiche/" + mine[i].ID }
+	look := func(when time.Time) map[string]card {
+		out := map[string]card{}
+		for _, c := range find(rowsAt(t, run, when), "cinema").Cards {
+			out[c.Href] = c
+		}
+		return out
+	}
+	change := func(i int, id string) {
+		was := testFacts[ref(i)]
+		t.Cleanup(func() { testFacts[ref(i)] = was })
+		f := was
+		f.ID = id
+		testFacts[ref(i)] = f
+	}
+	change(5, "") // guessed by its title
+	first := []extension.Result{item(mine[3].Facts.ID, "a", page(3)), item(mine[4].Facts.ID, "b", page(4)), item("faux:c", "c", page(5)), item("faux:d", "d", "")}
+	first[3].Title = mine[6].Title
+	give(now, first...)
+	got := look(now)
+	for _, i := range []int{3, 4, 5} {
+		if c, ok := got["fiche/"+mine[i].ID]; !ok || c.Absent || c.Title != mine[i].Title {
+			t.Fatal(i, got)
+		}
+	}
+	if !got["/x/films/externe/d"].Absent {
+		t.Fatal(got)
+	}
+	// The four left the list renewed; the file of a is another film now, and
+	// one of the title of d came without a match yet.
+	change(3, "faux:99999")
+	change(6, "")
+	give(now.Add(time.Hour))
+	got = look(now.Add(time.Hour))
+	if _, wrong := got["fiche/"+mine[3].ID]; wrong || !got["/x/films/externe/a"].Absent || got["/x/films/externe/a"].Title != "Reçu a" {
+		t.Fatal("file of another film", got)
+	}
+	if c, ok := got["fiche/"+mine[4].ID]; !ok || c.Absent {
+		t.Fatal("confirmed match lost", got)
+	}
+	for _, href := range []string{"fiche/" + mine[5].ID, "/x/films/externe/c", "/x/films/externe/d"} {
+		if _, ok := got[href]; ok {
+			t.Fatal("neither the link nor the absence is certain", href)
+		}
+	}
+	// Matched to another file: the new one.
+	change(7, mine[3].Facts.ID)
+	if c, ok := look(now.Add(time.Hour))["fiche/"+mine[7].ID]; !ok || c.Absent {
+		t.Fatal("new match not followed")
+	}
+	// Even an answer of now does not go against a confirmed match.
+	give(now.Add(time.Hour), first[0])
+	change(7, "faux:7")
+	if _, wrong := look(now.Add(time.Hour))["fiche/"+mine[3].ID]; wrong {
+		t.Fatal("contradicted by the match")
+	}
+}
+
+// A row of the cinema repeating the rows above is not made, and brings at
+// least as many other films as it repeats.
+func TestCinemaRepeats(t *testing.T) {
+	now := at("2026-11-20")
+	t.Cleanup(func() { testLists = nil })
+	for _, c := range []struct {
+		library, outside int
+		cards, missing   int // of the row, 0 without
+	}{
+		{6, 0, 0, 0}, {6, 2, 0, 0}, {6, 3, 6, 3}, {6, 24, 20, 14}, {2, 24, 20, 18}, {2, 3, 0, 0}, {2, 4, 6, 4},
+	} {
+		run, _ := start(t, extension.Env{Media: manyFilms(t, c.library, true), Services: player{}})
+		themed()
+		for _, id := range []string{extension.ListInCinemas, extension.ListPopular} {
+			l := listOf(id, "1", now, now, -1)
+			l.Items = l.Items[:c.outside]
+			for _, e := range run.(*running).entries(context.Background()) {
+				l.Items = append(l.Items, extension.Result{ID: e.Facts.ID, Title: "x", Kind: extension.KindFilm, Href: "/x/films/externe/" + e.ID, Local: "/x/films/fiche/" + e.ID, InLibrary: true, Released: "2026-11-16"})
+			}
+			testLists = []extension.List{l}
+			name := map[string]string{extension.ListInCinemas: "cinema", extension.ListPopular: "populaires"}[id]
+			cards, missing := 0, 0
+			if line := find(rowsAt(t, run, now), name); line != nil {
+				cards = len(line.Cards)
+				for _, one := range line.Cards {
+					if one.Absent {
+						missing++
+					}
+				}
+			}
+			if cards != c.cards || missing != c.missing {
+				t.Errorf("%s %+v: %d films, %d outside", name, c, cards, missing)
+			}
+		}
 	}
 }
 

@@ -396,33 +396,71 @@ func (r *running) library() (map[int]extension.Entry, []extension.Entry) {
 	return byID, loose
 }
 
-// findLoose compares a TMDB film with the films not matched yet, by title
-// and year. Only a single candidate counts: with two files of the same title
-// and year, the TMDB film leads to neither until a match is confirmed.
-func findLoose(loose []extension.Entry, title, original, year string) (extension.Entry, bool) {
-	keys := []string{extension.Fold(title), extension.Fold(original)}
-	y, _ := strconv.Atoi(year)
-	var found []extension.Entry
-	for _, e := range loose {
-		if y != 0 && e.Year != 0 && e.Year != y {
-			continue
-		}
-		names := append([]string{e.Title}, e.Other...)
-		for _, n := range names {
-			k := extension.Fold(n)
-			if k != "" && (k == keys[0] || k == keys[1]) {
-				found = append(found, e)
-				break
-			}
-		}
-		if len(found) > 1 {
-			return extension.Entry{}, false
+// looseIndex finds the films not matched yet by their folded titles. Folding
+// a title costs more than comparing it: made once for a whole answer, the
+// index is used for every TMDB film of it, then dropped.
+type looseIndex struct {
+	films []extension.Entry
+	named map[string][]int // places in films, each once and in order
+}
+
+func newLooseIndex(loose []extension.Entry) looseIndex {
+	x := looseIndex{films: loose, named: make(map[string][]int, len(loose))}
+	for i, e := range loose {
+		x.add(e.Title, i)
+		for _, n := range e.Other {
+			x.add(n, i)
 		}
 	}
-	if len(found) != 1 {
+	return x
+}
+
+func (x looseIndex) add(name string, i int) {
+	k := extension.Fold(name)
+	if at := x.named[k]; len(at) == 0 || at[len(at)-1] != i {
+		x.named[k] = append(at, i)
+	}
+}
+
+// find compares a TMDB film with the films not matched yet, by title and
+// year. Only a single candidate counts: with two files of the same title and
+// year, the TMDB film leads to neither until a match is confirmed.
+func (x looseIndex) find(title, original, year string) (extension.Entry, bool) {
+	if len(x.films) == 0 {
 		return extension.Entry{}, false
 	}
-	return found[0], true
+	y, _ := strconv.Atoi(year)
+	found := -1
+	for _, k := range []string{extension.Fold(title), extension.Fold(original)} {
+		if k == "" {
+			continue // a title without letters nor digits says nothing
+		}
+		for _, i := range x.named[k] {
+			if at := x.films[i].Year; i == found || (y != 0 && at != 0 && at != y) {
+				continue
+			}
+			if found >= 0 {
+				return extension.Entry{}, false
+			}
+			found = i
+		}
+	}
+	if found < 0 {
+		return extension.Entry{}, false
+	}
+	return x.films[found], true
+}
+
+// has: a film not matched yet has this title, whatever its year.
+func (x looseIndex) has(title, original string) bool {
+	if len(x.films) == 0 {
+		return false
+	}
+	if len(x.named[extension.Fold(title)]) > 0 {
+		return true
+	}
+	k := extension.Fold(original)
+	return k != "" && len(x.named[k]) > 0
 }
 
 // tmdbFilm is a TMDB film of a list (search answer, suggestions) to place
@@ -438,6 +476,11 @@ type tmdbFilm struct {
 // way. Two TMDB films of the same title and year thus stay distinct, each
 // with its own page, until the match of the file is confirmed.
 func placeAll(byID map[int]extension.Entry, loose []extension.Entry, films []tmdbFilm) map[int]extension.Entry {
+	return placeIn(byID, newLooseIndex(loose), films)
+}
+
+// placeIn is placeAll for several lists of the same moment.
+func placeIn(byID map[int]extension.Entry, loose looseIndex, films []tmdbFilm) map[int]extension.Entry {
 	out := map[int]extension.Entry{}
 	guess := map[int]extension.Entry{}
 	claims := map[string]int{}
@@ -449,7 +492,7 @@ func placeAll(byID map[int]extension.Entry, loose []extension.Entry, films []tmd
 		if _, seen := guess[f.ID]; seen {
 			continue
 		}
-		if e, ok := findLoose(loose, f.Title, f.Original, f.Year); ok {
+		if e, ok := loose.find(f.Title, f.Original, f.Year); ok {
 			guess[f.ID] = e
 			claims[e.Ref]++
 		}

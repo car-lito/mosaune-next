@@ -850,7 +850,7 @@ func TestFindLoose(t *testing.T) {
 		{"Sans annee", "", "1999", "films/2"},
 		{"", "", "", ""},
 	} {
-		e, ok := findLoose(loose, c.title, c.original, c.year)
+		e, ok := newLooseIndex(loose).find(c.title, c.original, c.year)
 		if ok != (c.ref != "") || e.Ref != c.ref {
 			t.Errorf("%+v: %v %v", c, e.Ref, ok)
 		}
@@ -860,7 +860,7 @@ func TestFindLoose(t *testing.T) {
 		{Item: extension.Item{Title: "Jumeau", Year: 2001}, Ref: "films/1"},
 		{Item: extension.Item{Title: "Jumeau", Year: 2001}, Ref: "films/2"},
 	}
-	if e, ok := findLoose(twins, "Jumeau", "", "2001"); ok {
+	if e, ok := newLooseIndex(twins).find("Jumeau", "", "2001"); ok {
 		t.Fatal(e.Ref)
 	}
 }

@@ -3,6 +3,7 @@ package tmdb
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"net/url"
 	"os"
@@ -192,8 +193,8 @@ func (r *running) Lists(ctx context.Context, kind string) []extension.List {
 	if len(kept) == 0 {
 		return nil
 	}
-	byID, loose := r.library()
-	titles := ownedTitles(loose)
+	byID, films := r.library()
+	loose := newLooseIndex(films)
 	pages, _ := r.env.Services.Provider(extension.FilmPages)
 	var out []extension.List
 	for _, id := range listIDs {
@@ -209,12 +210,12 @@ func (r *running) Lists(ctx context.Context, kind string) []extension.List {
 		for i, f := range l.Films {
 			films[i] = tmdbFilm{ID: f.ID, Title: f.Title, Original: f.OriginalTitle, Year: yearOf(f.ReleaseDate)}
 		}
-		placed := placeAll(byID, loose, films)
+		placed := placeIn(byID, loose, films)
 		for _, f := range l.Films {
 			res := f.outside(pages)
 			if e, ok := placed[f.ID]; ok {
-				res.Title, res.Year, res.Href, res.External, res.InLibrary = e.Title, e.Year, e.Href, false, true
-			} else if f.in(titles) {
+				res.Local, res.InLibrary = e.Href, true
+			} else if loose.has(f.Title, f.OriginalTitle) {
 				continue // perhaps there, not matched yet: not said missing
 			}
 			list.Items = append(list.Items, res)
@@ -247,24 +248,49 @@ func (c *client) list(ctx context.Context, key Key, id, region string, now time.
 			params.Set("sort_by", "popularity.desc")
 			params.Set("include_adult", "false")
 		}
-		var found struct {
-			Results []Suggestion `json:"results"`
-			Pages   int          `json:"total_pages"`
-		}
+		var found listAnswer
 		if err := c.get(ctx, key, endpoint, params, &found); err != nil {
 			return nil, err
 		}
-		for _, f := range found.Results {
+		// Popular films exist everywhere; a small country may have no release.
+		if !found.valid(page, from != "") {
+			return nil, errIncomplete
+		}
+		for _, f := range *found.Results {
 			// Without a date known for the region, TMDB can give another one.
 			if from == "" || (f.ReleaseDate >= from && f.ReleaseDate <= to) {
 				out = append(out, f)
 			}
 		}
-		if page >= found.Pages {
+		if page >= *found.Pages {
 			break
 		}
 	}
 	return cleanFilms(out), nil
+}
+
+// listAnswer is one page of a list. The fields are pointers: an answer that
+// lacks one is not an empty list, and must not replace the one kept.
+type listAnswer struct {
+	Page    *int          `json:"page"`
+	Results *[]Suggestion `json:"results"`
+	Pages   *int          `json:"total_pages"`
+	Total   *int          `json:"total_results"`
+}
+
+var errIncomplete = errors.New("Réponse TMDB incomplète.")
+
+// valid: the page asked, whose films and totals agree. mayBeEmpty: the list
+// can have no film at all, and says so itself.
+func (a listAnswer) valid(page int, mayBeEmpty bool) bool {
+	if a.Page == nil || a.Results == nil || a.Pages == nil || a.Total == nil || *a.Page != page {
+		return false
+	}
+	n := len(*a.Results)
+	if n == 0 {
+		return mayBeEmpty && page == 1 && *a.Total == 0 && *a.Pages >= 0 && *a.Pages <= 1
+	}
+	return *a.Total >= n && *a.Pages >= page && len(cleanFilms(*a.Results)) > 0
 }
 
 // cleanFilms keeps the films that can be shown, each once.

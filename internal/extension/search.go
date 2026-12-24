@@ -41,6 +41,11 @@ type Result struct {
 	// image), among the items of the library; any other result is shown as
 	// not in the library, whatever InLibrary says.
 	InLibrary bool
+	// Local, in a List only: the page of the item of the library it is now.
+	// The other fields stay those of the thing itself, so that it can still
+	// be shown when it is no longer that item. The kernel drops an address
+	// that is not the page of an item of its index.
+	Local string
 }
 
 // KindSearcher may be implemented by a Searcher: the kinds of items its

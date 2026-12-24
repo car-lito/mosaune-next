@@ -179,5 +179,6 @@ func checkResult(r extension.Result) (extension.Result, bool) {
 	if r.External {
 		r.InLibrary = false
 	}
+	r.Local, _ = localPath(r.Local)
 	return r, true
 }

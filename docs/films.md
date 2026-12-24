@@ -47,7 +47,7 @@ Tri, ordre et mode sont gardés par ce navigateur (cookie `mosaune-films-afficha
 
 ## Contrat avec la source
 
-`extension.Lister` : `Lists`, les listes de cinéma que la source garde déjà, demandées par `Services.Lists`. `Generation` change quand une liste montrée doit disparaître aussitôt (autre région, autre clé). Les saisons lisent des thèmes communs (`Facts.Themes`), pas les mots-clés ni les numéros d’une source.
+`extension.Lister` : `Lists`, les listes de cinéma que la source garde déjà, demandées par `Services.Lists`. `Generation` change quand une liste montrée doit disparaître aussitôt (autre région, autre clé). Chaque film d’une liste garde son titre et sa page extérieure ; `Local` donne la page du film du serveur au moment de la réponse. Films n’ouvre ce lien que si l’identifiant actuel du fichier ne le contredit pas. Les saisons lisent des thèmes communs (`Facts.Themes`), pas les mots-clés ni les numéros d’une source.
 
 `extension.Informer` : `Facts` (date de sortie, durée, note, genres, collection, réalisation, acteurs) et `Suggest` (éléments hors de la bibliothèque). Films les demande au noyau par `Services.Facts` et `Services.Suggest`, sans connaître la source. La source répond de ce qu’elle garde déjà, sans appel réseau.
 

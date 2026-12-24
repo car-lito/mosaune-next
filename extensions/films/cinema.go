@@ -39,46 +39,56 @@ type dayLists struct {
 	lists map[string]extension.List
 }
 
+// listed is an item of a list to show. stale: it left the list of the source
+// since the first visit, so that what it says of the library is of then.
+type listed struct {
+	extension.Result
+	stale bool
+}
+
 // of returns the lists to show, from those the source holds now.
-func (d *dayLists) of(day int, now time.Time, current []extension.List) map[string]extension.List {
+func (d *dayLists) of(day int, now time.Time, current []extension.List) map[string][]listed {
 	d.mu.Lock()
 	defer d.mu.Unlock()
-	next := map[string]extension.List{}
+	next, out := map[string]extension.List{}, map[string][]listed{}
 	for _, l := range current {
 		kept, ok := d.lists[l.ID]
 		if !ok || d.day != day || kept.Generation != l.Generation || tooOld(kept, now) {
 			// Another day, region or account: what was kept is dropped.
 			next[l.ID] = l
+			if !tooOld(l, now) {
+				for _, it := range l.Items {
+					out[l.ID] = append(out[l.ID], listed{it, false})
+				}
+			}
 			continue
 		}
+		next[l.ID] = kept
 		// Whether a film is in the library is always the answer of now.
 		fresh := make(map[string]extension.Result, len(l.Items))
 		for _, it := range l.Items {
 			fresh[it.ID] = it
 		}
-		items := make([]extension.Result, len(kept.Items))
-		for i, it := range kept.Items {
-			if f, ok := fresh[it.ID]; ok && it.ID != "" {
-				it = f
+		for _, it := range kept.Items {
+			f, ok := fresh[it.ID]
+			switch {
+			case ok && it.ID != "":
+				out[l.ID] = append(out[l.ID], listed{f, false})
+			case !l.Fetched.Equal(kept.Fetched):
+				out[l.ID] = append(out[l.ID], listed{it, true})
+			default:
+				// The same list, without it: the source holds it back, a film of
+				// this title being in the library without a match yet.
 			}
-			items[i] = it
 		}
-		kept.Items = items
-		next[l.ID] = kept
 	}
 	// A list the source no longer has (key removed, source removed) goes too.
 	d.day, d.lists = day, next
-	out := make(map[string]extension.List, len(next))
-	for id, l := range next {
-		if !tooOld(l, now) {
-			out[id] = l
-		}
-	}
 	return out
 }
 
-// outsideRows are made before the others, each empty or of one row: the page
-// knows then how much room is left.
+// outsideRows are made together, each empty or of one row, once the rows
+// above them are known: the page knows then how much room is left.
 type outsideRows struct{ cinema, upcoming, popular, suggested []row }
 
 func (h *home) findOutside() (o outsideRows) {
@@ -89,29 +99,41 @@ func (h *home) findOutside() (o outsideRows) {
 	lists := h.r.day.of(h.day, h.now, h.r.env.Services.Lists(h.ctx, extension.KindFilm))
 	today := h.now.Format(time.DateOnly)
 	since := h.now.AddDate(0, 0, -inCinemasDays).Format(time.DateOnly)
-	o.cinema = f.row("cinema", "Au cinéma", lists[extension.ListInCinemas].Items, func(it extension.Result) bool {
+	o.cinema = f.row("cinema", "Au cinéma", lists[extension.ListInCinemas], func(it extension.Result) bool {
 		return it.Released >= since && it.Released <= today
 	}, false)
-	o.upcoming = f.row("prochainement", "Prochainement", lists[extension.ListUpcoming].Items, func(it extension.Result) bool {
+	o.upcoming = f.row("prochainement", "Prochainement", lists[extension.ListUpcoming], func(it extension.Result) bool {
 		return it.Released > today
 	}, true)
 	o.suggested = f.suggested()
 	if f.rows < maxOutsideRows {
-		o.popular = f.row("populaires", "Populaires en ce moment", lists[extension.ListPopular].Items, nil, false)
+		o.popular = f.row("populaires", "Populaires en ce moment", lists[extension.ListPopular], nil, false)
 	}
 	return o
 }
 
 type finder struct {
 	h     *home
-	byRef map[string]int // places in h.all, by ID of the source
-	byID  map[string]int // and by ID of the film
+	byRef map[string]int  // places in h.all, by ID of the source
+	byID  map[string]int  // and by ID of the film
+	loose map[string]bool // folded titles of the films without an ID
 	once  map[string]bool
 	rows  int // rows with films outside the library
 }
 
-// local finds the film of the library an item is.
-func (f *finder) local(it extension.Result) (entry, bool) {
+// Where an item of a list is.
+type place int
+
+const (
+	outside place = iota
+	inLibrary
+	unsure // neither a link to a film nor the word missing would be certain
+)
+
+// local finds the film of the library an item is. The identifiers the films
+// have now decide; the address the source gives counts only when they do not
+// contradict it, and only while it is the answer of now.
+func (f *finder) local(it listed) (entry, place) {
 	if f.byID == nil {
 		f.byID, f.byRef = make(map[string]int, len(f.h.all)), make(map[string]int, len(f.h.all))
 		for i, e := range f.h.all {
@@ -122,14 +144,49 @@ func (f *finder) local(it extension.Result) (entry, bool) {
 		}
 	}
 	if i, ok := f.byRef[it.ID]; ok {
-		return f.h.all[i], true
+		return f.h.all[i], inLibrary
 	}
-	if id, ok := strings.CutPrefix(it.Href, "/x/"+extID+"/fiche/"); ok && it.InLibrary {
-		if i, ok := f.byID[id]; ok {
-			return f.h.all[i], true
+	address := it.Local
+	if address == "" && it.InLibrary {
+		address = it.Href
+	}
+	if address == "" {
+		if it.External || (it.stale && f.untold(it.Title)) {
+			return entry{}, unsure
+		}
+		return entry{}, outside
+	}
+	id, _ := strings.CutPrefix(address, "/x/"+extID+"/fiche/")
+	i, ok := f.byID[id]
+	if !ok {
+		return entry{}, unsure
+	}
+	e := f.h.all[i]
+	switch {
+	case e.Facts.ID != "" && it.ID != "":
+		// That film is another one now: shown outside if the item has a page
+		// of its own.
+		if it.Local != "" && !it.External {
+			return entry{}, outside
+		}
+		return entry{}, unsure
+	case it.stale:
+		return entry{}, unsure
+	}
+	return e, inLibrary
+}
+
+// untold: a film the source says nothing of has this title.
+func (f *finder) untold(title string) bool {
+	if f.loose == nil {
+		f.loose = map[string]bool{}
+		for _, e := range f.h.all {
+			if e.Facts.ID == "" {
+				f.loose[extension.Fold(e.Title)] = true
+			}
 		}
 	}
-	return entry{}, false
+	return f.loose[extension.Fold(title)]
 }
 
 func (f *finder) absent(it extension.Result) card {
@@ -137,45 +194,60 @@ func (f *finder) absent(it extension.Result) card {
 }
 
 // row makes the row of a list: the films of the library first, then the
-// others, or all of them by date.
-func (f *finder) row(id, title string, items []extension.Result, keep func(extension.Result) bool, byDate bool) []row {
+// others, or all of them by date. It brings something: at most half of it is
+// films shown above, and the others of those are left out.
+func (f *finder) row(id, title string, items []listed, keep func(extension.Result) bool, byDate bool) []row {
 	type found struct {
 		it    extension.Result
 		local bool
 		e     entry
 	}
 	var list []found
-	here := map[string]bool{}
+	here := map[string]bool{} // films, and pages of the others
+	fresh := 0
 	for _, it := range items {
-		if keep != nil && !keep(it) {
+		if keep != nil && !keep(it.Result) {
 			continue
 		}
-		e, local := f.local(it)
-		switch {
-		case local && here[e.ID], !local && (it.InLibrary || it.External || f.once[it.Href]):
-			continue
-		case local:
-			here[e.ID] = true
+		e, where := f.local(it)
+		key := e.ID
+		if where == outside {
+			key = it.Href
 		}
-		list = append(list, found{it, local, e})
+		if where == unsure || here[key] || (where == outside && f.once[key]) {
+			continue
+		}
+		here[key] = true
+		if where == outside || !f.h.seen[e.ID] {
+			fresh++
+		}
+		list = append(list, found{it.Result, where == inLibrary, e})
 	}
 	if byDate {
 		sort.SliceStable(list, func(i, j int) bool { return list[i].it.Released < list[j].it.Released })
 	} else {
 		sort.SliceStable(list, func(i, j int) bool { return list[i].local && !list[j].local })
 	}
+	again := min(fresh, maxRow/2)
+	list = slices.DeleteFunc(list, func(l found) bool {
+		if !l.local || !f.h.seen[l.e.ID] {
+			return false
+		}
+		again--
+		return again < 0
+	})
 	if len(list) < minCinema {
 		return nil
 	}
 	line := row{ID: id, Title: title}
-	outside := false
+	missing := false
 	for _, l := range list[:min(len(list), maxRow)] {
 		var c card
 		if l.local {
 			c = f.h.r.cards(f.h.ctx, []entry{l.e})[0]
 			line.films = append(line.films, l.e)
 		} else {
-			c, outside = f.absent(l.it), true
+			c, missing = f.absent(l.it), true
 			f.once[l.it.Href] = true
 		}
 		if byDate {
@@ -183,7 +255,7 @@ func (f *finder) row(id, title string, items []extension.Result, keep func(exten
 		}
 		line.Cards = append(line.Cards, c)
 	}
-	if outside {
+	if missing {
 		f.rows++
 	}
 	return []row{line}
@@ -196,7 +268,7 @@ func (f *finder) suggested() []row {
 	line := row{ID: "suggestions", Title: "À découvrir, hors de votre bibliothèque"}
 	shuffled(line.ID, f.h.day, len(found), func(i, j int) { found[i], found[j] = found[j], found[i] })
 	for _, it := range found {
-		if _, local := f.local(it); local || it.External || f.once[it.Href] || len(line.Cards) == maxRow {
+		if _, where := f.local(listed{it, false}); where != outside || f.once[it.Href] || len(line.Cards) == maxRow {
 			continue
 		}
 		line.Cards = append(line.Cards, f.absent(it))
