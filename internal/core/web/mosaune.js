@@ -40,7 +40,9 @@ import { accorder } from "/noyau/accorder.js";
 //   [data-mosaune-adresse] : gardés dans l’historique, un retour les redemande.
 //
 // Positions : le défilement de la page et de ses rangées (celles qui ont un
-// identifiant) est gardé dans l’historique du navigateur. Revenir en arrière
+// identifiant) est gardé dans l’historique du navigateur, avec les réglages
+// qu’un script donne à un élément identifié (data-mosaune-garde, puis
+// l’événement « mosaune:garde »). Revenir en arrière
 // depuis une fiche retrouve la liste où on l’avait laissée. Un lien
 // [data-mosaune-retour] (« ← Films ») ramène à la dernière page de la rubrique
 // visitée dans cet onglet (celles qui portent [data-mosaune-pages]), à la
@@ -141,7 +143,9 @@ function noter() {
   const rangees = {};
   for (const r of document.querySelectorAll(".mosaune-rangee[id]")) if (r.scrollLeft > 0) rangees[r.id] = Math.round(r.scrollLeft);
   const y = Math.round(scrollY);
-  ecrire({ y, rangees });
+  let gardes; // absent sans réglage
+  for (const g of contenu()?.querySelectorAll("[data-mosaune-garde][id]") || []) if (g.dataset.mosauneGarde) (gardes ||= {})[g.id] = g.dataset.mosauneGarde;
+  ecrire({ y, rangees, gardes });
   if (!document.querySelector("[data-mosaune-pages]")) return;
   try {
     sessionStorage.setItem(CLE_POSITION, JSON.stringify({ url: location.href, y, rangees, vue: history.state.vue }));
@@ -155,6 +159,15 @@ function replacerRangees(etat) {
   }
 }
 
+// Avant « mosaune:page » : le script de la page trouve ses réglages en place.
+function rendreGardes(main, etat) {
+  for (const [id, valeur] of Object.entries(etat?.gardes || {})) {
+    const g = main?.querySelector(`#${CSS.escape(id)}`);
+    if (g) g.dataset.mosauneGarde = valeur;
+  }
+}
+
+document.addEventListener("mosaune:garde", noter);
 document.addEventListener("scroll", () => (minuteriePosition ||= setTimeout(noter, 250)), { capture: true, passive: true });
 // Avant de quitter la page : un clic peut suivre le défilement de près.
 document.addEventListener("click", noter, { capture: true });
@@ -600,6 +613,7 @@ async function installer(doc, neuf, etat, entree, moi) {
   neuf.style.width = `${place.width}px`;
   ancien.before(neuf); // d’abord dans la page : ses identifiants priment
   retours(neuf);
+  rendreGardes(neuf, etat);
   document.dispatchEvent(new CustomEvent("mosaune:page"));
   replacerRangees(etat);
   const pret = attend ? prete(neuf, etat) : null;
@@ -700,6 +714,7 @@ function reveler(main, etat) {
   const main = contenu();
   const etat = history.state;
   const vue = vueDe(main);
+  rendreGardes(main, etat);
   history.replaceState({ ...etat, mosaune: true, rang, vue, abandonnee: undefined }, "");
   if (main?.hasAttribute("data-mosaune-preparation")) {
     preparation = { main, etat, pret: prete(main, etat), focus: false };

@@ -58,6 +58,7 @@ type peopleTMDB struct {
 	searches atomic.Int32
 	mu       sync.Mutex
 	searched map[string]string
+	persons  map[string]string // answers by path, besides person502
 }
 
 func newPeopleFake(t *testing.T) (*fakeTMDB, *peopleTMDB) {
@@ -108,7 +109,14 @@ func newPeopleFake(t *testing.T) (*fakeTMDB, *peopleTMDB) {
 			}
 			_, _ = w.Write([]byte(person502))
 		default:
-			http.NotFound(w, r)
+			p.mu.Lock()
+			body := p.persons[r.URL.Path]
+			p.mu.Unlock()
+			if body == "" {
+				http.NotFound(w, r)
+				return
+			}
+			_, _ = w.Write([]byte(body))
 		}
 	}))
 	t.Cleanup(srv.Close)
@@ -268,13 +276,13 @@ func TestPeopleWhileTMDBIsDown(t *testing.T) {
 	// The film pages, already saved, still link the people.
 	has(t, element(t, run, "films/b"), `href="/x/films/personne/502"`)
 
-	// Back online: biography and the films of TMDB, the library's not
-	// repeated, the others leading to their page in Films.
+	// Back online: biography and every film, those of the library leading to
+	// their own page, the others to their page in Films.
 	p.down.Store(false)
 	_, online = personPage(t, run, "reference=502&en-ligne=1")
-	has(t, online, "Biographie d&#39;essai.", "Naissance : 1er mars 1970, Lyon", `href="/x/films/externe/999"`)
-	if strings.Contains(online, `href="/x/films/fiche/b"`) {
-		t.Fatal("film of the library repeated", online)
+	has(t, online, "Biographie d&#39;essai.", "Naissance : 1er mars 1970, Lyon", `href="/x/films/externe/999"`, `href="/x/films/fiche/b"`)
+	if strings.Contains(online, `href="/x/films/externe/102"`) {
+		t.Fatal("film of the library not recognised", online)
 	}
 	// Saved: the next page shows it at once, and keeps it if TMDB falls.
 	p.down.Store(true)

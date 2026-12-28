@@ -182,7 +182,7 @@ func (r *running) refresh() {
 	for i, f := range r.films {
 		c, ok := r.custom.Films[f.ID]
 		out[i] = apply(f, c, ok)
-		items[i] = extension.Item{ID: f.ID, Kind: extension.KindFilm, Title: out[i].Title, Year: out[i].Year, Path: "fiche/" + f.ID}
+		items[i] = extension.Item{ID: f.ID, Kind: extension.KindFilm, Title: out[i].Title, Year: out[i].Year, YearChosen: out[i].Custom, Path: "fiche/" + f.ID}
 		if out[i].SortTitle != out[i].Title {
 			items[i].SortTitle = out[i].SortTitle
 		}

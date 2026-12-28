@@ -190,6 +190,93 @@ async function remplir(el, debut) {
     else document.title = titre.textContent.trim();
   }
   await Promise.all([...page.querySelectorAll("[data-tmdb-personne-suite]")].map((suite) => completer(suite, debut + DELAI_FICHE)));
+  if (el.isConnected) for (const section of page.querySelectorAll("[data-tmdb-filmographie]")) filmographie(section, el);
+}
+
+// Filmographie d’une personne : ordre, filtres et longueur changent sur
+// place, sans rien demander. Toutes les lignes sont dans la page ; celles qui
+// ne sont pas montrées ne chargent pas leur affiche. Les réglages sont gardés
+// par le noyau avec la position de la page (data-mosaune-garde).
+const PREMIERS = 20;
+
+function filmographie(section, el) {
+  const liste = section.querySelector(".mosaune-chronologie");
+  const lignes = [...liste.children]; // les plus récents d’abord
+  const fonction = section.querySelector("[data-tmdb-fonction]");
+  const tri = section.querySelector("[data-tmdb-tri]");
+  const presents = section.querySelector("[data-tmdb-presents]");
+  const compte = section.querySelector("[data-tmdb-compte]");
+  const plus = section.querySelector("[data-tmdb-plus]");
+  const aucun = section.querySelector("[data-tmdb-aucun]");
+  // Les dates inconnues restent à la fin dans les deux sens ; à date égale,
+  // l’ordre des titres reste.
+  const anciens = [...lignes].sort((a, b) => {
+    const [x, y] = [a.dataset.date, b.dataset.date];
+    return x === y ? 0 : !x ? 1 : !y ? -1 : x < y ? -1 : 1;
+  });
+  const gardes = new URLSearchParams(el.dataset.mosauneGarde || "");
+  let montres = Math.min(Math.max(Number.parseInt(gardes.get("montres"), 10) || PREMIERS, PREMIERS), lignes.length);
+  let inverse = Boolean(tri) && gardes.get("tri") === "anciens";
+  let seuls = Boolean(presents) && gardes.has("presents");
+  if (fonction) {
+    const voulue = gardes.get("fonction") || "";
+    if ([...fonction.options].some((o) => o.value === voulue)) fonction.value = voulue;
+    fonction.dispatchEvent(new CustomEvent("mosaune:accorde"));
+  }
+  const films = (n) => `${n} film${n > 1 ? "s" : ""}`;
+
+  function montrer() {
+    const voulue = fonction?.value || "";
+    const ordre = inverse ? anciens : lignes;
+    const retenues = ordre.filter((l) => (!seuls || l.hasAttribute("data-present")) && (!voulue || l.dataset.fonctions.split("|").includes(voulue)));
+    const vues = new Set(retenues.slice(0, montres));
+    let annee = null;
+    for (const l of ordre) {
+      l.hidden = !vues.has(l);
+      if (l.hidden) continue;
+      const sienne = l.dataset.date.slice(0, 4);
+      l.toggleAttribute("data-repete", sienne === annee);
+      annee = sienne;
+    }
+    if (ordre.some((l, i) => liste.children[i] !== l)) liste.replaceChildren(...ordre);
+    compte.textContent = retenues.length === lignes.length ? films(lignes.length) : `${retenues.length} sur ${films(lignes.length)}`;
+    aucun.hidden = retenues.length > 0;
+    const reste = retenues.length - vues.size;
+    plus.hidden = reste === 0;
+    plus.firstElementChild.textContent = `Afficher davantage (${reste})`;
+    if (tri) {
+      tri.firstElementChild.textContent = inverse ? "↑" : "↓";
+      tri.lastElementChild.textContent = inverse ? "Plus anciens" : "Plus récents";
+    }
+    presents?.setAttribute("aria-pressed", String(seuls));
+    return retenues;
+  }
+
+  function changer() {
+    const retenues = montrer();
+    const g = new URLSearchParams();
+    if (montres > PREMIERS) g.set("montres", String(montres));
+    if (inverse) g.set("tri", "anciens");
+    if (seuls) g.set("presents", "");
+    if (fonction?.value) g.set("fonction", fonction.value);
+    el.dataset.mosauneGarde = g.toString();
+    document.dispatchEvent(new CustomEvent("mosaune:garde"));
+    return retenues;
+  }
+
+  // Une affiche introuvable, ou hors ligne : la jaquette du thème reste.
+  liste.addEventListener("error", (ev) => ev.target instanceof HTMLImageElement && ev.target.remove(), true);
+  tri?.addEventListener("click", () => ((inverse = !inverse), changer()));
+  presents?.addEventListener("click", () => ((seuls = !seuls), changer()));
+  fonction?.addEventListener("change", changer);
+  // De plus en plus de lignes à la fois : une longue carrière se parcourt en
+  // quelques clics.
+  plus.firstElementChild.addEventListener("click", () => {
+    const avant = montres;
+    montres *= 2;
+    changer()[avant]?.querySelector("a").focus({ preventScroll: true });
+  });
+  montrer();
 }
 
 // Page d’une personne : après les films de la bibliothèque, ce que TMDB sait
@@ -215,7 +302,10 @@ async function completer(suite, fin) {
   recu.replaceChildren(...noeuds(texte));
   for (const morceau of recu.querySelectorAll("[data-tmdb-personne-place]")) {
     const cible = pageDe(suite).querySelector(`[data-tmdb-personne-cible="${CSS.escape(morceau.dataset.tmdbPersonnePlace)}"]`);
-    if (cible) cible.replaceChildren(...morceau.childNodes);
+    if (cible) {
+      cible.replaceChildren(...morceau.childNodes);
+      if (cible.textContent.trim()) cible.hidden = false;
+    }
     morceau.remove();
   }
   suite.replaceChildren(...recu.childNodes);

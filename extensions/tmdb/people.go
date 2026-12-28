@@ -82,6 +82,8 @@ type creditStore struct {
 	// live: films remembered since the start, from TMDB or from their saved
 	// details; the others come from the summary.
 	live map[int]bool
+	// changes counts the changes of films, for peopleState.
+	changes uint64
 }
 
 // init is called with the write lock held.
@@ -105,6 +107,7 @@ func (s *creditStore) forget(film int) {
 		delete(s.facts, film)
 		delete(s.fetched, film)
 		s.dirty = true
+		s.changes++
 	}
 }
 
@@ -151,6 +154,7 @@ func (s *creditStore) remember(d *Details) {
 	// The same answer of TMDB, seen again at each view of the film.
 	if at, ok := s.fetched[d.ID]; !ok || at.IsZero() || !at.Equal(d.fetched) {
 		s.dirty = true
+		s.changes++
 	}
 	s.films[d.ID], s.facts[d.ID], s.fetched[d.ID] = list, factsOf(d), d.fetched
 	for _, sg := range d.Recommendations.Results {
@@ -165,6 +169,18 @@ const clockMargin = 5 * time.Minute
 // every answer out until then.
 func olderThan(a, known time.Time) bool {
 	return known.After(a) && !known.After(time.Now().Add(clockMargin))
+}
+
+func (s *creditStore) version() uint64 {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	return s.changes
+}
+
+func (s *creditStore) released(film int) string {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	return s.facts[film].Released
 }
 
 func (s *creditStore) get(film int) ([]credit, bool) {
@@ -191,6 +207,7 @@ func (r *running) creditsOf(film int) []credit {
 
 // libraryFilm is a film of the library a person took part in.
 type libraryFilm struct {
+	TMDB  int
 	Entry extension.Entry
 	Roles []string
 	Cast  bool
@@ -203,36 +220,51 @@ type personInLibrary struct {
 	Acts        bool // plays in at least one film of the library
 }
 
+// sort puts the most recent films first.
+func (p *personInLibrary) sort() {
+	sort.SliceStable(p.Films, func(i, j int) bool {
+		a, b := p.Films[i].Entry, p.Films[j].Entry
+		if a.Year != b.Year {
+			return a.Year > b.Year
+		}
+		return a.Title < b.Title
+	})
+}
+
 // people gathers, from the films of the library with a confirmed match, the
 // people of their credits. A film matched only by title and year is left
 // out, as everywhere a page could otherwise be given to the wrong film.
 func (r *running) people() map[int]*personInLibrary {
 	byID, _ := r.library()
+	return r.gather(byID, 0)
+}
+
+// gather is people for one person, or everyone with 0: the page of a person
+// does not pay for the thousands of others.
+func (r *running) gather(byID map[int]extension.Entry, only int) map[int]*personInLibrary {
 	out := map[int]*personInLibrary{}
 	who := map[int]*identity{}
 	for film, e := range byID {
 		for _, c := range r.creditsOf(film) {
+			if only != 0 && c.Person != only {
+				continue
+			}
 			p := out[c.Person]
 			if p == nil {
 				p = &personInLibrary{}
 				out[c.Person], who[c.Person] = p, &identity{}
 			}
 			who[c.Person].add(c)
-			var f *libraryFilm
-			for i := range p.Films {
-				if p.Films[i].Entry.Ref == e.Ref {
-					f = &p.Films[i]
-				}
+			// The credits of a film follow each other.
+			if n := len(p.Films); n == 0 || p.Films[n-1].TMDB != film {
+				p.Films = append(p.Films, libraryFilm{TMDB: film, Entry: e})
 			}
-			if f == nil {
-				p.Films = append(p.Films, libraryFilm{Entry: e})
-				f = &p.Films[len(p.Films)-1]
-			}
+			f := &p.Films[len(p.Films)-1]
 			role := c.Role
 			if c.Cast {
 				f.Cast, p.Acts = true, true
 				if role == "" {
-					role = "Interprétation"
+					role = castRole
 				}
 			}
 			if !contains(f.Roles, role) {
@@ -242,13 +274,7 @@ func (r *running) people() map[int]*personInLibrary {
 	}
 	for id, p := range out {
 		p.Name, p.Photo = who[id].name.Name, who[id].photo.Photo
-		sort.SliceStable(p.Films, func(i, j int) bool {
-			a, b := p.Films[i].Entry, p.Films[j].Entry
-			if a.Year != b.Year {
-				return a.Year > b.Year
-			}
-			return a.Title < b.Title
-		})
+		p.sort()
 	}
 	return out
 }
@@ -268,6 +294,7 @@ type publisher struct {
 	mu        sync.Mutex
 	last      string
 	portraits map[int]string // portrait of each actor published
+	state     uint64         // peopleState of what was published
 }
 
 // publishPeople puts in the kernel's index the actors of the films of the
@@ -281,10 +308,13 @@ func (r *running) publishPeople() {
 	r.pub.mu.Lock()
 	defer r.pub.mu.Unlock()
 	pages := r.personPages()
+	byID, _ := r.library()
+	// Read before the credits: a change meanwhile is published again.
+	r.pub.state = r.peopleState(byID)
 	var items []extension.Item
 	portraits := map[int]string{}
 	if pages != "" {
-		for id, p := range r.people() {
+		for id, p := range r.gather(byID, 0) {
 			if !p.Acts {
 				continue
 			}
@@ -311,6 +341,17 @@ func (r *running) publishPeople() {
 	r.env.Catalog.Publish(items)
 }
 
+// followPeople publishes the actors again only if the library or the credits
+// changed since the last time.
+func (r *running) followPeople(byID map[int]extension.Entry) {
+	r.pub.mu.Lock()
+	same := r.pub.state == r.peopleState(byID)
+	r.pub.mu.Unlock()
+	if !same {
+		r.publishPeople()
+	}
+}
+
 // portrait is the image of an actor of the index (Illustrator).
 func (r *running) portrait(e extension.Entry) string {
 	id, err := strconv.Atoi(strings.TrimPrefix(e.ID, "p"))
@@ -331,9 +372,10 @@ func (r *running) portrait(e extension.Entry) string {
 const (
 	peopleDir = "personnes"
 	personTTL = 7 * 24 * time.Hour
-	// personFormat 2 keeps the portraits TMDB offers (0.14.0); a page of
-	// format 1 is still shown, and asked again as soon as TMDB can be.
-	personFormat = 2
+	// personFormat 2 keeps the portraits TMDB offers (0.14.0); 3 keeps every
+	// film once with all the roles (0.16.0). A page of a former format is
+	// still shown, and asked again as soon as TMDB can be.
+	personFormat = 3
 )
 
 type cachedPerson struct {
@@ -355,8 +397,11 @@ func (r *running) readPerson(id int) (cachedPerson, bool) {
 		return cachedPerson{}, false
 	}
 	var c cachedPerson
-	if json.Unmarshal(raw, &c) != nil || (c.Format != 1 && c.Format != personFormat) || c.Person == nil || c.Person.ID != id {
+	if json.Unmarshal(raw, &c) != nil || c.Format < 1 || c.Format > personFormat || c.Person == nil || c.Person.ID != id {
 		return cachedPerson{}, false
+	}
+	if c.Format < 3 {
+		c.Person.formerFilms()
 	}
 	return c, true
 }
@@ -366,6 +411,12 @@ func (r *running) readPerson(id int) (cachedPerson, bool) {
 // load for the key.
 func (r *running) loadPerson(ctx context.Context, id int) (*Person, string, error) {
 	saved, ok := r.readPerson(id)
+	return r.loadPersonFrom(ctx, id, saved, ok)
+}
+
+// loadPersonFrom is loadPerson with the saved page already read; ok: there is
+// one.
+func (r *running) loadPersonFrom(ctx context.Context, id int, saved cachedPerson, ok bool) (*Person, string, error) {
 	now := time.Now()
 	if ok && saved.fresh(now) {
 		return saved.Person, "", nil
@@ -382,6 +433,10 @@ func (r *running) loadPerson(ctx context.Context, id int) (*Person, string, erro
 	fetched, err := r.client.person(c, *s.key, id)
 	if err == nil {
 		answered()
+		if len(fetched.Films) > maxPersonFilms {
+			owned := fetched.place(r.library())
+			fetched.limitFilms(maxPersonFilms, func(id int) bool { _, ok := owned[id]; return ok })
+		}
 		accepted := false
 		if raw, jerr := json.Marshal(cachedPerson{Format: personFormat, Fetched: now.UTC(), Person: &fetched}); jerr == nil {
 			accepted = r.saveNewer(s.rev, peopleDir, personName(id), raw, now, func() time.Time {
@@ -456,7 +511,7 @@ type onlineView struct {
 	Died      string
 	Place     string
 	Biography string
-	Others    []suggested // films of TMDB, those of the library first
+	Films     *filmography
 }
 
 // personFilm is a film of the library in a person's page: the characters
@@ -481,39 +536,15 @@ func (r *running) personDetails(w http.ResponseWriter, req *http.Request) {
 		return
 	}
 	ctx := req.Context()
-	everyone := r.people()
+	byID, loose := r.library()
 	v := personView{ID: id}
-	if p := everyone[id]; p != nil {
-		v.Name, v.Portrait = p.Name, p.Photo
-		var jobs []string
-		for _, f := range p.Films {
-			pf := personFilm{Title: f.Entry.Title, Href: f.Entry.Href, Tint: teinte(f.Entry.ID)}
-			if f.Entry.Year != 0 {
-				pf.Year = strconv.Itoa(f.Entry.Year)
-			}
-			pf.Image = r.Image(ctx, f.Entry)
-			for _, role := range f.Roles {
-				job := role
-				if f.Cast && !isJobGroup(role) {
-					job = "Interprétation"
-					if role != "Interprétation" {
-						pf.Characters = append(pf.Characters, role)
-					} else {
-						pf.Jobs = append(pf.Jobs, role)
-					}
-				} else {
-					pf.Jobs = append(pf.Jobs, role)
-				}
-				if !contains(jobs, job) {
-					jobs = append(jobs, job)
-				}
-			}
-			v.Library = append(v.Library, pf)
-		}
-		v.Jobs = strings.Join(jobs, " · ")
-	} else if n, photo := r.knownPerson(id); n != "" {
-		// Met in a film outside the library.
-		v.Name, v.Portrait = n, photo
+	inLibrary := r.gather(byID, id)[id]
+	if inLibrary != nil {
+		v.Name, v.Portrait = inLibrary.Name, inLibrary.Photo
+	} else {
+		inLibrary = &personInLibrary{}
+		// Perhaps met in a film outside the library.
+		v.Name, v.Portrait = r.knownPerson(id)
 	}
 	if q.Get("en-ligne") == "1" {
 		v.Online = true
@@ -527,13 +558,22 @@ func (r *running) personDetails(w http.ResponseWriter, req *http.Request) {
 		tmdbPerson = c.Person
 	}
 	if (saved && c.fresh(time.Now())) || v.Online || v.Name == "" {
-		p, note, err := r.loadPerson(ctx, id)
+		p, note, err := r.loadPersonFrom(ctx, id, c, saved)
 		if ctx.Err() != nil {
 			return
 		}
-		v.TMDB = r.online(p, note, err, v.Library)
+		if !saved || !c.fresh(time.Now()) {
+			// The library may have changed while TMDB answered.
+			byID, loose = r.library()
+			if inLibrary = r.gather(byID, id)[id]; inLibrary == nil {
+				inLibrary = &personInLibrary{}
+			}
+		}
+		v.TMDB = r.online(p, note, err)
 		if p != nil {
 			tmdbPerson = p
+			inLibrary.addCredits(p, byID)
+			v.TMDB.Films = r.filmographyOf(ctx, p, inLibrary.Films, byID, loose)
 			if v.Name == "" {
 				v.Name = strings.TrimSpace(p.Name)
 			}
@@ -548,6 +588,7 @@ func (r *running) personDetails(w http.ResponseWriter, req *http.Request) {
 	} else {
 		v.Later = "personnes/fiche?reference=" + strconv.Itoa(id) + "&en-ligne=1"
 	}
+	v.Library, v.Jobs = r.libraryFilms(ctx, inLibrary.Films)
 	// The user's changes go before TMDB's name and portrait.
 	custom, revision, _ := r.custom.get(id)
 	sp := r.showPerson(id, v.Name, v.Portrait)
@@ -556,8 +597,32 @@ func (r *running) personDetails(w http.ResponseWriter, req *http.Request) {
 		v.Portraits = portraitsOf(tmdbPerson, custom.Portrait)
 	}
 	// The index follows what was just read.
-	r.publishPeople()
+	r.followPeople(byID)
 	r.personFragment(w, http.StatusOK, v)
+}
+
+// libraryFilms are the films of the library as the page shows them, and the
+// kinds of participation in them.
+func (r *running) libraryFilms(ctx context.Context, films []libraryFilm) ([]personFilm, string) {
+	var out []personFilm
+	var kinds []string
+	for _, f := range films {
+		pf := personFilm{Title: f.Entry.Title, Href: f.Entry.Href, Tint: teinte(f.Entry.ID), Image: r.Image(ctx, f.Entry)}
+		if f.Entry.Year != 0 {
+			pf.Year = strconv.Itoa(f.Entry.Year)
+		}
+		pf.Characters, pf.Jobs = splitRoles(f.Roles, f.Cast)
+		if f.Cast && !contains(kinds, castRole) {
+			kinds = append(kinds, castRole)
+		}
+		for _, job := range pf.Jobs {
+			if !contains(kinds, job) {
+				kinds = append(kinds, job)
+			}
+		}
+		out = append(out, pf)
+	}
+	return out, strings.Join(kinds, " · ")
 }
 
 // portraitsOf lists the portraits TMDB offers for p, TMDB's own first, the
@@ -602,9 +667,8 @@ func (r *running) knownPerson(id int) (name, photo string) {
 	return who.name.Name, who.photo.Photo
 }
 
-// online is the part of the page that comes from TMDB: its films, those of
-// the library not listed above first.
-func (r *running) online(p *Person, note string, err error, listed []personFilm) *onlineView {
+// online is the part of the page that comes from TMDB, without the films.
+func (r *running) online(p *Person, note string, err error) *onlineView {
 	if err != nil {
 		msg := "Informations TMDB indisponibles : " + err.Error()
 		switch {
@@ -617,41 +681,6 @@ func (r *running) online(p *Person, note string, err error, listed []personFilm)
 	}
 	o := &onlineView{Note: note, Biography: cleanBiography(p.Biography), Place: strings.TrimSpace(p.Birthplace)}
 	o.Born, o.Died = frenchDate(p.Birthday), frenchDate(p.Deathday)
-	shown := map[string]bool{}
-	for _, f := range listed {
-		shown[f.Href] = true
-	}
-	var all []PersonFilm
-	seen := map[int]bool{}
-	for _, f := range append(append([]PersonFilm{}, p.Credits.Cast...), p.Credits.Crew...) {
-		if !seen[f.ID] {
-			seen[f.ID] = true
-			all = append(all, f)
-		}
-	}
-	films := make([]tmdbFilm, 0, len(all))
-	for _, f := range all {
-		films = append(films, tmdbFilm{ID: f.ID, Title: f.Title, Original: f.OriginalTitle, Year: yearOf(f.ReleaseDate)})
-	}
-	byID, loose := r.library()
-	placed := placeAll(byID, loose, films)
-	var present, absent []suggested
-	for _, f := range all {
-		sv := suggested{ID: f.ID, Title: f.Title, Tint: f.ID % 6, Year: yearOf(f.ReleaseDate)}
-		if file := strings.TrimPrefix(f.PosterPath, "/"); file != "" {
-			sv.Poster = "affiche/w342/" + file
-		}
-		if e, ok := placed[f.ID]; ok {
-			if shown[e.Href] {
-				continue
-			}
-			sv.Present, sv.Href = true, e.Href
-			present = append(present, sv)
-		} else {
-			absent = append(absent, sv)
-		}
-	}
-	o.Others = append(present, absent...)
 	return o
 }
 
@@ -747,24 +776,69 @@ var personTemplate = template.Must(template.New("person").Funcs(fragmentFuncs).P
 {{- with .Note}}
 <p class="mosaune-discret tmdb-message">{{.}}</p>
 {{- end}}
-{{- with .Others}}
-<section class="mosaune-section" aria-labelledby="tmdb-filmographie">
-<h2 id="tmdb-filmographie">Filmographie sur TMDB</h2>
-<ul class="mosaune-rangee mosaune-rangee-affiches">
-{{- range .}}
-<li class="mosaune-suggestion"{{if .Present}} data-present{{else}} data-absent{{end}}><a class="mosaune-carte" {{if .Present}}href="{{.Href}}"{{else if $.Films}}href="{{$.Films}}{{.ID}}"{{else}}href="https://www.themoviedb.org/movie/{{.ID}}" target="_blank" rel="noopener noreferrer"{{end}}><span class="mosaune-jaquette" data-teinte="{{.Tint}}">{{if .Poster}}<img src="{{$.Prefix}}{{.Poster}}" alt="" width="342" height="513" loading="lazy">{{else}}<span aria-hidden="true">{{.Title}}</span>{{end}}</span><span class="mosaune-carte-titre">{{.Title}}</span>{{with .Year}}<span class="mosaune-carte-annee">{{.}}</span>{{end}}<span class="mosaune-suggestion-etat"{{if .Present}} data-icone="present"{{end}}>{{if .Present}}Dans la bibliothèque{{else}}Pas dans la bibliothèque{{end}}</span></a></li>
+{{- with .Films}}{{if .Films}}
+<section class="mosaune-section" aria-labelledby="tmdb-filmographie" data-tmdb-filmographie>
+<div class="mosaune-chronologie-tete">
+<h2 id="tmdb-filmographie">Filmographie <small class="mosaune-chronologie-compte" role="status" data-tmdb-compte>{{len .Films}} film{{if gt (len .Films) 1}}s{{end}}</small></h2>
+{{- if gt (len .Films) 1}}
+<div class="mosaune-chronologie-commandes">
+{{- if .Roles}}
+<select data-mosaune-deroulant data-tmdb-fonction aria-label="Participation">
+<option value="">Toutes les participations</option>
+{{- range .Roles}}
+<option value="{{.Name}}" data-nombre="{{.Count}}">{{.Name}} ({{.Count}})</option>
+{{- end}}
+</select>
+{{- end}}
+<button type="button" class="mosaune-bouton" data-tmdb-tri title="Inverser l’ordre"><span aria-hidden="true">↓</span> <span>Plus récents</span></button>
+{{- if .Mixed}}
+<button type="button" class="mosaune-bouton" data-tmdb-presents data-icone="present" aria-pressed="false">Dans ma bibliothèque</button>
+{{- end}}
+</div>
+{{- end}}
+</div>
+<ul class="mosaune-chronologie">
+{{- range .Films}}
+<li data-date="{{.Date}}" data-fonctions="{{.Groups}}"{{if .Href}} data-present{{end}}{{if .Repeated}} data-repete{{end}}{{if .Hidden}} hidden{{end}}><a class="mosaune-chronologie-ligne" {{if .Href}}href="{{.Href}}"{{else if $.Films}}href="{{$.Films}}{{.ID}}"{{else}}href="https://www.themoviedb.org/movie/{{.ID}}" target="_blank" rel="noopener noreferrer"{{end}}><span class="mosaune-chronologie-annee">{{if .Year}}{{.Year}}{{else}}<span aria-hidden="true">—</span><span class="mosaune-invisible">Date inconnue</span>{{end}}</span><span class="mosaune-jaquette" data-teinte="{{.Tint}}">{{if .Image}}<img src="{{.Image}}" alt="" width="92" height="138" loading="lazy">{{end}}</span><span class="mosaune-chronologie-titre">{{.Title}}{{with .Upcoming}}<small>{{.}}</small>{{end}}</span><span class="mosaune-chronologie-role">{{range $i, $c := .Characters}}{{if $i}} / {{end}}{{$c}}{{end}}{{range .Jobs}} <span class="mosaune-chronologie-fonction">{{.}}</span>{{end}}</span>{{if .Href}}<span class="mosaune-chronologie-etat" data-icone="present"><span>Bibliothèque</span></span>{{end}}</a></li>
 {{- end}}
 </ul>
-</section>
+<p class="mosaune-discret" data-tmdb-aucun hidden>Aucun film avec ces réglages.</p>
+<p class="mosaune-suite" data-tmdb-plus{{if le (len .Films) 20}} hidden{{end}}><button type="button" class="mosaune-bouton">Afficher davantage</button></p>
+{{- if .Limit}}
+<p class="mosaune-discret">Les {{len .Films}} films les plus connus sur {{.Total}}, ceux de la bibliothèque d’abord.</p>
+{{- else if .Partial}}
+<p class="mosaune-discret">Filmographie incomplète, complétée à la prochaine réponse de TMDB.</p>
 {{- end}}
+</section>
+{{- end}}{{- end}}
 {{- end}}
 {{- end}}
 <p class="mosaune-source"><a href="https://www.themoviedb.org/person/{{.ID}}" target="_blank" rel="noopener noreferrer" data-icone="lien">Voir sur TMDB</a></p>
 {{attribution}}
 {{- end}}
+{{- define "fonctions"}}{{.Jobs}}{{if and .Jobs .TMDBName}} · {{end}}{{end}}
+{{- define "compte"}}{{with .Library}}{{len .}} film{{if gt (len .) 1}}s{{end}} dans la bibliothèque{{end}}{{end}}
+{{- define "bibliotheque"}}
+{{- if .Library}}
+<ul id="personne-films" class="mosaune-rangee mosaune-rangee-affiches">
+{{- range .Library}}
+<li class="mosaune-suggestion"><a class="mosaune-carte" href="{{.Href}}"><span class="mosaune-jaquette" data-teinte="{{.Tint}}">{{if .Image}}<img src="{{.Image}}" alt="" loading="lazy">{{else}}<span aria-hidden="true">{{.Title}}</span>{{end}}</span><span class="mosaune-carte-sous"><span class="mosaune-carte-titre">{{.Title}}</span>{{with .Year}}<span class="mosaune-carte-annee">{{.}}</span>{{end}}</span>
+{{- range .Characters}}<span class="mosaune-invisible">Personnage : </span><span class="mosaune-carte-personnage">{{.}}</span>{{end}}
+{{- with .Jobs}}<span class="mosaune-invisible">Fonctions : </span><ul class="mosaune-carte-fonctions">{{range .}}<li>{{.}}</li>{{end}}</ul>{{end}}</a></li>
+{{- end}}
+</ul>
+{{- else}}
+<p class="mosaune-discret">Aucun film de la bibliothèque avec cette personne n’est encore connu.</p>
+{{- end}}
+{{- end}}
 {{- define "tmdb"}}
 <div data-tmdb-personne-place="biographie">{{template "tmdb-bio" .}}</div>
 <div data-tmdb-personne-place="portraits">{{template "portraits" .}}</div>
+{{- if not .TMDB.Message}}
+<div data-tmdb-personne-place="fonctions">{{template "fonctions" .}}</div>
+<div data-tmdb-personne-place="compte">{{template "compte" .}}</div>
+<div data-tmdb-personne-place="bibliotheque">{{template "bibliotheque" .}}</div>
+{{- end}}
 {{- template "tmdb-reste" .}}
 {{- end}}
 {{- if .Message}}
@@ -775,11 +849,11 @@ var personTemplate = template.Must(template.New("person").Funcs(fragmentFuncs).P
 <div data-mosaune-place="affiche"><img src="{{$.Prefix}}affiche/h632/{{trimSlash .}}" alt="Portrait de {{$.Name}}" width="342" height="513"></div>
 {{- end}}
 <div data-mosaune-place="titre">{{.Name}}</div>
-{{- if or .Jobs .TMDBName}}
-<div data-mosaune-place="sous-titre">{{.Jobs}}{{if and .Jobs .TMDBName}} · {{end}}{{with .TMDBName}}<span class="mosaune-fiche-provenance">Sur TMDB : {{.}}</span>{{end}}</div>
+{{- if or .Jobs .TMDBName .Later}}
+<div data-mosaune-place="sous-titre"><span data-tmdb-personne-cible="fonctions">{{template "fonctions" .}}</span>{{with .TMDBName}}<span class="mosaune-fiche-provenance">Sur TMDB : {{.}}</span>{{end}}</div>
 {{- end}}
 <ul data-mosaune-place="meta">
-{{- if .Library}}<li>{{len .Library}} film{{if gt (len .Library) 1}}s{{end}} dans la bibliothèque</li>{{end}}
+{{- if or .Library .Later}}<li data-tmdb-personne-cible="compte"{{if not .Library}} hidden{{end}}>{{template "compte" .}}</li>{{end}}
 </ul>
 <div id="personne-biographie" class="mosaune-biographie mosaune-repliable" data-tmdb-personne-cible="biographie">{{if not .Later}}{{template "tmdb-bio" .}}{{end}}</div>
 <div data-mosaune-place="onglets">
@@ -813,17 +887,7 @@ var personTemplate = template.Must(template.New("person").Funcs(fragmentFuncs).P
 <div data-mosaune-place="suite">
 <section class="mosaune-section" aria-labelledby="personne-bibliotheque">
 <h2 id="personne-bibliotheque">Dans la bibliothèque</h2>
-{{- if .Library}}
-<ul id="personne-films" class="mosaune-grille">
-{{- range .Library}}
-<li><a class="mosaune-carte" href="{{.Href}}"><span class="mosaune-jaquette" data-teinte="{{.Tint}}">{{if .Image}}<img src="{{.Image}}" alt="" loading="lazy">{{else}}<span aria-hidden="true">{{.Title}}</span>{{end}}</span><span class="mosaune-carte-sous"><span class="mosaune-carte-titre">{{.Title}}</span>{{with .Year}}<span class="mosaune-carte-annee">{{.}}</span>{{end}}</span>
-{{- range .Characters}}<span class="mosaune-invisible">Personnage : </span><span class="mosaune-carte-personnage">{{.}}</span>{{end}}
-{{- with .Jobs}}<span class="mosaune-invisible">Fonctions : </span><ul class="mosaune-carte-fonctions">{{range .}}<li>{{.}}</li>{{end}}</ul>{{end}}</a></li>
-{{- end}}
-</ul>
-{{- else}}
-<p class="mosaune-discret">Aucun film de la bibliothèque avec cette personne n’est encore connu.</p>
-{{- end}}
+<div data-tmdb-personne-cible="bibliotheque">{{template "bibliotheque" .}}</div>
 </section>
 {{- if .Later}}
 <div data-tmdb-personne-suite data-adresse="{{.Prefix}}{{.Later}}"><span class="mosaune-attente" data-mosaune-attente role="status"><span class="mosaune-invisible">Chargement des informations TMDB…</span></span></div>

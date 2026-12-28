@@ -9,7 +9,6 @@ import (
 	"net/http"
 	"net/url"
 	"regexp"
-	"sort"
 	"strings"
 	"sync"
 	"time"
@@ -371,10 +370,16 @@ type Person struct {
 	Birthplace  string `json:"place_of_birth"`
 	ProfilePath string `json:"profile_path"`
 	Department  string `json:"known_for_department"`
-	Credits     struct {
+	// Credits as TMDB gives them, and as the pages saved before format 3
+	// keep them; then grouped in Films, and dropped.
+	Credits struct {
 		Cast []PersonFilm `json:"cast"`
 		Crew []PersonFilm `json:"crew"`
-	} `json:"movie_credits"`
+	} `json:"movie_credits,omitzero"`
+	// Films, each once with all the roles. FilmsTotal is their number before
+	// limitFilms, or unknownTotal.
+	Films      []PersonCredit `json:"mosaune_films,omitempty"`
+	FilmsTotal int            `json:"mosaune_films_total,omitempty"`
 	// Portraits offered in the edit window of the person, TMDB's order
 	// (best rated first).
 	Images struct {
@@ -395,9 +400,7 @@ type PersonFilm struct {
 	Popularity    float64 `json:"popularity,omitempty"`
 }
 
-const maxPersonFilms = 40 // films of a person kept, in each list
-
-// person fetches what the page of a person shows.
+// person fetches what the page of a person shows, with every film.
 func (c *client) person(ctx context.Context, key Key, id int) (Person, error) {
 	var p Person
 	params := url.Values{"language": {language}, "append_to_response": {"movie_credits,images"}}
@@ -411,27 +414,12 @@ func (c *client) person(ctx context.Context, key Key, id int) (Person, error) {
 	return p, nil
 }
 
-// trimPerson keeps the films the page can show, the most popular first, so
-// that the cache stays small.
+// trimPerson keeps what the page can show, so that the cache stays small.
 func trimPerson(p *Person) {
 	p.ProfilePath = imagePath(p.ProfilePath)
-	keep := func(list []PersonFilm, crew bool) []PersonFilm {
-		kept := []PersonFilm{}
-		for _, f := range list {
-			if f.ID <= 0 || f.ID > maxTMDBID || strings.TrimSpace(f.Title) == "" || (crew && crewJobs[f.Job] == "") {
-				continue
-			}
-			f.PosterPath = imagePath(f.PosterPath)
-			kept = append(kept, f)
-		}
-		sort.SliceStable(kept, func(i, j int) bool { return kept[i].Popularity > kept[j].Popularity })
-		if len(kept) > maxPersonFilms {
-			kept = kept[:maxPersonFilms]
-		}
-		return kept
-	}
-	p.Credits.Cast = keep(p.Credits.Cast, false)
-	p.Credits.Crew = keep(p.Credits.Crew, true)
+	p.Films = gatherFilms(p.Credits.Cast, p.Credits.Crew)
+	p.FilmsTotal = len(p.Films)
+	p.Credits.Cast, p.Credits.Crew = nil, nil
 	profiles := []Image{}
 	for _, im := range p.Images.Profiles {
 		if im.FilePath = imagePath(im.FilePath); im.FilePath != "" && len(profiles) < maxImages {
@@ -542,8 +530,8 @@ func imagePath(p string) string {
 // same names and sizes on TMDB's image server.
 var (
 	posterFile = regexp.MustCompile(`^[A-Za-z0-9_-]{1,64}\.(jpg|png)$`)
-	// h632: portraits on the page of a person.
-	posterSizes = map[string]bool{"w185": true, "w300": true, "w342": true, "w500": true, "w780": true, "h632": true}
+	// h632: portraits on the page of a person; w92: lines of a filmography.
+	posterSizes = map[string]bool{"w92": true, "w185": true, "w300": true, "w342": true, "w500": true, "w780": true, "h632": true}
 )
 
 // poster downloads a poster image. Images need no key.

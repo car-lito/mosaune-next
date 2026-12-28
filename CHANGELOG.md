@@ -1,5 +1,16 @@
 # Historique
 
+## Non publié — 0.16.0, lot 1 : filmographies
+
+Les pages de personnes enregistrées passent au format 3. Les anciennes restent lues et affichées, puis sont redemandées une fois à TMDB, à l’ouverture de la page. Retour arrière possible vers la 0.15.3 : elle ignore ces pages et les redemande ; les noms et portraits choisis ne changent pas.
+
+- **Filmographie** : tous les films d’une personne en une liste chronologique, films de la bibliothèque compris, au lieu des 40 plus connus. Chaque film une seule fois, avec tous ses personnages et fonctions. Ordre réversible, filtre par participation, filtre « Dans ma bibliothèque » ; chacun n’apparaît que s’il est utile. Films à venir annoncés, dates inconnues à la fin.
+- **Limite** : 600 films par personne, ceux de la bibliothèque d’abord, puis les plus connus ; la page le dit.
+- **Dans la bibliothèque** : en carrousel, complété par les films où la personne est loin dans la distribution.
+- **Retour depuis une fiche** : ordre, filtres, nombre de films affichés et position sont retrouvés.
+- **Performance** : la page d’une personne ne calcule plus qu’elle, au lieu de toutes les personnes de la bibliothèque. Trier et filtrer ne demande rien, ni à Mosaune ni à TMDB.
+- **Contrat** : `Item.YearChosen`, attribut `data-mosaune-garde`, événement `mosaune:garde`, classes `mosaune-chronologie`.
+
 ## 0.15.3 — navigation continue et écran de chargement
 
 Aucun format de données ne change. Le réglage du pays garde un champ de plus, ignoré par la 0.15.2 ; retour arrière possible.

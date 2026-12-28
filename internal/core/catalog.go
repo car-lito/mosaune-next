@@ -128,7 +128,7 @@ func (c *catalog) presenceOf(ref string) string {
 // itemVersion sums up what an item says: it changes with any of its fields.
 func itemVersion(it extension.Item) string {
 	h := fnv.New64a()
-	for _, part := range append([]string{it.ID, it.Kind, it.Title, strconv.Itoa(it.Year), it.Path, it.Page, it.SortTitle}, it.Other...) {
+	for _, part := range append([]string{it.ID, it.Kind, it.Title, strconv.Itoa(it.Year), strconv.FormatBool(it.YearChosen), it.Path, it.Page, it.SortTitle}, it.Other...) {
 		h.Write([]byte(part))
 		h.Write([]byte{0})
 	}

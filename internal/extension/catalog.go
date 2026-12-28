@@ -29,6 +29,9 @@ type Item struct {
 	// sorted by family name, a film without its number…); "" sorts by Title.
 	SortTitle string
 	Year      int // 0 when unknown
+	// YearChosen: Year was set by the user, even to 0 (unknown); a source of
+	// details does not put its own in its place.
+	YearChosen bool
 	// Other titles the search also finds, for example the title read from
 	// the folder when the user changed it.
 	Other []string
