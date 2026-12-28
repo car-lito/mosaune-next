@@ -1,6 +1,6 @@
 # Historique
 
-## 0.15.3 — navigation continue et écran de chargement (en préparation)
+## 0.15.3 — navigation continue et écran de chargement
 
 Aucun format de données ne change. Le réglage du pays garde un champ de plus, ignoré par la 0.15.2 ; retour arrière possible.
 

@@ -50,6 +50,20 @@ L’accueil affiche le fuseau utilisé. Sans `TZ`, c’est UTC. Un nom inconnu e
 
 Le fichier `instance.json` reste lisible par toutes les versions. Plus tard, quand Mosaune aura une vraie base de données, le retour arrière devra être vérifié séparément pour chaque changement de format.
 
+## Version 0.15.3 : navigation continue et fuseau horaire
+
+Passer à `0.15.3`. Même volume, aucun format ne change. Ajouter la variable `TZ` (voir [Fuseau horaire](#fuseau-horaire)). Retour arrière possible vers `0.15.2`.
+
+1. **Version.** L’accueil affiche `0.15.3` et le fuseau choisi ; « Démarrage précédent » donne `0.15.2`. Films et TMDB sont toujours installés et en marche.
+2. **Navigation.** Passer d’Accueil à Films, à une fiche, puis revenir : la barre latérale ne clignote pas, la page suivante apparaît d’un coup.
+3. **Écran de chargement.** Ouvrir une fiche jamais ouverte : une boucle au centre, puis la fiche complète. Une fiche déjà connue s’ouvre sans elle.
+4. **Clics rapprochés.** Ouvrir une fiche et cliquer aussitôt sur Accueil : la fiche ne s’affiche pas. « Précédent » ramène à la page d’avant.
+5. **Bibliothèque.** Descendre loin, changer de disposition : les films restent, au même endroit. Changer le tri et le sens, puis revenir en arrière : chaque étape retrouve ses réglages.
+6. **Lecture.** Lancer un film, le réduire en bandeau, naviguer : la vidéo continue. Couper le réseau un instant et changer de page : la vidéo et la page restent, un avis propose de réessayer.
+7. **Pays des sorties.** Dans les réglages de TMDB, « Automatique » donne le pays du fuseau.
+
+À rapporter : un clignotement, une page à moitié chargée, une position perdue, une lecture coupée, une heure fausse.
+
 ## Version 0.15.2 : Découvrir enrichi
 
 Passer à `0.15.2`. Même volume. Les fiches TMDB déjà enregistrées restent affichées, puis sont redemandées une fois, en arrière-plan. Retour arrière possible vers `0.15.1` : elle redemande ces fiches à TMDB ; en attendant, les genres peuvent manquer. Films reconnus, titres, images et noms choisis ne changent pas.
