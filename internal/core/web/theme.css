@@ -1695,6 +1695,17 @@ body.mosaune > .mosaune-avis {
 .mosaune-avis p {
   margin: 0 0 var(--mosaune-espace);
 }
+body.mosaune > .mosaune-avis-discret {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: calc(var(--mosaune-espace) / 2);
+  box-sizing: border-box;
+  margin: 0;
+  width: max-content;
+  max-width: calc(100% - 2 * var(--mosaune-espace));
+}
+.mosaune-avis-discret p { margin: 0; }
 
 /* La page laisse la place du bandeau et ne défile pas sous le lecteur en grand. */
 @media (min-width: 47.51rem) {

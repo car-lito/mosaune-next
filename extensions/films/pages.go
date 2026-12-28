@@ -44,7 +44,7 @@ var libraryTemplate = extension.Page("library", funcs, cardTemplate+`
 {{- template "debut" .Shell}}
 {{- template "tete" .}}
 {{- if .Total}}
-<form id="filtres" method="get" action="bibliotheque" class="mosaune-filtres" data-mosaune-auto autocomplete="off" aria-label="Affichage et filtres">
+<form id="filtres" method="get" action="bibliotheque" class="mosaune-filtres" data-mosaune-auto data-mosaune-adresse="{{.Address}}" autocomplete="off" aria-label="Affichage et filtres">
 <input type="hidden" name="garder" value="1">
 <input type="hidden" name="tri-affiche" value="{{.Display.Sort}}">
 <input type="hidden" name="ordre" value="{{.Display.Order}}">

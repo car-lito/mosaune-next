@@ -126,12 +126,14 @@ class Lecteur extends HTMLElement {
     this.etatVolume();
     this.etatPleinEcran();
     document.addEventListener("mosaune:page", this.surPage);
+    document.addEventListener("mosaune:panne", this.surPage); // l’avis serait dessous
     document.addEventListener("fullscreenchange", this.surPleinEcran);
     document.addEventListener("keydown", this.surTouche);
   }
 
   disconnectedCallback() {
     document.removeEventListener("mosaune:page", this.surPage);
+    document.removeEventListener("mosaune:panne", this.surPage);
     document.removeEventListener("fullscreenchange", this.surPleinEcran);
     document.removeEventListener("keydown", this.surTouche);
     delete document.documentElement.dataset.mosauneLecteur;

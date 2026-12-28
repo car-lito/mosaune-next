@@ -30,7 +30,14 @@ import { accorder } from "/noyau/accorder.js";
 //   dans le <main> de son élément, jamais dans tout le document. Le titre
 //   trouvé en préparant va dans son data-mosaune-titre.
 // - « mosaune:depart » est émis quand un contenu vient d’être retiré, montré ou
-//   abandonné : ce qui l’attendait peut s’arrêter.
+//   abandonné : ce qui l’attendait peut s’arrêter. « mosaune:reprise » l’est
+//   quand la page montrée reste, sans suite : ce qu’elle annonçait déjà d’une
+//   autre page est à annuler.
+// - Sans réponse pendant une lecture, la page et le lecteur restent, un avis
+//   propose de réessayer ; après un retour, l’historique revient à la page
+//   montrée. Sans lecture, le navigateur ouvre la page entière.
+// - Une page dont l’adresse ne dit pas tous les réglages montrés les donne dans
+//   [data-mosaune-adresse] : gardés dans l’historique, un retour les redemande.
 //
 // Positions : le défilement de la page et de ses rangées (celles qui ont un
 // identifiant) est gardé dans l’historique du navigateur. Revenir en arrière
@@ -49,13 +56,30 @@ const LENTE = 300; // ms avant de dire que la page suivante tarde
 let numero = 0;
 let enCours = null; // demande interrompue par la suivante
 let affichee = location.href; // adresse de la page montrée
-let arrivee = null; // page en place, pas encore montrée : { neuf, poussee }
+let arrivee = null; // page en place, pas encore montrée : { neuf, poussee, avant }
 let preparation = null; // page montrée par son écran de chargement : { main, etat, pret, focus }
-let entreeLibre = false; // l’entrée actuelle de l’historique est celle d’une page jamais montrée
+let rang = history.state?.rang ?? 0; // place de la page montrée dans l’historique
+let glissement = null; // retour à cette place, sans changer de page : { rang, promesse, finir }
 
 const attendre = (ms) => new Promise((fin) => setTimeout(fin, ms));
 // Le contenu montré, jamais celui qui se prépare hors de la vue.
 const contenu = () => document.querySelector("main.mosaune-contenu:not([data-mosaune-arrive])");
+
+// L’historique va à l’entrée de la page déjà montrée.
+function glisser(vers) {
+  const pas = vers - (history.state?.rang ?? vers);
+  if (pas === 0) return;
+  let finir;
+  const promesse = new Promise((fin) => (finir = fin));
+  const celui = { rang: vers, promesse, finir };
+  glissement = celui;
+  // Une entrée disparue ne répondrait jamais.
+  setTimeout(() => {
+    if (glissement === celui) glissement = null;
+    finir();
+  }, 1000);
+  history.go(pas);
+}
 
 function lecture() {
   return document.querySelector(PERSISTANT) !== null;
@@ -80,7 +104,7 @@ function noter() {
   history.replaceState({ ...history.state, mosaune: true, y, rangees }, "");
   if (!document.querySelector("[data-mosaune-pages]")) return;
   try {
-    sessionStorage.setItem(CLE_POSITION, JSON.stringify({ url: location.href, y, rangees }));
+    sessionStorage.setItem(CLE_POSITION, JSON.stringify({ url: location.href, y, rangees, vue: history.state.vue }));
   } catch {} // stockage refusé : le lien ramène en haut de la liste
 }
 
@@ -114,7 +138,7 @@ function retours(main = contenu()) {
 function positionDe(url) {
   try {
     const p = JSON.parse(sessionStorage.getItem(CLE_POSITION));
-    return p?.url === url ? { y: p.y, rangees: p.rangees } : null;
+    return p?.url === url ? { y: p.y, rangees: p.rangees, vue: p.vue } : null;
   } catch {
     return null;
   }
@@ -179,17 +203,24 @@ document.addEventListener("submit", (ev) => {
 });
 
 // La page en place mais pas encore montrée est retirée. Si elle avait ajouté
-// son adresse, celle de la page montrée la remplace, et la visite suivante
-// prendra cette entrée. deja : l’historique a changé l’adresse lui-même.
-function abandonner(deja = false) {
-  if (deja) entreeLibre = false;
+// son entrée, l’adresse redevient aussitôt celle de la page montrée, puis
+// l’historique revient à l’entrée de celle-ci. « Suivant » ouvre alors la page
+// abandonnée. deja : l’historique a changé l’adresse lui-même. part : le
+// navigateur quitte Mosaune, l’historique est laissé tel quel.
+function abandonner(deja = false, part = false) {
   if (!arrivee) return;
-  const { neuf, poussee } = arrivee;
+  const { neuf, poussee, avant } = arrivee;
   arrivee = null;
   neuf.remove();
-  if (poussee && !deja) {
-    history.replaceState({ mosaune: true }, "", affichee);
-    entreeLibre = true;
+  if (!deja && poussee) {
+    const ici = history.state.rang;
+    // L’entrée de la page montrée a été remplacée par celle-ci après un retour.
+    const perdue = rang >= ici;
+    history.replaceState({ mosaune: true, rang: ici, ...(perdue ? { vue: vueDe(contenu()) } : { abandonnee: location.href }) }, "", affichee);
+    if (perdue) rang = ici;
+    else if (!part) glisser(rang);
+  } else if (!deja) {
+    history.replaceState(avant.etat, "", avant.adresse);
   }
   if (sansAncre(location.href) === sansAncre(affichee)) reprendre();
   document.dispatchEvent(new CustomEvent("mosaune:depart"));
@@ -198,10 +229,11 @@ function abandonner(deja = false) {
 // Sur window : avant tout autre écouteur de la page.
 function depuisLaPageMontree(ev) {
   if (!arrivee?.poussee || !(ev.target instanceof Element) || !contenu()?.contains(ev.target)) return;
-  if (ev.type === "click" && !ev.target.closest("a[href], button")) return;
+  const lien = ev.type === "click" ? ev.target.closest("a[href], button") : null;
+  if (ev.type === "click" && !lien) return;
   numero++;
   lente(false);
-  abandonner();
+  abandonner(false, lien instanceof HTMLAnchorElement && !lien.target && !interne(new URL(lien.href)));
 }
 window.addEventListener("click", depuisLaPageMontree, { capture: true });
 window.addEventListener("submit", depuisLaPageMontree, { capture: true });
@@ -211,9 +243,44 @@ function reprendre() {
   enVisite = false;
   const main = contenu();
   if (main) main.inert = false;
+  document.dispatchEvent(new CustomEvent("mosaune:reprise"));
+}
+
+// Une visite n’a rien donné : la page montrée reste, à sa place dans
+// l’historique, avec son adresse.
+async function rester(moi) {
+  glisser(rang);
+  await glissement?.promesse;
+  if (moi !== numero) return;
+  reprendre();
+  montrerPrete();
+}
+
+// Adresse complète des réglages montrés par une page, si la sienne ne les dit
+// pas tous.
+function vueDe(main) {
+  const adresse = main?.querySelector("[data-mosaune-adresse]")?.dataset.mosauneAdresse;
+  return adresse ? new URL(adresse, location.href).href : undefined;
 }
 
 window.addEventListener("popstate", (ev) => {
+  // Une ancre suivie par le navigateur ajoute une entrée sans état.
+  if (history.state?.rang === undefined) history.replaceState({ ...history.state, rang: rang + 1 }, "");
+  if (glissement) {
+    const { rang: vise, finir } = glissement;
+    glissement = null;
+    finir();
+    if (history.state.rang === vise) {
+      noter(); // la page a pu défiler entre-temps
+      return;
+    }
+  }
+  const abandonnee = ev.state?.abandonnee;
+  if (abandonnee) {
+    history.replaceState({ mosaune: true, rang: ev.state.rang }, "", abandonnee);
+    visiter(new URL(abandonnee), { ajouter: false, etat: {} });
+    return;
+  }
   if (sansAncre(location.href) === sansAncre(affichee)) {
     // Même page (ancre), ou retour à la page encore montrée : la visite en
     // cours est abandonnée.
@@ -223,6 +290,7 @@ window.addEventListener("popstate", (ev) => {
     abandonner(true);
     reprendre();
     affichee = location.href;
+    rang = history.state.rang;
     if (preparation) {
       preparation.etat = ev.state;
       montrerPrete();
@@ -261,13 +329,15 @@ async function visiter(url, { ajouter, methode = "GET", corps, etat = null }) {
   const controle = new AbortController();
   enCours = action ? null : controle; // une action envoyée va à son terme
   lente(true);
+  const vue = etat?.vue && interne(new URL(etat.vue)) ? etat.vue : null;
   let finale, texte;
   try {
-    const reponse = await fetch(url, { method: methode, body: corps, credentials: "same-origin", headers: { Accept: "text/html" }, signal: controle.signal });
+    const reponse = await fetch(vue || url, { method: methode, body: corps, credentials: "same-origin", headers: { Accept: "text/html" }, signal: controle.signal });
     if (moi !== numero) return;
-    finale = new URL(reponse.url || url.href);
+    finale = new URL(vue && !reponse.redirected ? url : reponse.url || url);
     if (!finale.hash) finale.hash = url.hash;
     const type = reponse.headers.get("Content-Type") || "";
+    if (!reponse.ok && !action && !type.startsWith("text/html") && lecture()) throw new Error(String(reponse.status));
     if (!interne(finale) || (!type.startsWith("text/html") && !action)) {
       location.assign(finale);
       return;
@@ -278,7 +348,7 @@ async function visiter(url, { ajouter, methode = "GET", corps, etat = null }) {
       // Refus ou erreur en texte brut : le montrer sans rien relancer.
       lente(false);
       avis(`Réponse du serveur (${reponse.status}) : ${texte.trim().slice(0, 300)}`, url, corps);
-      montrerPrete();
+      rester(moi);
       return;
     }
   } catch {
@@ -287,7 +357,12 @@ async function visiter(url, { ajouter, methode = "GET", corps, etat = null }) {
     lente(false);
     if (action) {
       avis("La réponse n’est pas arrivée : la demande a peut-être été traitée. Vérifiez la page avant de la renvoyer.", url, corps);
-      montrerPrete();
+      rester(moi);
+    } else if (lecture()) {
+      // Ouvrir la page entière couperait la lecture.
+      const pas = (history.state?.rang ?? rang) - rang;
+      avisPanne(() => (historique && pas ? history.go(pas) : visiter(url, { ajouter, etat })));
+      rester(moi);
     } else {
       location.assign(url);
     }
@@ -303,27 +378,30 @@ async function visiter(url, { ajouter, methode = "GET", corps, etat = null }) {
     return;
   }
   const neuf = contenuDe(doc);
-  const vue = neuf.dataset.mosauneVue;
-  const memeVue = vue && vue === contenu()?.dataset.mosauneVue;
+  const nom = neuf.dataset.mosauneVue;
+  const memeVue = nom && nom === contenu()?.dataset.mosauneVue;
   if (memeVue) {
     await imagesAVenir(neuf, finale);
     if (moi !== numero) return;
   }
+  while (glissement) await glissement.promesse;
+  if (moi !== numero) return;
   lente(false);
   // L’adresse change avant l’insertion : les adresses relatives de la
   // nouvelle page se résolvent alors par rapport à elle.
   history.scrollRestoration = "manual";
   const poussee = ajouter && finale.href !== location.href;
-  if (poussee && !entreeLibre) history.pushState({ mosaune: true }, "", finale);
-  else if (ajouter || finale.href !== location.href) history.replaceState({ ...(ajouter ? null : history.state), mosaune: true }, "", finale);
-  entreeLibre = false;
+  const avant = { etat: history.state, adresse: location.href };
+  const ici = history.state?.rang ?? rang;
+  if (poussee) history.pushState({ mosaune: true, rang: ici + 1 }, "", finale);
+  else if (ajouter || finale.href !== location.href) history.replaceState({ ...(ajouter ? null : history.state), mosaune: true, rang: ici }, "", finale);
   tete(doc);
   if (memeVue) {
-    coquille(doc);
+    coquille(doc, neuf);
     accorderVue(neuf, etat);
     return;
   }
-  await installer(doc, neuf, etat, poussee, moi);
+  await installer(doc, neuf, etat, { poussee, avant }, moi);
 }
 
 // Le contenu d’une page ; celui d’une page sans la coquille (erreur simple)
@@ -351,10 +429,12 @@ function tete(doc) {
 }
 
 // Titre, barre latérale et panneau de recherche, au moment où la page est
-// montrée ; titre : trouvé pendant sa préparation.
-function coquille(doc, titre) {
+// montrée. Un titre a pu être trouvé pendant sa préparation.
+function coquille(doc, main) {
   affichee = location.href;
-  document.title = titre || doc.title;
+  rang = history.state.rang;
+  history.replaceState({ ...history.state, vue: vueDe(main) }, "");
+  document.title = main.dataset.mosauneTitre || doc.title;
   if (doc.documentElement.lang) document.documentElement.lang = doc.documentElement.lang;
   const barre = document.querySelector("nav.mosaune-barre");
   const barreNeuve = doc.querySelector("nav.mosaune-barre");
@@ -410,6 +490,7 @@ function accorderVue(neuf, etat) {
   }
   if (focus && focus !== document.body && !focus.isConnected) titreActif(main);
   retours();
+  document.dispatchEvent(new CustomEvent("mosaune:depart"));
   document.dispatchEvent(new CustomEvent("mosaune:page", { detail: { vue: true } }));
 }
 
@@ -454,13 +535,13 @@ function imagesVisibles(main, y) {
 // Une autre page : posée hors de la vue à la place exacte de l’actuelle, qui
 // reste affichée, utilisable, le temps que l’autre soit prête. Une visite plus
 // récente (numero) a déjà tout remis en place : celle-ci s’arrête.
-async function installer(doc, neuf, etat, poussee, moi) {
+async function installer(doc, neuf, etat, entree, moi) {
   enVisite = true;
   const ancien = contenu();
   const place = ancien.getBoundingClientRect();
   scripts(neuf);
   neuf = document.adoptNode(neuf);
-  arrivee = { neuf, poussee };
+  arrivee = { neuf, ...entree };
   const attend = neuf.hasAttribute("data-mosaune-preparation");
   neuf.dataset.mosauneArrive = "";
   neuf.style.left = `${place.left}px`;
@@ -489,7 +570,7 @@ async function installer(doc, neuf, etat, poussee, moi) {
   delete neuf.dataset.mosauneArrive;
   arrivee = null;
   preparation = attendue ? { main: neuf, etat, pret, focus: true } : null;
-  coquille(doc, neuf.dataset.mosauneTitre);
+  coquille(doc, neuf);
   document.querySelector(".mosaune-avis")?.remove();
   enVisite = false;
   retours(neuf);
@@ -565,20 +646,24 @@ function reveler(main, etat) {
 {
   const main = contenu();
   const etat = history.state;
+  const vue = vueDe(main);
+  history.replaceState({ ...etat, mosaune: true, rang, vue, abandonnee: undefined }, "");
   if (main?.hasAttribute("data-mosaune-preparation")) {
     preparation = { main, etat, pret: prete(main, etat), focus: false };
     montrerPrete();
   } else {
     replacerRangees(etat);
     if (etat && history.scrollRestoration === "manual") window.scrollTo(0, etat.y || 0);
+    // Entrée rouverte en page entière : ses réglages, pas les derniers choisis.
+    if (etat?.vue && vue && etat.vue !== vue) visiter(new URL(location.href), { ajouter: false, etat });
   }
-  history.replaceState({ ...etat, mosaune: true }, "");
 }
 retours();
 // Une liste prolongée, une notification lue : l’adresse a changé.
 document.addEventListener("mosaune:adresse", () => {
   if (arrivee || enVisite) return; // celle d’une page pas encore montrée
   affichee = location.href;
+  history.replaceState({ ...history.state, vue: vueDe(contenu()) }, "");
   retours();
 });
 
@@ -612,6 +697,31 @@ function avis(message, url, corps) {
   boite.setAttribute("data-mosaune-genere", "");
   document.body.prepend(boite);
   verifier.focus();
+}
+
+// Page sans réponse pendant une lecture : discret, le focus reste où il est.
+function avisPanne(reessayer) {
+  document.querySelector(".mosaune-avis")?.remove();
+  const boite = document.createElement("div");
+  boite.className = "mosaune-avis mosaune-avis-discret";
+  boite.setAttribute("role", "alert");
+  boite.setAttribute("data-mosaune-genere", "");
+  const texte = document.createElement("p");
+  texte.textContent = "La page n’a pas pu être ouverte. La lecture continue.";
+  boite.append(texte);
+  for (const [nom, action, faire] of [["Réessayer", "reessayer", reessayer], ["Fermer", "fermer", () => {}]]) {
+    const b = document.createElement("button");
+    b.type = "button";
+    b.textContent = nom;
+    b.dataset.mosauneAvis = action;
+    b.addEventListener("click", () => {
+      boite.remove();
+      faire();
+    });
+    boite.append(b);
+  }
+  document.body.prepend(boite);
+  document.dispatchEvent(new CustomEvent("mosaune:panne"));
 }
 
 // Un script inséré tel quel ne s’exécute pas : il faut en créer un nouveau.

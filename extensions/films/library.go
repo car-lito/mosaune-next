@@ -309,8 +309,8 @@ func (r *running) library(w http.ResponseWriter, req *http.Request) {
 
 	// Films up to jusqua are shown, from depuis when the page asks for the
 	// next ones only.
-	until, _ := strconv.Atoi(q.Get("jusqua"))
-	until = min(max(until, pageSize), len(kept))
+	asked, _ := strconv.Atoi(q.Get("jusqua"))
+	until := min(max(asked, pageSize), len(kept))
 	from, _ := strconv.Atoi(q.Get("depuis"))
 	from = min(max(from, 0), until)
 
@@ -334,6 +334,7 @@ func (r *running) library(w http.ResponseWriter, req *http.Request) {
 		Filters  []filterView
 		Chips    []chip
 		Reset    string
+		Address  string // the page as shown, whatever its own address leaves to the cookie
 		Reverse  string
 		Reversed bool // the order shown is the descending one
 		Cards    []card
@@ -348,6 +349,10 @@ func (r *running) library(w http.ResponseWriter, req *http.Request) {
 		Before: before, Ranking: after,
 	}
 	data.Shell.View = "films/bibliotheque"
+	data.Address = address(filters, shows)
+	if asked > pageSize {
+		data.Address += "&jusqua=" + strconv.Itoa(asked)
+	}
 	// Always there, shown by the list only: choosing another size changes
 	// nothing but the layout.
 	for i, e := range kept[from:until] {

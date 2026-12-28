@@ -34,7 +34,8 @@ import { equiperDeroulant } from "/noyau/deroulant.js";
 //   jusqu’à ce que change le champ nommé par data-mosaune-tant-que.
 //   data-mosaune-disposition="<id>" avec data-taille : la disposition de cette
 //   liste change aussitôt, sans attendre le serveur, qui reçoit le nombre
-//   d’éléments à garder (jusqua).
+//   d’éléments à garder (jusqua). Si la page demandée ne vient pas et que
+//   celle-ci reste, ces réglages sont annulés.
 // - select[data-mosaune-deroulant] : menu déroulant de Mosaune (deroulant.js).
 // - [data-mosaune-suite="<id>"] : contient un lien vers la même page avec
 //   plus d’éléments. Quand il approche de l’écran, les éléments qui manquent
@@ -236,6 +237,41 @@ function equiperAuto(form) {
     for (const c of form.querySelectorAll("input[data-mosaune-tant-que]")) if (c.dataset.mosauneTantQue === ev.target.name) c.remove();
     form.requestSubmit();
   });
+  // Réglages envoyés, pas encore montrés : la page suivante retire la marque.
+  form.addEventListener("submit", () => (form.dataset.mosauneEnvoye = ""));
+}
+
+// La page demandée n’est pas venue et celle-ci reste : ses commandes et sa
+// disposition redeviennent celles de son adresse.
+function annulerReglages() {
+  for (const form of document.querySelectorAll("form[data-mosaune-envoye]")) {
+    delete form.dataset.mosauneEnvoye;
+    form.reset();
+    for (const c of form.querySelectorAll("input[data-mosaune-tant-que]")) c.remove();
+    for (const c of form.querySelectorAll("input[data-mosaune-serveur]")) {
+      c.value = c.dataset.mosauneServeur;
+      delete c.dataset.mosauneServeur;
+    }
+    for (const s of form.querySelectorAll("select")) s.dispatchEvent(new CustomEvent("mosaune:accorde"));
+  }
+  for (const liste of document.querySelectorAll("[data-mosaune-provisoire]")) {
+    disposer(liste, liste.dataset.mosauneProvisoire);
+    delete liste.dataset.mosauneProvisoire;
+  }
+}
+document.addEventListener("mosaune:reprise", annulerReglages);
+
+// Change la disposition d’une liste. Ce que l’on regarde ne bouge pas, si la
+// liste a défilé.
+function disposer(liste, taille) {
+  const repere = liste.getBoundingClientRect().top < 0 ? [...liste.children].find((n) => n.getBoundingClientRect().bottom > 0) : null;
+  const haut = repere?.getBoundingClientRect().top;
+  liste.dataset.taille = taille;
+  if (repere) window.scrollBy({ top: repere.getBoundingClientRect().top - haut, behavior: "instant" });
+  for (const lien of document.querySelectorAll(`a[data-mosaune-disposition="${CSS.escape(liste.id)}"]`)) {
+    if (lien.dataset.taille === taille) lien.setAttribute("aria-current", "true");
+    else lien.removeAttribute("aria-current");
+  }
 }
 
 // Avant la navigation (mosaune.js), qui laisse un clic déjà traité.
@@ -260,6 +296,8 @@ document.addEventListener(
       if (!champ) {
         champ = cacher(nom, valeur);
         champ.dataset.mosauneTantQue = lien.dataset.mosauneTantQue || "";
+      } else if (champ.type === "hidden") {
+        champ.dataset.mosauneServeur ??= champ.value;
       }
       champ.value = valeur;
       if (champ instanceof HTMLSelectElement) champ.dispatchEvent(new CustomEvent("mosaune:accorde"));
@@ -269,14 +307,8 @@ document.addEventListener(
     form.requestSubmit(); // données lues et position notée pendant cet appel
     jusqua?.remove();
     if (dispose && lien.dataset.taille) {
-      // Ce que l’on regarde ne bouge pas, si la liste a défilé.
-      const repere = dispose.getBoundingClientRect().top < 0 ? [...dispose.children].find((n) => n.getBoundingClientRect().bottom > 0) : null;
-      const haut = repere?.getBoundingClientRect().top;
-      dispose.dataset.mosauneProvisoire = "";
-      dispose.dataset.taille = lien.dataset.taille;
-      if (repere) window.scrollBy({ top: repere.getBoundingClientRect().top - haut, behavior: "instant" });
-      for (const autre of lien.parentElement.querySelectorAll("a[aria-current]")) autre.removeAttribute("aria-current");
-      lien.setAttribute("aria-current", "true");
+      dispose.dataset.mosauneProvisoire ??= dispose.dataset.taille;
+      disposer(dispose, lien.dataset.taille);
     }
   },
   { capture: true },
@@ -305,12 +337,12 @@ function reprendreListe(liste, neuve) {
 // n’est pas la sienne.
 const enAttente = (el) => el.closest("[inert]") !== null || document.querySelector("main[data-mosaune-arrive]") !== null;
 
-// Une page vient d’être montrée, ou reprend sa place : ses listes regardent
-// de nouveau si la suite est proche.
+// Une page vient d’être montrée, accordée, ou reprend sa place : ses listes
+// regardent de nouveau si la suite est proche, celles retirées sont oubliées.
 const suites = new Map();
 document.addEventListener("mosaune:depart", () => {
   for (const [bloc, veille] of suites) {
-    veille.unobserve(bloc);
+    veille.disconnect();
     if (bloc.isConnected) veille.observe(bloc);
     else suites.delete(bloc);
   }
@@ -367,6 +399,8 @@ function equiperSuite(bloc) {
       if (suivi && suivi.innerHTML !== s.innerHTML) s.replaceChildren(...[...suivi.childNodes].map((n) => document.importNode(n, true)));
     }
     if (neuve?.dataset.mosauneClassement) liste.dataset.mosauneClassement = neuve.dataset.mosauneClassement;
+    const vue = page.querySelector("[data-mosaune-adresse]");
+    if (vue) vue.dataset.mosauneAdresse = cible.href;
     history.replaceState(history.state, "", cible);
     document.dispatchEvent(new CustomEvent("mosaune:adresse"));
     const suivante = doc.querySelector(`[data-mosaune-suite="${CSS.escape(liste.id)}"] a[href]`);
