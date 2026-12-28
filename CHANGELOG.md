@@ -4,7 +4,7 @@
 
 Les pages de personnes enregistrées passent au format 3. Les anciennes restent lues et affichées, puis sont redemandées une fois à TMDB, à l’ouverture de la page. Retour arrière possible vers la 0.15.3 : elle ignore ces pages et les redemande ; les noms et portraits choisis ne changent pas.
 
-- **Filmographie** : tous les films d’une personne en une liste chronologique, films de la bibliothèque compris, au lieu des 40 plus connus. Chaque film une seule fois, avec tous ses personnages et fonctions. Ordre réversible, filtre par participation, filtre « Dans ma bibliothèque » ; chacun n’apparaît que s’il est utile. Films à venir annoncés, dates inconnues à la fin.
+- **Filmographie** : tous les films d’une personne en une liste chronologique, films de la bibliothèque compris, au lieu des 40 plus connus. Chaque film une seule fois, avec tous ses personnages et fonctions. Ordre réversible, filtre par participation, filtre « Dans ma bibliothèque » ; chacun n’apparaît que s’il est utile. Les rôles connus par la fiche du film et par la personne sont réunis. Films à venir annoncés, dates inconnues à la fin.
 - **Limite** : 600 films par personne, ceux de la bibliothèque d’abord, puis les plus connus ; la page le dit.
 - **Dans la bibliothèque** : en carrousel, complété par les films où la personne est loin dans la distribution.
 - **Retour depuis une fiche** : ordre, filtres, nombre de films affichés et position sont retrouvés.

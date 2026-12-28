@@ -9,6 +9,7 @@ import (
 	"regexp"
 	"strings"
 	"testing"
+	"time"
 
 	"mosaune/internal/extension"
 )
@@ -262,5 +263,146 @@ func TestIndexFollowsPeople(t *testing.T) {
 		if len(one) != 1 || fmt.Sprint(one[id].Films) != fmt.Sprint(p.Films) || one[id].Name != p.Name {
 			t.Fatal(id, one[id], p)
 		}
+	}
+}
+
+// Two films of the same title and year may be the unmatched file: when the
+// limit leaves one of them out, the other must not take its place, neither
+// at once nor from the saved page.
+func TestFilmographyHomonymLeftOut(t *testing.T) {
+	run, p, _ := startPeople(t)
+	lib := run.env.Services.(*services)
+	lib.add("d", "Jumeaux", 2011)
+	var cast []string
+	for i := range 599 {
+		cast = append(cast, fmt.Sprintf(`{"id":%d,"title":"Autre %d","popularity":100}`, 10000+i, i))
+	}
+	cast = append(cast, `{"id":8001,"title":"Jumeaux","release_date":"2011-02-01","popularity":90}`, `{"id":8002,"title":"Jumeaux","release_date":"2011-09-01","popularity":1}`)
+	p.persons = map[string]string{"/3/person/888": `{"id":888,"name":"Test","movie_credits":{"cast":[` + strings.Join(cast, ",") + `]}}`}
+	page := func() string {
+		_, body := personPage(t, run, "reference=888&en-ligne=1")
+		got := lines(body)
+		if len(got) != maxPersonFilms {
+			t.Fatal(len(got))
+		}
+		return strings.Join(got, "\n")
+	}
+	for range 2 { // from TMDB, then from the saved page
+		if got := page(); strings.Contains(got, "/fiche/d") || !strings.Contains(got, "/externe/8001") {
+			t.Fatal("ambiguous film linked")
+		}
+	}
+	// A confirmed match keeps its link.
+	e, _ := lib.Entry("films/d")
+	run.fmu.Lock()
+	run.films["films/d"] = filmState{ID: 8001, Title: e.Title, Year: e.Year, Checked: time.Now()}
+	run.fmu.Unlock()
+	if got := page(); !strings.Contains(got, "2011-02-01|Jumeaux|/x/films/fiche/d") {
+		t.Fatal("confirmed film not linked")
+	}
+}
+
+// The roles of a film known by its details and by the person are the same
+// in the header, the carousel, the list and the filter.
+func TestFilmographyRolesMerged(t *testing.T) {
+	const cast = `{"id":101,"title":"Premier","character":"La voix","release_date":"2001-01-01"}`
+	const director = `{"id":101,"title":"Premier","job":"Director","release_date":"2001-01-01"}`
+	// Person 600 directs film 101 in its details; 700 plays in it, without a
+	// known character.
+	for _, c := range []struct{ id, cast, crew, groups, count string }{
+		{"600", cast, director, "Interprétation|Réalisation", "Interprétation · Réalisation"},
+		{"600", cast, "", "Interprétation|Réalisation", "Interprétation · Réalisation"},
+		{"700", cast + "," + cast, "", "Interprétation", "Interprétation"},
+	} {
+		run, p, _ := startPeople(t)
+		p.persons = map[string]string{"/3/person/" + c.id: `{"id":` + c.id + `,"name":"Test","movie_credits":{"cast":[` + c.cast + `],"crew":[` + c.crew + `]}}`}
+		_, body := personPage(t, run, "reference="+c.id+"&en-ligne=1")
+		above, list, _ := strings.Cut(body, "data-tmdb-filmographie")
+		has(t, above, `<div data-tmdb-personne-place="fonctions">`+c.count+`</div>`)
+		has(t, list, `data-fonctions="`+c.groups+`"`)
+		for _, part := range []string{above, list} {
+			if strings.Count(part, "La voix") != 1 {
+				t.Fatal(c, part)
+			}
+		}
+		if c.id == "600" && (strings.Count(above, "<li>Réalisation</li>") != 1 || strings.Count(list, `fonction">Réalisation<`) != 1) {
+			t.Fatal(body)
+		}
+		// The character replaces the part without a name.
+		if strings.Contains(above, "<li>Interprétation</li>") {
+			t.Fatal(above)
+		}
+	}
+}
+
+// A date missing from the credits comes from the saved details of the film;
+// the year the user chose, or emptied, still goes first.
+func TestFilmographyDateFromDetails(t *testing.T) {
+	for _, c := range []struct {
+		year   int
+		chosen bool
+		want   string
+	}{{0, false, "2001-01-01"}, {2001, false, "2001-01-01"}, {0, true, ""}, {1990, true, "1990"}} {
+		run, p, _ := startPeople(t)
+		lib := run.env.Services.(*services)
+		lib.mu.Lock()
+		lib.entries[0].Year, lib.entries[0].YearChosen = c.year, c.chosen
+		lib.mu.Unlock()
+		run.fmu.Lock()
+		st := run.films["films/a"]
+		st.Manual = true
+		run.films["films/a"] = st
+		run.fmu.Unlock()
+		p.persons = map[string]string{"/3/person/501": `{"id":501,"name":"Alex Martin","movie_credits":{"cast":[{"id":101,"title":"Premier","character":"Le juge"}]}}`}
+		_, body := personPage(t, run, "reference=501&en-ligne=1")
+		if got := lines(body); len(got) != 1 || got[0] != c.want+"|Premier|/x/films/fiche/a" {
+			t.Fatal(c, got)
+		}
+	}
+}
+
+// A damaged page of format 3: each field is checked again when read.
+func TestFilmographyDamagedCache(t *testing.T) {
+	run, _, _ := startPeople(t)
+	write := func(person string) {
+		t.Helper()
+		if err := os.MkdirAll(filepath.Join(run.env.Data, peopleDir), 0o700); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(filepath.Join(run.env.Data, peopleDir, personName(800)), []byte(`{"format":3,"fetched":"`+nowJSON()+`","person":`+person+`}`), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	write(`{"id":800,"name":"Essai","profile_path":"/../cle.json","mosaune_films_total":-7,"mosaune_films":[
+{"id":1,"title":"Un","date":"?","poster":"/../cle.json","cast":true,"characters":[" ","Vey","vey"]},
+{"id":2,"title":"Deux","date":"2001-02-31","jobs":["Interprétation","Inconnu","Réalisation","Réalisation"]},
+{"id":1,"title":"Un","jobs":["Production"]},
+{"id":3,"title":"Sans rôle","date":"2003-01-01","jobs":["Inconnu"]},{"id":0,"title":"Zéro","cast":true},{"id":-4,"title":"Moins","cast":true},{"id":5,"title":" ","cast":true},
+{"id":2000000000,"title":"Trop grand","cast":true},{"id":6,"title":"Six","date":"2006-06-06","cast":true}]}`)
+	c, ok := run.readPerson(800)
+	if !ok || len(c.Person.Films) != 3 || c.Person.ProfilePath != "" || c.Person.FilmsTotal != unknownTotal || c.Person.complete() {
+		t.Fatalf("%v %+v", ok, c.Person)
+	}
+	_, body := personPage(t, run, "reference=800")
+	if got := strings.Join(lines(body), "\n"); got != "2006-06-06|Six|/x/films/externe/6\n|Deux|/x/films/externe/2\n|Un|/x/films/externe/1" {
+		t.Fatal(got)
+	}
+	has(t, body, "Date inconnue", `data-fonctions="Interprétation|Production"`, `data-fonctions="Réalisation"`, "Filmographie incomplète")
+	if strings.Contains(body, "cle.json") || strings.Contains(body, "Inconnu<") || strings.Count(body, "Vey") != 1 || strings.Contains(body, "vey") {
+		t.Fatal(body)
+	}
+
+	// More films than allowed, then a file too large to come from TMDB.
+	var films []string
+	for i := range 700 {
+		films = append(films, fmt.Sprintf(`{"id":%d,"title":"Film","cast":true}`, i+1))
+	}
+	write(`{"id":800,"name":"Essai","mosaune_films_total":700,"mosaune_films":[` + strings.Join(films, ",") + `]}`)
+	if c, ok := run.readPerson(800); !ok || len(c.Person.Films) != maxPersonFilms || c.Person.complete() {
+		t.Fatal(ok)
+	}
+	write(`{"id":800,"name":"Essai","biography":"` + strings.Repeat("a", maxJSON) + `"}`)
+	if _, ok := run.readPerson(800); ok {
+		t.Fatal("oversized page read")
 	}
 }

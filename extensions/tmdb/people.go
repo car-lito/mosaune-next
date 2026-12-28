@@ -7,6 +7,7 @@ import (
 	"errors"
 	"hash/fnv"
 	"html/template"
+	"io"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -209,8 +210,7 @@ func (r *running) creditsOf(film int) []credit {
 type libraryFilm struct {
 	TMDB  int
 	Entry extension.Entry
-	Roles []string
-	Cast  bool
+	participation
 }
 
 // personInLibrary is what the library tells of a person.
@@ -260,15 +260,14 @@ func (r *running) gather(byID map[int]extension.Entry, only int) map[int]*person
 				p.Films = append(p.Films, libraryFilm{TMDB: film, Entry: e})
 			}
 			f := &p.Films[len(p.Films)-1]
-			role := c.Role
-			if c.Cast {
+			switch {
+			case !c.Cast:
+				f.add(participation{Jobs: []string{c.Role}})
+			case c.Role == "":
 				f.Cast, p.Acts = true, true
-				if role == "" {
-					role = castRole
-				}
-			}
-			if !contains(f.Roles, role) {
-				f.Roles = append(f.Roles, role)
+			default:
+				f.add(participation{Cast: true, Characters: []string{c.Role}})
+				p.Acts = true
 			}
 		}
 	}
@@ -392,8 +391,14 @@ func (c cachedPerson) fresh(now time.Time) bool {
 func personName(id int) string { return "p" + strconv.Itoa(id) + ".json" }
 
 func (r *running) readPerson(id int) (cachedPerson, bool) {
-	raw, err := os.ReadFile(filepath.Join(r.env.Data, peopleDir, personName(id)))
+	file, err := os.Open(filepath.Join(r.env.Data, peopleDir, personName(id)))
 	if err != nil {
+		return cachedPerson{}, false
+	}
+	defer file.Close()
+	// Never larger than the answer it comes from.
+	raw, err := io.ReadAll(io.LimitReader(file, maxJSON+1))
+	if err != nil || len(raw) > maxJSON {
 		return cachedPerson{}, false
 	}
 	var c cachedPerson
@@ -402,7 +407,10 @@ func (r *running) readPerson(id int) (cachedPerson, bool) {
 	}
 	if c.Format < 3 {
 		c.Person.formerFilms()
+	} else {
+		c.Person.checkFilms()
 	}
+	c.Person.ProfilePath = imagePath(c.Person.ProfilePath)
 	return c, true
 }
 
@@ -605,24 +613,17 @@ func (r *running) personDetails(w http.ResponseWriter, req *http.Request) {
 // kinds of participation in them.
 func (r *running) libraryFilms(ctx context.Context, films []libraryFilm) ([]personFilm, string) {
 	var out []personFilm
-	var kinds []string
+	var all participation
 	for _, f := range films {
 		pf := personFilm{Title: f.Entry.Title, Href: f.Entry.Href, Tint: teinte(f.Entry.ID), Image: r.Image(ctx, f.Entry)}
 		if f.Entry.Year != 0 {
 			pf.Year = strconv.Itoa(f.Entry.Year)
 		}
-		pf.Characters, pf.Jobs = splitRoles(f.Roles, f.Cast)
-		if f.Cast && !contains(kinds, castRole) {
-			kinds = append(kinds, castRole)
-		}
-		for _, job := range pf.Jobs {
-			if !contains(kinds, job) {
-				kinds = append(kinds, job)
-			}
-		}
+		pf.Characters, pf.Jobs = f.shown()
+		all.add(participation{Cast: f.Cast, Jobs: f.Jobs})
 		out = append(out, pf)
 	}
-	return out, strings.Join(kinds, " · ")
+	return out, strings.Join(all.groups(), " · ")
 }
 
 // portraitsOf lists the portraits TMDB offers for p, TMDB's own first, the
@@ -641,15 +642,6 @@ func portraitsOf(p *Person, chosen string) *portraitChoice {
 		add(im.FilePath)
 	}
 	return out
-}
-
-func isJobGroup(role string) bool {
-	for _, g := range crewJobs {
-		if g == role {
-			return true
-		}
-	}
-	return false
 }
 
 // knownPerson finds a person in the credits read so far, of any film.

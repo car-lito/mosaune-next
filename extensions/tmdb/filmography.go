@@ -3,6 +3,7 @@ package tmdb
 import (
 	"context"
 	"hash/fnv"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -12,8 +13,9 @@ import (
 )
 
 // maxPersonFilms bounds the films kept for a person, each counted once
-// whatever the number of roles: a saved page stays under 150 KiB. Beyond it,
-// the films of the library are kept first, then the best known.
+// whatever the number of roles: about 120 KiB for a saved page of synthetic
+// films (an estimate, not a limit). Beyond it, the films of the library are
+// kept first, then the best known.
 const maxPersonFilms = 600
 
 // firstFilms is the number of lines shown before « Afficher davantage ».
@@ -34,15 +36,95 @@ type PersonCredit struct {
 	popularity float64 // only to choose the films kept
 }
 
-// roles are the characters and jobs, as the credits of the library say them.
-func (c PersonCredit) roles() []string {
-	var out []string
-	if c.Cast {
-		if out = append(out, c.Characters...); len(out) == 0 {
-			out = append(out, castRole)
+func (c PersonCredit) part() participation {
+	return participation{Cast: c.Cast, Characters: slices.Clone(c.Characters), Jobs: slices.Clone(c.Jobs)}
+}
+
+// participation is what a person did in a film: the characters played (Cast
+// without any: a part whose name is not known) and the jobs.
+type participation struct {
+	Cast       bool
+	Characters []string
+	Jobs       []string // among roleGroups, without castRole
+}
+
+// add merges o, each character and job once.
+func (p *participation) add(o participation) {
+	p.Cast = p.Cast || o.Cast
+	for _, c := range o.Characters {
+		if !slices.ContainsFunc(p.Characters, func(k string) bool { return strings.EqualFold(k, c) }) {
+			p.Characters = append(p.Characters, c)
 		}
 	}
-	return append(out, c.Jobs...)
+	for _, j := range o.Jobs {
+		if !contains(p.Jobs, j) {
+			p.Jobs = append(p.Jobs, j)
+		}
+	}
+}
+
+// groups are the kinds of participation, in the order of roleGroups.
+func (p participation) groups() []string {
+	var out []string
+	for _, g := range roleGroups {
+		if (g == castRole && p.Cast) || (g != castRole && contains(p.Jobs, g)) {
+			out = append(out, g)
+		}
+	}
+	return out
+}
+
+// shown sets the characters apart from the jobs. A part without a known
+// character is told by castRole, among the jobs.
+func (p participation) shown() (characters, jobs []string) {
+	jobs = p.groups()
+	if p.Cast && len(p.Characters) > 0 {
+		return p.Characters, jobs[1:]
+	}
+	return nil, jobs
+}
+
+// checkFilms checks the films read from a saved page, which may have been
+// damaged or changed: what gatherFilms and limitFilms would not have written
+// is dropped or left unknown.
+func (p *Person) checkFilms() {
+	read := p.Films
+	p.Films = nil
+	at := map[int]int{}
+	for _, f := range read {
+		clean := participation{Cast: f.Cast}
+		for _, c := range f.Characters {
+			if c = strings.TrimSpace(c); c != "" && f.Cast {
+				clean.add(participation{Characters: []string{c}})
+			}
+		}
+		for _, j := range f.Jobs {
+			if j != castRole && contains(roleGroups, j) {
+				clean.add(participation{Jobs: []string{j}})
+			}
+		}
+		f.Title = strings.TrimSpace(f.Title)
+		if f.ID <= 0 || f.ID > maxTMDBID || f.Title == "" || len(clean.groups()) == 0 {
+			continue
+		}
+		if i, ok := at[f.ID]; ok {
+			clean.add(p.Films[i].part())
+			p.Films[i].Cast, p.Films[i].Characters, p.Films[i].Jobs = clean.Cast, clean.Characters, clean.Jobs
+			continue
+		}
+		if len(p.Films) == maxPersonFilms {
+			break
+		}
+		f.Released, f.Poster = releaseDate(f.Released), imagePath(f.Poster)
+		f.Cast, f.Characters, f.Jobs = clean.Cast, clean.Characters, clean.Jobs
+		at[f.ID] = len(p.Films)
+		p.Films = append(p.Films, f)
+	}
+	// The number of films written is told by FilmsTotal: fewer read, or an
+	// impossible number, and the list is not known to be complete.
+	if written := min(p.FilmsTotal, maxPersonFilms); written != len(p.Films) {
+		p.FilmsTotal = unknownTotal
+	}
 }
 
 const castRole = "Interprétation"
@@ -139,9 +221,17 @@ func (p *Person) formerFilms() {
 
 const unknownTotal = -1
 
+// complete: every film TMDB knows for p is listed.
+func (p *Person) complete() bool { return p.FilmsTotal == len(p.Films) }
+
 // place finds the films of p that are in the library: confirmed matches,
-// then a single film of the same title and year.
+// then a single film of the same title and year. In an incomplete list, a
+// film may look single only because its homonym was left out: there, only
+// the confirmed matches count.
 func (p *Person) place(byID map[int]extension.Entry, loose []extension.Entry) map[int]extension.Entry {
+	if !p.complete() {
+		loose = nil
+	}
 	films := make([]tmdbFilm, len(p.Films))
 	for i, f := range p.Films {
 		films[i] = tmdbFilm{ID: f.ID, Title: f.Title, Original: f.Original, Year: yearOf(f.Released)}
@@ -150,19 +240,26 @@ func (p *Person) place(byID map[int]extension.Entry, loose []extension.Entry) ma
 }
 
 // addCredits completes the films of the library with what TMDB says of p:
-// the saved details of a film keep only the first names of its cast. Only
-// confirmed matches count, as for the details.
+// the saved details of a film keep only the first names of its cast, so that
+// a film may be missing, or a role of a film already there. Only confirmed
+// matches count, as for the details.
 func (l *personInLibrary) addCredits(p *Person, byID map[int]extension.Entry) {
-	known := map[int]bool{}
-	for _, f := range l.Films {
-		known[f.TMDB] = true
+	at := map[int]int{}
+	for i, f := range l.Films {
+		at[f.TMDB] = i
 	}
 	added := false
 	for _, f := range p.Films {
-		if e, ok := byID[f.ID]; ok && !known[f.ID] {
-			l.Films = append(l.Films, libraryFilm{TMDB: f.ID, Entry: e, Roles: f.roles(), Cast: f.Cast})
-			added = true
+		e, ok := byID[f.ID]
+		if !ok {
+			continue
 		}
+		if i, known := at[f.ID]; known {
+			l.Films[i].add(f.part())
+			continue
+		}
+		l.Films = append(l.Films, libraryFilm{TMDB: f.ID, Entry: e, participation: f.part()})
+		added = true
 	}
 	if added {
 		l.sort()
@@ -212,7 +309,11 @@ func (r *running) filmographyOf(ctx context.Context, p *Person, lib []libraryFil
 	today := r.env.Zone.Now().Format(time.DateOnly)
 	o := &filmography{Total: p.FilmsTotal, Limit: p.FilmsTotal > len(p.Films), Partial: p.FilmsTotal == unknownTotal}
 	count := map[string]int{}
-	add := func(l filmLine, date string, e *extension.Entry, roles []string, cast bool) {
+	add := func(l filmLine, date string, e *extension.Entry, part participation) {
+		if date == "" {
+			// The saved details of the same film may know it.
+			date = releaseDate(r.credits.released(l.ID))
+		}
 		if e != nil {
 			l.Title, l.Href, l.Tint = e.Title, e.Href, teinte(e.ID)
 			if image := r.Image(ctx, *e); image != "" {
@@ -230,18 +331,20 @@ func (r *running) filmographyOf(ctx context.Context, p *Person, lib []libraryFil
 		if e == nil && date > today {
 			l.Upcoming = "À venir · " + frenchDate(date)
 		}
-		l.Characters, l.Jobs = splitRoles(roles, cast)
-		var groups []string
-		for _, g := range roleGroups {
-			if (g == castRole && cast) || contains(l.Jobs, g) {
-				groups = append(groups, g)
-				count[g]++
-			}
+		l.Characters, l.Jobs = part.shown()
+		groups := part.groups()
+		for _, g := range groups {
+			count[g]++
 		}
 		l.Groups = strings.Join(groups, "|")
 		o.Films = append(o.Films, l)
 	}
 	listed := map[string]bool{}
+	// The same roles as in the films of the library above.
+	local := map[int]participation{}
+	for _, f := range lib {
+		local[f.TMDB] = f.participation
+	}
 	present := 0
 	for _, f := range p.Films {
 		l := filmLine{ID: f.ID, Title: f.Title, Tint: f.ID % 6}
@@ -254,14 +357,16 @@ func (r *running) filmographyOf(ctx context.Context, p *Person, lib []libraryFil
 			listed[e.Ref] = true
 			present++
 		}
-		add(l, f.Released, in, f.roles(), f.Cast)
+		part := f.part()
+		part.add(local[f.ID])
+		add(l, f.Released, in, part)
 	}
 	// A film of the library TMDB does not list for this person, or left out
 	// of a page saved earlier.
 	for _, f := range lib {
 		if !listed[f.Entry.Ref] {
 			present++
-			add(filmLine{ID: f.TMDB}, releaseDate(r.credits.released(f.TMDB)), &f.Entry, f.Roles, f.Cast)
+			add(filmLine{ID: f.TMDB}, "", &f.Entry, f.participation)
 		}
 	}
 	o.Mixed = present > 0 && present < len(o.Films)
@@ -284,19 +389,6 @@ func (r *running) filmographyOf(ctx context.Context, p *Person, lib []libraryFil
 		o.Films[i].Hidden = i >= firstFilms
 	}
 	return o
-}
-
-// splitRoles sets the characters played apart from the jobs. A part played
-// without a known character is told by castRole, among the jobs.
-func splitRoles(roles []string, cast bool) (characters, jobs []string) {
-	for _, role := range roles {
-		if cast && role != castRole && !isJobGroup(role) {
-			characters = append(characters, role)
-		} else {
-			jobs = append(jobs, role)
-		}
-	}
-	return characters, jobs
 }
 
 // peopleState changes when the people of the library may have: another film
