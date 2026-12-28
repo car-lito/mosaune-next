@@ -52,6 +52,7 @@ const ATTENTE_IMAGES = 400; // ms : images visibles de la page suivante
 const SURSIS = 180; // ms avant l’écran de chargement
 const LIMITE = 10000; // ms : une page à préparer est montrée telle quelle
 const LENTE = 300; // ms avant de dire que la page suivante tarde
+const APPUI = 600; // ms : un bouton de souris ou un doigt resté appuyé
 
 let numero = 0;
 let enCours = null; // demande interrompue par la suivante
@@ -64,6 +65,37 @@ let glissement = null; // retour à cette place, sans changer de page : { rang, 
 const attendre = (ms) => new Promise((fin) => setTimeout(fin, ms));
 // Le contenu montré, jamais celui qui se prépare hors de la vue.
 const contenu = () => document.querySelector("main.mosaune-contenu:not([data-mosaune-arrive])");
+
+// Un appui en cours : changer la page entre l’appui et le relâchement perdrait
+// le clic, même sur un élément gardé. La page suivante attend donc sa fin.
+let appui = null;
+const pointeurLibre = async () => {
+  while (appui) await appui.promesse;
+};
+window.addEventListener(
+  "pointerdown",
+  (ev) => {
+    if (!ev.isPrimary || ev.button !== 0) return;
+    appui?.finir();
+    let resoudre;
+    const promesse = new Promise((fin) => (resoudre = fin));
+    const celui = {
+      promesse,
+      finir() {
+        if (appui === celui) appui = null;
+        resoudre();
+      },
+    };
+    appui = celui;
+    setTimeout(celui.finir, APPUI);
+  },
+  { capture: true, passive: true },
+);
+// Le clic suit le relâchement, d’un peu plus loin au doigt ; ses écouteurs
+// passent tous avant la page suivante.
+for (const [type, delai] of [["pointerup", 50], ["pointercancel", 0], ["click", 0]]) {
+  window.addEventListener(type, () => appui && setTimeout(appui.finir, delai), { capture: true, passive: true });
+}
 
 // L’historique va à l’entrée de la page déjà montrée.
 function glisser(vers) {
@@ -92,6 +124,14 @@ const CLE_POSITION = "mosaune-retour-position"; // et sa position
 let enVisite = false; // la page affichée n’est plus celle de l’adresse
 let minuteriePosition = 0;
 
+// Les navigateurs ignorent l’historique au-delà d’une centaine d’écritures en
+// dix secondes : aucune n’est faite pour rien.
+function ecrire(ajout) {
+  const etat = history.state || {};
+  if (Object.entries(ajout).every(([c, v]) => JSON.stringify(etat[c]) === JSON.stringify(v))) return;
+  history.replaceState({ ...etat, mosaune: true, ...ajout }, "");
+}
+
 function noter() {
   clearTimeout(minuteriePosition);
   minuteriePosition = 0;
@@ -101,7 +141,7 @@ function noter() {
   const rangees = {};
   for (const r of document.querySelectorAll(".mosaune-rangee[id]")) if (r.scrollLeft > 0) rangees[r.id] = Math.round(r.scrollLeft);
   const y = Math.round(scrollY);
-  history.replaceState({ ...history.state, mosaune: true, y, rangees }, "");
+  ecrire({ y, rangees });
   if (!document.querySelector("[data-mosaune-pages]")) return;
   try {
     sessionStorage.setItem(CLE_POSITION, JSON.stringify({ url: location.href, y, rangees, vue: history.state.vue }));
@@ -395,6 +435,7 @@ async function visiter(url, { ajouter, methode = "GET", corps, etat = null }) {
     await imagesAVenir(neuf, finale);
     if (moi !== numero) return;
   }
+  await pointeurLibre();
   while (glissement) await glissement.promesse;
   if (moi !== numero) return;
   lente(false);
@@ -444,7 +485,7 @@ function tete(doc) {
 function coquille(doc, main) {
   affichee = location.href;
   rang = history.state.rang;
-  history.replaceState({ ...history.state, vue: vueDe(main) }, "");
+  ecrire({ vue: vueDe(main) });
   document.title = main.dataset.mosauneTitre || doc.title;
   if (doc.documentElement.lang) document.documentElement.lang = doc.documentElement.lang;
   const barre = document.querySelector("nav.mosaune-barre");
@@ -565,6 +606,7 @@ async function installer(doc, neuf, etat, entree, moi) {
   // Prête presque aussitôt : elle prend la place de l’autre sans écran ni fondu.
   const attendue = attend && !(await Promise.race([pret.then(() => true), attendre(SURSIS)]));
   if (!attend) await chargees(imagesVisibles(neuf, etat?.y || 0), ATTENTE_IMAGES);
+  await pointeurLibre();
   if (moi !== numero) return;
 
   // Tout ce qui suit est fait avant la prochaine image à l’écran.
@@ -674,7 +716,7 @@ retours();
 document.addEventListener("mosaune:adresse", () => {
   if (arrivee || enVisite) return; // celle d’une page pas encore montrée
   affichee = location.href;
-  history.replaceState({ ...history.state, vue: vueDe(contenu()) }, "");
+  ecrire({ vue: vueDe(contenu()) });
   retours();
 });
 

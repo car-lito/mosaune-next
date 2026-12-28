@@ -148,6 +148,25 @@ try {
   await page.eval(`(window.__reseau = {}, document.getElementById("mode-grande").click(), true)`);
   await page.jusqua(`location.search.includes("taille=grande") && location.search.includes("tri=titre") && ${LISTE}`, "le réglage suivant ne reprend pas les abandonnés");
 
+  // Une page prête entre l’appui et le relâchement de la souris : elle attend,
+  // le clic n’est pas perdu. Un appui qui dure ne la retient pas.
+  await page.aller(`${base}/x/films/`);
+  const souris = (type, [x, y]) => page.envoyer("Input.dispatchMouseEvent", { type, x, y, button: "left", clickCount: 1 });
+  const milieu = (el) => page.eval(`(() => { const r = ${el}.getBoundingClientRect(); return [r.x + r.width / 2, r.y + r.height / 2]; })()`);
+  const surOnglet = await milieu(onglet);
+  const films = `document.querySelector('nav.mosaune-barre a[href="/x/films/"]').click()`;
+  await page.eval(`(window.__reseau["/x/films/"] = { ms: 150 }, window.__main = document.querySelector("main"), ${films}, true)`);
+  await souris("mousePressed", surOnglet);
+  await attendre(350);
+  page.verifier(await page.eval(`window.__main.isConnected`), "souris appuyée : la page prête attend");
+  await souris("mouseReleased", surOnglet);
+  await page.jusqua(LISTE, "le clic est suivi");
+  await page.aller(`${base}/x/films/`);
+  await page.eval(`(window.__main = document.querySelector("main"), ${films}, true)`);
+  await souris("mousePressed", surOnglet);
+  await page.jusqua(`!window.__main.isConnected && ${DECOUVRIR}`, "appui qui dure : la page vient quand même", 5000);
+  await souris("mouseReleased", surOnglet);
+
   // 5. Pannes pendant une lecture.
   await page.aller(lib);
   await mode("lent=0&affiche=ok");
