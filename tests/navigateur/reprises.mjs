@@ -28,6 +28,7 @@ try {
         const regle = window.__reseau[u.pathname];
         if (regle?.ms) await new Promise((f) => setTimeout(f, regle.ms));
         if (regle?.panne) throw new TypeError("panne");
+        if (regle?.html) return new Response(regle.html, { status: regle.statut || 502, headers: { "Content-Type": "text/html; charset=utf-8" } });
         if (regle?.texte) return new Response("indisponible", { status: 502, headers: { "Content-Type": "text/plain" } });
         return vrai(a, o);
       };
@@ -81,6 +82,30 @@ try {
   await page.jusqua(LISTE, "Bibliothèque de nouveau");
   const neuve = await vue();
   page.verifier(neuve.adresse === "/x/films/bibliotheque" && ["tri", "ordre", "taille"].every((c) => neuve[c] === fin[c]), "nouvelle visite : les derniers réglages choisis", [neuve, fin]);
+
+  // Deux visites par l’onglet, même adresse, autres réglages : chacune garde
+  // les siens, dans les deux sens.
+  await page.aller(`${base}/x/films/`);
+  await page.cliquer(onglet);
+  await page.jusqua(LISTE, "première visite");
+  const un = await vue();
+  const rangUn = await page.eval(`history.state.rang`);
+  await page.cliquer(`document.getElementById("mode-petite")`);
+  await page.jusqua(`location.search.includes("taille=petite") && ${LISTE}`, "petites affiches");
+  await page.cliquer(`document.getElementById("ordre")`);
+  await page.jusqua(`!location.search.includes("ordre=${un.ordre}") && ${LISTE}`, "autre sens");
+  await page.cliquer(`document.querySelector('nav.mosaune-barre a[href="/x/films/"]')`);
+  await page.jusqua(DECOUVRIR, "Découvrir");
+  await page.cliquer(onglet);
+  await page.jusqua(LISTE, "seconde visite");
+  const deux = await vue();
+  const ecart = (await page.eval(`history.state.rang`)) - rangUn;
+  page.verifier(deux.adresse === un.adresse && deux.taille === "petite" && deux.ordre !== un.ordre && ecart === 4, "deux visites, même adresse, autres réglages", [un, deux, ecart]);
+  for (const [pas, attendue, nom] of [[-ecart, un, "première"], [ecart, deux, "seconde"], [-ecart, un, "première, encore"]]) {
+    await page.eval(`(history.go(${pas}), true)`);
+    await page.jusqua(`document.querySelector("#films")?.dataset.taille === "${attendue.taille}" && ${LISTE}`, `même adresse : la ${nom}`);
+    page.verifier(memes(await vue(), attendue), `même adresse : la ${nom}, avec ses réglages`, [attendue, await vue()]);
+  }
 
   // 2. Aucun bouton de suite retiré n’est encore observé.
   for (const m of ["grande", "petite", "liste", "normale", "petite", "grande"]) {
@@ -147,7 +172,7 @@ try {
   await page.jusqua(`location.href === ${JSON.stringify(fiche)} && ${FICHE}`, "l’historique est resté entier");
   // Lien ; erreur du serveur mandataire ; ancienne page toujours utilisable.
   const accueil = `document.querySelector('nav.mosaune-barre a[href="/"]')`;
-  for (const [nom, regle] of [["réseau coupé", { panne: true }], ["serveur indisponible", { texte: true }]]) {
+  for (const [nom, regle] of [["réseau coupé", { panne: true }], ["serveur indisponible", { texte: true }], ["serveur indisponible, page HTML", { html: "<title>502 Bad Gateway</title><h1>502 Bad Gateway</h1>" }], ["délai du serveur, page HTML", { html: "<h1>504</h1>", statut: 504 }]]) {
     await page.eval(`(window.__reseau["/"] = ${JSON.stringify(regle)}, window.__longueur = history.length, true)`);
     await page.cliquer(accueil);
     await page.jusqua(`${AVIS} && location.href === ${JSON.stringify(fiche)} && ${FICHE}`, `${nom} : la page reste`);
@@ -174,6 +199,16 @@ try {
   await page.jusqua(`!!document.querySelector('.mosaune-avis [data-mosaune-avis="renvoyer"]')`, "action sans réponse : avis");
   await attendre(500);
   page.verifier(memes(await page.eval(`window.__demandes`), ["POST /x/films/reindex"]) && (await page.eval(LECTURE)), "action sans réponse : une seule demande, lecteur gardé", await page.eval(`window.__demandes`));
+  // Même chose quand un serveur placé devant Mosaune répond à sa place.
+  await page.eval(`(document.querySelector(".mosaune-avis")?.remove(), window.__demandes = [], window.__reseau["/x/films/reindex"] = { html: "<h1>502 Bad Gateway</h1>" }, document.querySelector('form[action="reindex"] button').click(), true)`);
+  await page.jusqua(`!!document.querySelector('.mosaune-avis [data-mosaune-avis="renvoyer"]')`, "action, réponse d’un autre serveur : avis");
+  await attendre(300);
+  page.verifier(memes(await page.eval(`window.__demandes`), ["POST /x/films/reindex"]) && (await page.eval(`${LECTURE} && ${LISTE}`)), "action, réponse d’un autre serveur : une seule demande, page gardée");
+  // Une erreur de Mosaune, avec sa page, est montrée comme telle.
+  const refus = `document.documentElement.outerHTML.replace(/<main[^]*<\\/main>/, '<main id="contenu" class="mosaune-contenu"><h1>Refus</h1><p id="refus">Pas enregistré.</p></main>')`;
+  await page.eval(`(document.querySelector(".mosaune-avis")?.remove(), window.__reseau["/x/films/reindex"] = { html: ${refus}, statut: 500 }, document.querySelector('form[action="reindex"] button').click(), true)`);
+  await page.jusqua(`!!document.querySelector("main:not([data-mosaune-arrive]) #refus") && !document.querySelector(".mosaune-avis")`, "erreur 500 de Mosaune montrée");
+  page.verifier(await page.eval(LECTURE), "erreur 500 de Mosaune : sa page, lecteur gardé");
   console.log("Reprises : réussi.");
 } finally {
   await fermer();

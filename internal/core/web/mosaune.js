@@ -263,6 +263,14 @@ function vueDe(main) {
   return adresse ? new URL(adresse, location.href).href : undefined;
 }
 
+// L’entrée actuelle a la même adresse que la page montrée, mais d’autres
+// réglages : l’onglet Bibliothèque ouvert deux fois, par exemple.
+function autresReglages() {
+  const voulue = history.state?.vue;
+  const montree = vueDe(contenu());
+  return Boolean(voulue && montree && sansAncre(voulue) !== sansAncre(montree));
+}
+
 window.addEventListener("popstate", (ev) => {
   // Une ancre suivie par le navigateur ajoute une entrée sans état.
   if (history.state?.rang === undefined) history.replaceState({ ...history.state, rang: rang + 1 }, "");
@@ -281,7 +289,7 @@ window.addEventListener("popstate", (ev) => {
     visiter(new URL(abandonnee), { ajouter: false, etat: {} });
     return;
   }
-  if (sansAncre(location.href) === sansAncre(affichee)) {
+  if (sansAncre(location.href) === sansAncre(affichee) && !autresReglages()) {
     // Même page (ancre), ou retour à la page encore montrée : la visite en
     // cours est abandonnée.
     numero++;
@@ -330,7 +338,7 @@ async function visiter(url, { ajouter, methode = "GET", corps, etat = null }) {
   enCours = action ? null : controle; // une action envoyée va à son terme
   lente(true);
   const vue = etat?.vue && interne(new URL(etat.vue)) ? etat.vue : null;
-  let finale, texte;
+  let finale, texte, doc;
   try {
     const reponse = await fetch(vue || url, { method: methode, body: corps, credentials: "same-origin", headers: { Accept: "text/html" }, signal: controle.signal });
     if (moi !== numero) return;
@@ -351,6 +359,10 @@ async function visiter(url, { ajouter, methode = "GET", corps, etat = null }) {
       rester(moi);
       return;
     }
+    doc = new DOMParser().parseFromString(texte, "text/html");
+    // Erreur d’un serveur placé devant Mosaune : comme une absence de réponse.
+    // Les pages d’erreur de Mosaune, un enregistrement refusé, sont montrées.
+    if (reponse.status >= 500 && !doc.documentElement.hasAttribute("data-mosaune-version") && (action || lecture())) throw new Error(String(reponse.status));
   } catch {
     // Un clic plus récent a pris la main : cette visite est abandonnée.
     if (moi !== numero) return;
@@ -368,7 +380,6 @@ async function visiter(url, { ajouter, methode = "GET", corps, etat = null }) {
     }
     return;
   }
-  const doc = new DOMParser().parseFromString(texte, "text/html");
   // Mosaune a été mis à jour depuis : ses scripts et son thème sont à relire.
   // Pendant une lecture, rien n’est coupé ; ce sera pour une autre visite.
   const version = doc.documentElement.dataset.mosauneVersion;
