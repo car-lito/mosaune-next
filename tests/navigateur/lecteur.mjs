@@ -13,6 +13,7 @@ import { existsSync } from "node:fs";
 import { mkdtemp, rm, writeFile, mkdir } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { premierePage } from "./cdp.mjs";
 
 const base = (process.argv[2] || "").replace(/\/$/, "");
 if (!base) {
@@ -162,9 +163,11 @@ async function ouvrir() {
     proc.on("exit", (c) => rejeter(new Error(`le navigateur s’est arrêté (${c}) : ${texte}`)));
   });
   const port = new URL(point).port;
-  const cibles = await (await fetch(`http://127.0.0.1:${port}/json/list`)).json();
-  const cible = cibles.find((c) => c.type === "page");
-  const ws = new WebSocket(cible.webSocketDebuggerUrl);
+  const adresse = await premierePage(port).catch((e) => {
+    proc.kill();
+    throw e;
+  });
+  const ws = new WebSocket(adresse);
   await new Promise((r, e) => {
     ws.addEventListener("open", r, { once: true });
     ws.addEventListener("error", e, { once: true });

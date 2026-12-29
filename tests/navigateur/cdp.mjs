@@ -115,6 +115,17 @@ export class Page {
   }
 }
 
+// premierePage attend la page du navigateur : il répond parfois avant de
+// l’avoir créée.
+export async function premierePage(port, limite = 10000) {
+  for (const fin = Date.now() + limite; ; await attendre(50)) {
+    const cibles = await fetch(`http://127.0.0.1:${port}/json/list`, { signal: AbortSignal.timeout(2000) }).then((r) => r.json(), () => []);
+    const page = cibles.find((c) => c.type === "page" && c.webSocketDebuggerUrl);
+    if (page) return page.webSocketDebuggerUrl;
+    if (Date.now() > fin) throw new Error("le navigateur n’a ouvert aucune page");
+  }
+}
+
 // ouvrir lance le navigateur sans fenêtre sur un profil vide.
 export async function ouvrir(titre, prefere) {
   const profil = await mkdtemp(join(tmpdir(), "mosaune-navigateur-"));
@@ -144,9 +155,11 @@ export async function ouvrir(titre, prefere) {
     proc.on("exit", (c) => rejeter(new Error(`le navigateur s’est arrêté (${c}) : ${texte}`)));
   });
   const port = new URL(point).port;
-  const cibles = await (await fetch(`http://127.0.0.1:${port}/json/list`)).json();
-  const cible = cibles.find((c) => c.type === "page");
-  const ws = new WebSocket(cible.webSocketDebuggerUrl);
+  const adresse = await premierePage(port).catch((e) => {
+    proc.kill();
+    throw e;
+  });
+  const ws = new WebSocket(adresse);
   await new Promise((r, e) => {
     ws.addEventListener("open", r, { once: true });
     ws.addEventListener("error", e, { once: true });
