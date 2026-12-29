@@ -245,7 +245,9 @@ document.addEventListener("submit", (ev) => {
   if (!interne(url)) return;
   const methode = ((bouton && bouton.getAttribute("formmethod")) || form.method || "get").toLowerCase();
   if (methode === "dialog") return;
-  const donnees = new URLSearchParams(new FormData(form, bouton || undefined));
+  const champs = new FormData(form, bouton || undefined);
+  // Un fichier ne passe que dans ce format, que fetch écrit lui-même.
+  const donnees = methode === "post" && form.enctype === "multipart/form-data" ? champs : new URLSearchParams(champs);
   ev.preventDefault();
   if (methode === "post") {
     visiter(url, { ajouter: true, methode: "POST", corps: donnees });

@@ -221,6 +221,12 @@ var (
 	testSuggested   []extension.Result
 )
 
+func (player) Backdrop(_ context.Context, ref string) string {
+	if ref == "" {
+		return ""
+	}
+	return "/x/tmdb/affiche/fond/" + ref
+}
 func (player) Image(_ context.Context, ref string) string {
 	if strings.HasSuffix(ref, "/"+posterFilm) {
 		return "/x/tmdb/affiche/w342/a.jpg"

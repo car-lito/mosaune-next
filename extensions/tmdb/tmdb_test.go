@@ -176,6 +176,7 @@ func (*services) Provider(c string) (string, bool) {
 }
 
 func (*services) Navigation() []extension.NavEntry                         { return nil }
+func (*services) Backdrop(context.Context, string) string                  { return "" }
 func (*services) Image(context.Context, string) string                     { return "" }
 func (*services) Facts(context.Context, string) map[string]extension.Facts { return nil }
 func (*services) Lists(context.Context, string) []extension.List           { return nil }
@@ -1022,8 +1023,20 @@ func TestSearchAndImages(t *testing.T) {
 	if img := run.Image(context.Background(), entry(t, lib, "films/a")); img != "/x/tmdb/affiche/w342/affiche-2.jpg" {
 		t.Fatal(img)
 	}
+	// The same for the wide picture, from the details kept.
+	if img := run.Backdrop(context.Background(), entry(t, lib, "films/a")); img != "/x/tmdb/affiche/w780/fond.jpg" {
+		t.Fatal(img)
+	}
+	rev = revisionOf(t, element(t, run, "films/a"))
+	post(t, run, "/films/choix", url.Values{"element": {"films/a"}, "version": {lib.ver("films/a")}, "revision": {rev}, "type": {"fond"}, "image": {"/fond-2.jpg"}})
+	if img := run.Backdrop(context.Background(), entry(t, lib, "films/a")); img != "/x/tmdb/affiche/w780/fond-2.jpg" {
+		t.Fatal(img)
+	}
 	// Its title changed: the match is stale, no poster until found again.
 	lib.add("a", "Autre titre", 2026)
+	if img := run.Backdrop(context.Background(), entry(t, lib, "films/a")); img != "" {
+		t.Fatal(img)
+	}
 	if img := run.Image(context.Background(), entry(t, lib, "films/a")); img != "" {
 		t.Fatal(img)
 	}

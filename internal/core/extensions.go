@@ -650,9 +650,13 @@ func take(ctx context.Context, id string, in *instance) held {
 }
 
 func isIllustrator(r extension.Running) bool { _, ok := r.(extension.Illustrator); return ok }
-func isSearcher(r extension.Running) bool    { _, ok := r.(extension.Searcher); return ok }
-func isInformer(r extension.Running) bool    { _, ok := r.(extension.Informer); return ok }
-func isLister(r extension.Running) bool      { _, ok := r.(extension.Lister); return ok }
+func isBackdrop(r extension.Running) bool {
+	_, ok := r.(extension.BackdropIllustrator)
+	return ok
+}
+func isSearcher(r extension.Running) bool { _, ok := r.(extension.Searcher); return ok }
+func isInformer(r extension.Running) bool { _, ok := r.(extension.Informer); return ok }
+func isLister(r extension.Running) bool   { _, ok := r.(extension.Lister); return ok }
 
 // CommitEntry implements extension.Services.
 func (e *Extensions) CommitEntry(ref, version string, commit func() error) error {
@@ -664,19 +668,32 @@ func (e *Extensions) CommitEntry(ref, version string, commit func() error) error
 // before its call and released when it returns: removing an illustrator not
 // being asked never waits, and one removed between two turns is skipped.
 func (e *Extensions) Image(ctx context.Context, ref string) string {
+	return e.illustration(ctx, ref, isIllustrator, func(ctx context.Context, r extension.Running, it extension.Entry) string {
+		return r.(extension.Illustrator).Image(ctx, it)
+	})
+}
+
+// Backdrop implements extension.Services, as Image does.
+func (e *Extensions) Backdrop(ctx context.Context, ref string) string {
+	return e.illustration(ctx, ref, isBackdrop, func(ctx context.Context, r extension.Running, it extension.Entry) string {
+		return r.(extension.BackdropIllustrator).Backdrop(ctx, it)
+	})
+}
+
+func (e *Extensions) illustration(ctx context.Context, ref string, able func(extension.Running) bool, ask func(context.Context, extension.Running, extension.Entry) string) string {
 	entry, ok := e.catalog.entry(ref)
 	if !ok {
 		return ""
 	}
-	for _, id := range e.wanted(isIllustrator) {
+	for _, id := range e.wanted(able) {
 		if ctx.Err() != nil {
 			return ""
 		}
-		h, ok := e.holdOne(ctx, id, isIllustrator)
+		h, ok := e.holdOne(ctx, id, able)
 		if !ok {
 			continue
 		}
-		img, valid := localPath(h.run.(extension.Illustrator).Image(h.ctx, entry))
+		img, valid := localPath(ask(h.ctx, h.run, entry))
 		valid = valid && h.ctx.Err() == nil
 		h.release()
 		if valid {

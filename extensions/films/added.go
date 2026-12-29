@@ -47,10 +47,13 @@ func (r *running) loadAdded() (map[string]addedFilm, bool, error) {
 }
 
 // noteAdded completes the dates after a scan, and writes them if they
-// changed. The caller holds r.scan, not r.mu.
-func (r *running) noteAdded(found []Film, now time.Time) {
+// changed. It returns the films moved since the last scan, by their old
+// identifier: the write then waits until the collections followed them
+// (saveAdded), so that an interruption loses none. The caller holds r.scan,
+// not r.mu.
+func (r *running) noteAdded(found []Film, now time.Time) (moved map[string]string) {
 	if r.addedBroken {
-		return // kept as it is, never written over
+		return nil // kept as it is, never written over
 	}
 	r.mu.RLock()
 	old := r.added
@@ -93,6 +96,7 @@ func (r *running) noteAdded(found []Film, now time.Time) {
 			arrived[mark{f.Size, f.Modified.UnixNano()}]++
 		}
 	}
+	moved = map[string]string{}
 	changed := old == nil || r.addedUnsaved
 	for _, f := range found {
 		a, ok := next[f.ID]
@@ -105,14 +109,28 @@ func (r *running) noteAdded(found []Film, now time.Time) {
 			if ids := gone[m]; len(ids) == 1 && arrived[m] == 1 {
 				a.Added = next[ids[0]].Added
 				delete(next, ids[0])
+				// An empty file, or one without a date, says too little.
+				if f.Size > 0 && !f.Modified.IsZero() {
+					moved[ids[0]] = f.ID
+				}
 			}
 		}
 		a.Size, a.Modified = f.Size, f.Modified
 		next[f.ID] = a
 		changed = true
 	}
+	// Those the collections could not follow last time, unless they are back.
+	for was, to := range r.unfollowed {
+		if again, ok := moved[to]; ok {
+			to = again
+		}
+		if !here[was] {
+			moved[was] = to
+		}
+	}
+	r.unfollowed = moved
 	if !changed {
-		return
+		return moved
 	}
 	// The dates of films gone are kept (a disk may come back), within the
 	// size of a library.
@@ -123,6 +141,24 @@ func (r *running) noteAdded(found []Film, now time.Time) {
 			}
 		}
 	}
+	r.mu.Lock()
+	r.added = next
+	r.mu.Unlock()
+	r.addedUnsaved = true
+	if len(moved) == 0 {
+		r.saveAdded()
+	}
+	return moved
+}
+
+// saveAdded writes the dates if they are not yet. The caller holds r.scan.
+func (r *running) saveAdded() {
+	if r.addedBroken || !r.addedUnsaved {
+		return
+	}
+	r.mu.RLock()
+	next := r.added
+	r.mu.RUnlock()
 	raw, err := json.Marshal(savedAdded{Format: 1, Films: next})
 	if err == nil {
 		err = writeFile(r.env.Data, addedFile, raw)
@@ -131,7 +167,4 @@ func (r *running) noteAdded(found []Film, now time.Time) {
 	if err != nil {
 		r.env.Log.Printf("dates d’ajout : %v", err)
 	}
-	r.mu.Lock()
-	r.added = next
-	r.mu.Unlock()
 }

@@ -121,13 +121,17 @@ var dimensions = []dimension{
 	{Name: "realisateur", Title: "Réalisateur", All: "Tous", limit: maxPeople, values: func(e entry) []extension.Named { return e.Facts.Directors }},
 	{Name: "collection", Title: "Collection", All: "Toutes", values: func(e entry) []extension.Named {
 		if e.Facts.Collection == "" {
-			return nil
+			return e.mine
 		}
 		// By identifier: two sagas may have the same name.
-		if id := e.Facts.CollectionID; id != "" {
-			return []extension.Named{{ID: id, Name: e.Facts.Collection}}
+		saga := extension.Named{ID: e.Facts.CollectionID, Name: e.Facts.Collection}
+		if saga.ID == "" {
+			saga.ID = saga.Name
 		}
-		return plain(e.Facts.Collection)
+		if len(e.mine) == 0 {
+			return []extension.Named{saga}
+		}
+		return append([]extension.Named{saga}, e.mine...)
 	}},
 }
 
@@ -277,6 +281,9 @@ func namedCollection(all []entry, filters map[string]string) {
 	if want == "" {
 		return
 	}
+	if strings.HasPrefix(want, manualKind+":") {
+		return
+	}
 	found := ""
 	for _, e := range all {
 		if e.Facts.CollectionID == want {
@@ -332,6 +339,10 @@ func (r *running) library(w http.ResponseWriter, req *http.Request) {
 		return
 	}
 	all := r.entries(req.Context())
+	mine := r.manual.filmCollections()
+	for i := range all {
+		all[i].mine = mine[all[i].ID]
+	}
 	namedCollection(all, filters)
 	kept, views := applyFilters(all, filters)
 	sortEntries(kept, shows.Sort, shows.Order)
@@ -371,7 +382,7 @@ func (r *running) library(w http.ResponseWriter, req *http.Request) {
 		Before   string // ranking of the films already shown, when only the next ones are sent
 		Ranking  string // ranking up to the last film sent
 	}{
-		Shell: extension.NewShell(req, r.env.Services, "Bibliothèque · Films"), Tabs: tabs("Bibliothèque", anyCollection(all)),
+		Shell: extension.NewShell(req, r.env.Services, "Bibliothèque · Films"), Tabs: tabs("Bibliothèque", r.withCollections(all)),
 		Scanned: scanned, Problem: problem, Total: len(all), Count: len(kept),
 		Display: shows, Sorts: sorts, Filters: views, Reversed: shows.Order == descending,
 		Reset: address(nil, shows), Cards: r.cards(req.Context(), kept[from:until]),

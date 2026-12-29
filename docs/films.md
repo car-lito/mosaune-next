@@ -9,7 +9,7 @@ La rubrique Films est découpée en pages, chacune à son adresse. L’accueil g
 | Collections | `/x/films/collections` | 0.16.0 |
 | Catégories | `/x/films/categories` | 0.16.0 |
 
-Un onglet n’apparaît qu’avec son contenu.
+Un onglet n’apparaît qu’avec son contenu. Collections est là dès le premier film, puisqu’on peut y créer la sienne.
 
 ## Lots
 
@@ -17,7 +17,7 @@ Un onglet n’apparaît qu’avec son contenu.
 2. **0.15.1** : menus déroulants de Mosaune, quatre modes d’affichage dont la liste, Découvrir sans liens « Tout voir ».
 3. **0.15.2** : Découvrir enrichi (cinéma, saisons, redécouverte), [règles](decouvrir-enrichi.md).
 4. **0.15.3** : navigation continue, écran de chargement, fuseau horaire.
-5. **0.16.0**, par lots : [filmographies](tmdb.md#filmographie) (fait) ; [paramètres](parametres.md) (fait) ; [données gardées au retrait](parametres.md#retirer-une-extension) (fait) ; [collections automatiques](#collections) (fait, à relire) ; collections manuelles ; Catégories (genres, décennies, années, acteurs, réalisateurs, pays, studios), qui ouvrent la Bibliothèque filtrée. Pays et studios sont déjà dans `Facts` (0.15.2).
+5. **0.16.0**, par lots : [filmographies](tmdb.md#filmographie) (fait) ; [paramètres](parametres.md) (fait) ; [données gardées au retrait](parametres.md#retirer-une-extension) (fait) ; [collections automatiques](#collections) (fait) ; [collections manuelles](#collections-manuelles) (fait, à relire) ; Catégories (genres, décennies, années, acteurs, réalisateurs, pays, studios), qui ouvrent la Bibliothèque filtrée. Pays et studios sont déjà dans `Facts` (0.15.2).
 5. **0.17.0** : rangées à afficher, masquer et ordonner, disposition initiale, recommandations plus riches. À prévoir : un fichier de préférences avec révision. Chaque rangée a déjà un nom stable (`rowKinds`).
 
 ## Découvrir
@@ -46,11 +46,11 @@ Quatre modes (`taille` dans l’adresse) : petites, moyennes et grandes affiches
 
 Tri, ordre et mode sont gardés par ce navigateur (cookie `mosaune-films-affichage`, limité à Films) quand ils sont choisis dans la page, pas quand on suit un lien. Les films arrivent par 120. Si le classement change entre deux chargements (titre modifié, note reçue), la liste affichée est reprise en entier, sans doublon ni film oublié.
 
-Le filtre Collection porte l’identifiant de la source (`tmdb:123`). Un nom, venu d’une adresse d’avant la 0.16.0, est encore compris ; si deux collections le portent, la première dans l’ordre des titres est prise.
+Le filtre Collection porte l’identifiant de la source (`tmdb:123`). Un nom, venu d’une adresse d’avant la 0.16.0, est encore compris ; si deux collections le portent, la première dans l’ordre des titres est prise. Une collection de l’utilisateur s’écrit `manuelle:<id>`.
 
 ## Collections
 
-Code : `collections.go` (pages) et `hidden.go` (choix). Une seule structure, `collection`, servira aussi aux collections manuelles : grille, page et cartes ne savent pas d’où elle vient. Adresses `collections/auto/<identifiant>` pour les automatiques ; `collections/<id>` est réservé aux manuelles.
+Code : `collections.go` (pages) et `hidden.go` (choix). Une seule structure, `collection`, sert aussi aux [manuelles](#collections-manuelles) : même grille, même page, mêmes cartes. Adresses `collections/auto/<identifiant>` pour les automatiques, `collections/<id>` pour les manuelles.
 
 - **Films d’une saga** : ceux que la source liste, plus ceux de la bibliothèque que leur fiche y rattache. Deux fichiers du même film comptent une fois.
 - **Présent** seulement avec une correspondance établie. **À vérifier** : un film de la bibliothèque porte ce titre sans être associé, qu’il reste à chercher ou que la recherche n’ait rien trouvé ; il n’est relié à rien pour autant. **À venir** : date de sortie future. Sans date, le film n’est dit ni absent ni à venir. **Absent** : tous les autres.
@@ -65,6 +65,39 @@ Les choix sont dans les données de **Films** (`collections-auto.json`), pas dan
 - Une révision par collection et une pour l’interrupteur, vérifiées sous le verrou qui couvre l’écriture. Une page périmée est refusée. Un masquage en cours est refusé aussi si l’interrupteur a changé entre-temps, même remis dans le même état.
 - Le formulaire envoie l’état voulu, pas « l’inverse » : envoyé deux fois, il ne change pas deux fois. Le nom gardé vient du serveur.
 - **Fichier illisible** : jamais écrasé. Les collections automatiques et leurs demandes sont suspendues, avec un message, car une collection masquée pourrait sinon réapparaître.
+
+## Collections manuelles
+
+Code : `manual.go` (données), `manual_pages.go` (pages) et `pictures.go` (images envoyées). Elles appartiennent à Films : aucune source ni l’interrupteur des automatiques n’y change rien.
+
+- **Un fichier par collection** (`collections/<id>.json`) : une modification n’écrit que lui, et un fichier illisible, gardé tel quel et signalé, n’empêche pas les autres de servir. Chaque film y a son identifiant, et le titre et l’année qu’il avait, pour le nommer s’il disparaît.
+- **Révision** : chaque page porte celle qu’elle montre, vérifiée sous le verrou qui couvre l’écriture. Une page périmée est refusée. L’identifiant d’une nouvelle collection vient de la page : un formulaire envoyé deux fois n’en crée qu’une.
+- **Ordre** : `films` garde toujours l’ordre choisi ; `byDate` ne change que l’affichage.
+- **Limites provisoires** : 500 collections et 1 000 films chacune.
+
+### Film introuvable
+
+Un film sans fichier garde sa place. Le changement d’identifiant d’un fichier déplacé n’est suivi que si un seul fichier a disparu et un seul est arrivé avec cette taille et cette date, si le fichier n’est pas vide et si l’indexation est complète. Sinon, la référence reste, et l’utilisateur désigne le film ; le remplacement vaut pour toutes ses collections.
+
+Les collections sont écrites avant `ajouts.json`, qui sert à repérer les déplacements : une coupure ou un disque plein ne fait que reporter le suivi. Après une indexation incomplète, il attend la suivante, mais pas un redémarrage.
+
+### Images envoyées
+
+10 Mio, 12 000 points de côté et 128 Mio de mémoire au plus, lus dans l’en-tête avant de décoder ; une image à la fois. Le type vient du contenu, jamais du nom. L’image est redressée, réduite (780 × 1170 ou 1920 × 1080) et réécrite dans `collections/images/`, sans les métadonnées. Une image remplacée est effacée ; au démarrage, celles qu’aucune collection n’utilise le sont aussi.
+
+### Mesures
+
+Bibliothèque de 3 000 films, sur un PC de développement, pas sur un Raspberry Pi. Mémoire : ensemble de travail.
+
+| | Aucune | 30 × 50 films | 500 × 1 000 films |
+|---|---|---|---|
+| Démarrage | 0,24 s | 0,25 s | 1,1 s |
+| Mémoire au repos | 26 Mio | 26 Mio | 61 Mio |
+| Mémoire après navigation | 48 Mio | 43 Mio | 130 Mio |
+| Déplacer un film | — | 2 ms, 4 Kio écrits | 3 ms, 77 Kio écrits |
+| Onglet Collections | 1 ms | 1 ms | 65 ms |
+| Bibliothèque | 4 ms | 4 ms | 119 ms |
+| Page de modification | — | 2 ms, 52 Kio | 13 ms, 918 Kio |
 
 ## Contrat avec la source
 

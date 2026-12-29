@@ -75,9 +75,13 @@ type running struct {
 	day  dayLists    // lists of the source shown today (cinema.go)
 	auto autoChoices // automatic collections off or hidden (hidden.go)
 
-	scan         sync.Mutex // one scan at a time
-	addedBroken  bool       // ajouts.json unreadable: kept as it is
-	addedUnsaved bool       // the last write of ajouts.json failed; held with scan
+	scan         sync.Mutex        // one scan at a time
+	addedBroken  bool              // ajouts.json unreadable: kept as it is
+	addedUnsaved bool              // ajouts.json is still to be written; held with scan
+	unfollowed   map[string]string // films moved, not followed by the collections yet; held with scan
+
+	manual   manualStore // collections of the user (manual.go)
+	decoding sync.Mutex  // one picture at a time (pictures.go)
 }
 
 func (f films) Start(env extension.Env) (extension.Running, error) {
@@ -95,6 +99,7 @@ func (f films) Start(env extension.Env) (extension.Running, error) {
 	}
 	r.added = added
 	r.loadAuto()
+	r.loadManual()
 	r.mux.HandleFunc("GET /{$}", r.discover)
 	r.mux.HandleFunc("GET /bibliotheque", r.library)
 	r.mux.HandleFunc("GET /fiche/{id}", r.detail)
@@ -108,11 +113,19 @@ func (f films) Start(env extension.Env) (extension.Running, error) {
 	}
 	r.mux.HandleFunc("GET /fiche/{id}/modifier", back)
 	r.mux.HandleFunc("GET /fiche/{id}/retablir", back)
+	r.mux.HandleFunc("GET /fiche/{id}/collections", back)
 	r.mux.HandleFunc("GET /fichier/{id}", r.file)
 	r.mux.HandleFunc("GET /externe/{ref}", r.external)
 	r.mux.HandleFunc("GET /personne/{ref}", r.person)
 	r.mux.HandleFunc("POST /reindex", r.reindex)
 	r.mux.HandleFunc("GET /collections", r.collections)
+	r.mux.HandleFunc("GET /collections/{id}", r.manualPage)
+	r.mux.HandleFunc("GET /collections/{id}/{action}", r.manualForm)
+	r.mux.HandleFunc("POST /collections/{id}/{action}", r.manualAction)
+	r.mux.HandleFunc("GET /collections/{id}/{action}/{name}", r.servePicture)
+	r.mux.HandleFunc("POST /collections/creer", r.newManual)
+	r.mux.HandleFunc("GET /collections/creer", func(w http.ResponseWriter, _ *http.Request) { seeOther(w, "../collections") })
+	r.mux.HandleFunc("POST /fiche/{id}/collections", r.filmInManual)
 	r.mux.HandleFunc("GET /collections/auto/{ref}", r.autoCollection)
 	r.mux.HandleFunc("POST /collections/auto/{ref}/masquer", r.hideAuto)
 	r.mux.HandleFunc("POST /collections/auto/{ref}/afficher", r.showAuto)
@@ -168,15 +181,35 @@ func (r *running) index(ctx context.Context) bool {
 		return false
 	}
 	// Before the index: it tells which films were there already.
-	r.noteAdded(found, now)
+	moved := r.noteAdded(found, now)
 	if err := r.save(savedIndex{Format: 1, Scanned: now, Films: found}); err != nil {
 		r.env.Log.Printf("index : %v", err)
 		if problem == "" {
 			problem = "L’index n’a pas pu être enregistré dans le volume."
 		}
 	}
-	r.set(found, now, problem)
+	r.settle(found, moved, now, problem)
 	return true
+}
+
+// settle puts a new index in place, then follows the films moved. The caller
+// holds r.scan.
+func (r *running) settle(found []Film, moved map[string]string, now time.Time, problem string) {
+	r.set(found, now, problem)
+	// After the new index is in place: a film added meanwhile under its old
+	// identifier is followed too. When the scan is not whole, a film missing
+	// from it may still be where it was: the collections wait for one that is.
+	if problem == "" {
+		r.manual.writing.Lock()
+		err := r.relink(moved)
+		r.manual.writing.Unlock()
+		if err != nil {
+			r.env.Log.Printf("collections : films déplacés non suivis, nouvel essai à la prochaine indexation : %v", err)
+			return
+		}
+		r.unfollowed = nil
+	}
+	r.saveAdded()
 }
 
 func (r *running) set(list []Film, scanned time.Time, problem string) {
@@ -300,6 +333,10 @@ var (
 		"modifie":    "Modifications enregistrées.",
 		"retabli":    "Informations du dossier rétablies.",
 		"enregistre": "Choix enregistré.",
+
+		"collection-creee":   "Collection créée avec ce film.",
+		"collection-ajout":   "Film ajouté à la collection.",
+		"collection-retrait": "Film retiré de la collection.",
 	}
 	detailProblems = map[string]string{
 		"conflit": "Ce choix a changé depuis l’affichage de cette page. Rechargez-la et recommencez.",
@@ -348,13 +385,16 @@ func (r *running) renderDetail(w http.ResponseWriter, req *http.Request, id stri
 		Player   string // prefix of the video player, "" without one
 		Details  string // prefix of the online details source, "" without one
 		Type     string
-		Ref      string // the film in the kernel's index
-	}{Ref: extID + "/" + id, Film: film, Revision: revision, Message: message, Problem: problem, Size: formatSize(film.Size), Modified: r.formatTime(film.Modified), Type: mimeType(film.Path)}
+		Ref      string       // the film in the kernel's index
+		In, Out  []filmChoice // the user's collections with this film, and the others
+		NewID    string       // of a collection to make
+	}{NewID: newID(), Ref: extID + "/" + id, Film: film, Revision: revision, Message: message, Problem: problem, Size: formatSize(film.Size), Modified: r.formatTime(film.Modified), Type: mimeType(film.Path)}
 	// The page is also shown at the address of its forms (…/modifier):
 	// its links are written from the film's own address.
-	if strings.HasSuffix(req.URL.Path, "/modifier") || strings.HasSuffix(req.URL.Path, "/retablir") {
+	if strings.HasSuffix(req.URL.Path, "/modifier") || strings.HasSuffix(req.URL.Path, "/retablir") || strings.HasSuffix(req.URL.Path, "/collections") {
 		data.Base = "../"
 	}
+	data.In, data.Out = r.filmChoices(id)
 	if r.env.Services != nil {
 		if p, ok := r.env.Services.Provider(extension.VideoPlayer); ok {
 			data.Player = p
@@ -570,6 +610,7 @@ var detailTemplate = extension.Page("detail", funcs, `
 <p class="mosaune-discret">Aucun lecteur vidéo n’est installé.</p>
 {{- end}}
 <button type="button" class="mosaune-rond-action" data-icone="modifier" popovertarget="modifier" aria-label="Modifier les informations" title="Modifier"></button>
+<button type="button" class="mosaune-rond-action" data-icone="ajouter" popovertarget="mes-collections" aria-label="Ajouter à une collection" title="Ajouter à une collection"></button>
 </div>
 </div>
 <div class="mosaune-fiche-corps">
@@ -582,9 +623,37 @@ var detailTemplate = extension.Page("detail", funcs, `
 {{- if .Details}}
 <div id="fiche-en-ligne" data-mosaune-preparer data-mosaune-fiche-film data-element="{{.Ref}}" data-externe="{{.Base}}../externe/" aria-live="polite"></div>
 {{- end}}
+{{- with .In}}
+<p id="dans-collections" class="mosaune-source">{{if eq (len .) 1}}Dans votre collection{{else}}Dans vos collections{{end}} : {{range $i, $c := .}}{{if $i}}, {{end}}<a href="{{$.Base}}../collections/{{.ID}}">{{.Title}}</a>{{end}}</p>
+{{- end}}
 </div>
 </article>
 <div class="mosaune-fiche-suite" data-mosaune-fiche-suite></div>
+<div id="mes-collections" class="mosaune-fenetre" popover aria-labelledby="mes-collections-titre">
+<div class="mosaune-fenetre-tete">
+<h2 id="mes-collections-titre">Vos collections</h2>
+<button type="button" class="mosaune-fermer" data-icone="fermer" popovertarget="mes-collections" popovertargetaction="hide" aria-label="Fermer"></button>
+</div>
+{{- if or .In .Out}}
+<form method="post" action="{{.Base}}{{.Film.ID}}/collections">
+<ul id="choix-collections" class="mosaune-liste mosaune-liste-courte">
+{{- range .In}}
+<li><span><strong>{{.Title}}</strong> <small class="mosaune-discret">{{.Count}}</small></span><button type="submit" name="choix" value="retirer:{{.ID}}:{{.Revision}}">Retirer<span class="mosaune-invisible"> de {{.Title}}</span></button></li>
+{{- end}}
+{{- range .Out}}
+<li><span><strong>{{.Title}}</strong> <small class="mosaune-discret">{{.Count}}</small></span><button type="submit" name="choix" value="ajouter:{{.ID}}:{{.Revision}}">Ajouter<span class="mosaune-invisible"> à {{.Title}}</span></button></li>
+{{- end}}
+</ul>
+</form>
+{{- end}}
+<form method="post" action="{{.Base}}../collections/creer" class="mosaune-formulaire">
+<input type="hidden" name="id" value="{{.NewID}}">
+<input type="hidden" name="film" value="{{.Film.ID}}">
+<p><label for="nouvelle-titre">Nouvelle collection avec ce film</label>
+<input type="text" id="nouvelle-titre" name="titre" required maxlength="200" autocomplete="off" placeholder="Titre"></p>
+<p class="mosaune-fenetre-pied"><button type="submit" class="mosaune-bouton mosaune-bouton-principal">Créer</button></p>
+</form>
+</div>
 <div id="modifier" class="mosaune-fenetre mosaune-fenetre-large" popover aria-labelledby="modifier-titre">
 <div class="mosaune-fenetre-tete">
 <h2 id="modifier-titre" data-icone="modifier">Modifier {{.Film.Title}}</h2>

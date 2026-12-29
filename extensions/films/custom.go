@@ -107,7 +107,11 @@ func sortShown(list []shown) {
 
 // fields reads a small form and refuses any field it does not expect.
 func fields(w http.ResponseWriter, req *http.Request, names ...string) (map[string]string, bool) {
-	req.Body = http.MaxBytesReader(w, req.Body, 16<<10)
+	return fieldsWithin(w, req, 16<<10, names...)
+}
+
+func fieldsWithin(w http.ResponseWriter, req *http.Request, limit int64, names ...string) (map[string]string, bool) {
+	req.Body = http.MaxBytesReader(w, req.Body, limit)
 	if req.ParseForm() != nil || req.URL.RawQuery != "" {
 		return nil, false
 	}

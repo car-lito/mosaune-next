@@ -1,5 +1,19 @@
 # Historique
 
+## Non publié — 0.16.0, collections manuelles
+
+Nouveaux fichiers seulement, dans le dossier `collections/` des données de Films. La 0.15.3 les ignore et les laisse en place. Un film déplacé pendant qu’elle est utilisée sera « Introuvable » au retour : sa place est gardée et on le retrouve à la main.
+
+- **Vos collections** : bouton « Nouvelle collection » dans l’onglet Collections, qui est donc toujours là. Titre, titre pour le tri, description, affiche et fond. Elles ne demandent ni TMDB ni les collections automatiques. Un film peut être dans plusieurs.
+- **Même onglet que les automatiques**, avec un choix Toutes, Automatiques ou Manuelles. Elles filtrent aussi la Bibliothèque.
+- **Ordre** : glisser à la souris ou au doigt, flèches du clavier, ou boutons ↑ et ↓, qui marchent sans script. « Par date de sortie » ne perd pas l’ordre choisi.
+- **Images** : celle d’un film, ou un fichier JPEG ou PNG de 10 Mio au plus. Contenu, dimensions et mémoire nécessaire sont vérifiés avant lecture. Mosaune garde une copie réduite, sans les informations de l’appareil photo ; l’original n’est pas modifié.
+- **Film introuvable** : il garde sa place. Un fichier déplacé n’est suivi que sans aucun doute ; sinon, « Retrouver ce film » laisse choisir le bon.
+- **Depuis la page d’un film** : ajouter, retirer, ou créer une collection avec ce film.
+- **Supprimer** une collection demande confirmation et ne touche ni aux films ni aux fichiers.
+- **Limites provisoires** : 500 collections, 1 000 films chacune. Au-delà, un refus expliqué ; rien n’est coupé.
+- **Contrat** : `BackdropIllustrator` et `Services.Backdrop` (fond d’un film, sans réseau). `/noyau/ordonner.js` (liste à ranger) ; un formulaire `multipart/form-data` peut envoyer un fichier sans recharger la page.
+
 ## Non publié — 0.16.0, collections automatiques
 
 Nouveaux fichiers seulement : `collections-auto.json` (Films) et `collections/` (TMDB). La 0.15.3 les ignore et les laisse en place ; ses filtres nomment de nouveau les collections masquées.

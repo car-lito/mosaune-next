@@ -19,7 +19,8 @@ type entry struct {
 	// Facts name no collection the user hid; saga keeps its ID.
 	Facts extension.Facts
 	saga  string
-	key   string // sort key of the title
+	mine  []extension.Named // collections of the user, for the filter only
+	key   string            // sort key of the title
 }
 
 // entries is the library in the order of the titles. The facts are asked
@@ -199,14 +200,11 @@ func (r *running) cards(ctx context.Context, list []entry) []card {
 	return out
 }
 
-// anyCollection: the tab Collections comes with the first one.
-func anyCollection(all []entry) bool {
-	for _, e := range all {
-		if e.Facts.CollectionID != "" {
-			return true
-		}
-	}
-	return false
+// withCollections: the tab Collections comes with the first film, since the
+// user can then make one.
+func (r *running) withCollections(all []entry) bool {
+	readable, broken := r.manual.count()
+	return len(all)+readable+broken > 0
 }
 
 // tabs are the pages of the section, each with its address. Catégories joins

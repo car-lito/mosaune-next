@@ -14,6 +14,7 @@ func (nav) Provider(string) (string, bool)                                      
 func (n nav) Navigation() []NavEntry                                            { return n }
 func (nav) Library(string) []Entry                                              { return nil }
 func (nav) Entry(string) (Entry, bool)                                          { return Entry{}, false }
+func (nav) Backdrop(context.Context, string) string                             { return "" }
 func (nav) Image(context.Context, string) string                                { return "" }
 func (nav) Facts(context.Context, string) map[string]Facts                      { return nil }
 func (nav) Suggest(context.Context, string, int) []Result                       { return nil }

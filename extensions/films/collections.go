@@ -8,6 +8,7 @@ import (
 	"net/url"
 	"sort"
 	"strconv"
+	"strings"
 	"time"
 
 	"mosaune/internal/extension"
@@ -18,7 +19,7 @@ import (
 // answered, a collection has a title and the films of the library only.
 
 // collection is what the pages show, whatever made it. Kind tells it apart
-// from those the user will make.
+// from those the user makes (manual.go).
 type collection struct {
 	Ref, Kind        string
 	Title, SortTitle string
@@ -118,13 +119,7 @@ func makeAuto(f *finder, ref string, c extension.Collection, known bool, mine []
 	for _, e := range mine {
 		add(e)
 	}
-	sort.SliceStable(out.Members, func(i, j int) bool {
-		a, b := out.Members[i].date, out.Members[j].date
-		if (a == "") != (b == "") {
-			return a != ""
-		}
-		return a < b
-	})
+	sortByDate(out.Members)
 	if known && c.Complete {
 		for _, m := range out.Members {
 			if m.where == inLibrary || (m.date != "" && !m.upcoming) {
@@ -179,20 +174,61 @@ func (r *running) picture(ctx context.Context, c collection) string {
 
 // ——— Onglet Collections ———
 
+// origins are the choices of the filter of the tab.
+const (
+	originAuto   = "automatiques"
+	originManual = "manuelles"
+)
+
 type collectionGroup struct {
 	ID, Title string
 	Cards     []card
 }
 
+// titled is a card with its place among the others.
+type titled struct {
+	key  string
+	card card
+}
+
 func (r *running) collections(w http.ResponseWriter, req *http.Request) {
-	all := r.entries(req.Context())
+	ctx, q := req.Context(), req.URL.Query()
+	origin := q.Get("origine")
+	if origin != originAuto && origin != originManual {
+		origin = ""
+	}
+	all := r.entries(ctx)
+	mine, broken := r.manual.count()
 	groups := []collectionGroup{{ID: "sagas", Title: "Vos sagas"}, {ID: "seuls", Title: "Un seul film"}}
-	for _, c := range r.autoCollections(req.Context(), all) {
-		g := &groups[0]
-		if c.owned() < 2 {
-			g = &groups[1]
+	// Both come by title: they are merged as they are.
+	var first []titled
+	if origin != originManual {
+		for _, c := range r.autoCollections(ctx, all) {
+			k := card{Title: c.Title, Href: "collections/auto/" + c.Ref, Image: r.picture(ctx, c), Date: c.Count(), Tint: teinte(c.Ref)}
+			if c.owned() < 2 {
+				groups[1].Cards = append(groups[1].Cards, k)
+				continue
+			}
+			first = append(first, titled{SortKey(c.SortTitle), k})
 		}
-		g.Cards = append(g.Cards, card{Title: c.Title, Href: "collections/auto/" + c.Ref, Image: r.picture(req.Context(), c), Date: c.Count(), Tint: teinte(c.Ref)})
+	}
+	if origin != originAuto && mine > 0 {
+		groups[0].Title = "Vos collections"
+		films := byID(all)
+		for _, c := range r.manual.list() {
+			here := 0
+			for _, m := range c.Films {
+				if films[m.ID] != nil {
+					here++
+				}
+			}
+			k := card{Title: c.Title, Href: "collections/" + c.ID, Image: r.manualPoster(ctx, c.ID, c.savedCollection, films), Date: plural(here, "film", "films"), Tint: teinte(c.ID), State: "Ma collection"}
+			first = append(first, titled{c.sortKey(), k})
+		}
+		sort.SliceStable(first, func(i, j int) bool { return first[i].key < first[j].key })
+	}
+	for _, c := range first {
+		groups[0].Cards = append(groups[0].Cards, c.card)
 	}
 	shown := groups[:0]
 	for _, g := range groups {
@@ -205,14 +241,31 @@ func (r *running) collections(w http.ResponseWriter, req *http.Request) {
 		Shell            extension.Shell
 		Tabs             []extension.Tab
 		Problem, Message string
+		Refusal          string // of a creation
 		Groups           []collectionGroup
 		Off              bool
-	}{Shell: extension.NewShell(req, r.env.Services, "Collections · Films"), Tabs: tabs("Collections", true), Groups: shown, Off: !*choices.Enabled}
-	if !ok {
+		Origin, NewID    string
+		Filters          []extension.Tab // of the origin, once there is a collection of the user
+	}{Origin: origin, NewID: newID(), Shell: extension.NewShell(req, r.env.Services, "Collections · Films"), Tabs: tabs("Collections", true), Groups: shown, Off: !*choices.Enabled}
+	if mine+broken > 0 || origin != "" {
+		data.Filters = []extension.Tab{{Title: "Toutes", Href: "collections", Current: origin == ""},
+			{Title: "Automatiques", Href: "collections?origine=" + originAuto, Current: origin == originAuto},
+			{Title: "Manuelles", Href: "collections?origine=" + originManual, Current: origin == originManual}}
+	}
+	if !ok && origin != originManual {
 		data.Problem = errAutoBroken.Error()
 	}
-	if req.URL.Query().Get("etat") == "masquee" {
+	if broken > 0 {
+		data.Problem = strings.TrimSpace(data.Problem + " " + plural(broken, "de vos collections est illisible : son fichier est gardé tel quel dans le volume.", "de vos collections sont illisibles : leurs fichiers sont gardés tels quels dans le volume."))
+	}
+	switch q.Get("etat") {
+	case "masquee":
 		data.Message = "Collection masquée. Vous pouvez l’afficher de nouveau dans Paramètres › Films."
+	case "supprimee":
+		data.Message = "Collection supprimée. Vos films n’ont pas été touchés."
+	}
+	if err := createProblems[q.Get("probleme")]; err != nil {
+		data.Refusal = err.Error()
 	}
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
 	_ = collectionsTemplate.Execute(w, data)
@@ -228,6 +281,22 @@ const (
 	stateUnknown = "inconnue"
 )
 
+// collectionView is the page of a collection, whatever made it.
+type collectionView struct {
+	Shell            extension.Shell
+	Message, Problem string
+	Up               string // from the page to the section
+	Ref, State       string
+	Revision, Tint   int
+	Manual           bool
+	C                collection
+	Image            string
+	Facts            []string
+	Heading          string
+	Cards            []card
+	Filter           string
+}
+
 func (r *running) autoCollection(w http.ResponseWriter, req *http.Request) {
 	message := ""
 	if req.URL.Query().Get("etat") == "affichee" {
@@ -242,18 +311,7 @@ func (r *running) renderAuto(w http.ResponseWriter, req *http.Request, code int,
 		http.NotFound(w, req)
 		return
 	}
-	data := struct {
-		Shell            extension.Shell
-		Message, Problem string
-		Up               string // from the page to the section
-		Ref, State       string
-		Revision, Tint   int
-		C                collection
-		Image            string
-		Facts            []string
-		Cards            []card
-		Filter           string
-	}{Message: message, Problem: problem, Up: "../../", Ref: ref, Tint: teinte(ref)}
+	data := collectionView{Message: message, Problem: problem, Up: "../../", Ref: ref, Tint: teinte(ref), Heading: "Dans l’ordre de sortie"}
 	// Also shown at the address of its forms, after a refusal.
 	if req.Method == http.MethodPost {
 		data.Up = "../../../"
@@ -312,20 +370,24 @@ func (r *running) findAuto(ctx context.Context, ref string) (collection, bool) {
 func (c collection) facts() []string {
 	out := []string{c.Count()}
 	first, last := 0, 0
-	upcoming, unsures := 0, 0
+	upcoming, unsures, gone := 0, 0, 0
 	for _, m := range c.Members {
 		if m.where == unsure {
 			unsures++
+		}
+		if m.where == lost {
+			gone++
 		}
 		if m.upcoming {
 			upcoming++
 			continue
 		}
 		if y := yearOf(m.date); y > 0 {
-			if first == 0 {
+			// Those of a collection of the user come in any order.
+			if first == 0 || y < first {
 				first = y
 			}
-			last = y
+			last = max(last, y)
 		}
 	}
 	switch {
@@ -340,6 +402,9 @@ func (c collection) facts() []string {
 	}
 	if unsures > 0 {
 		out = append(out, plural(unsures, "film à vérifier", "films à vérifier"))
+	}
+	if gone > 0 {
+		out = append(out, plural(gone, "film introuvable", "films introuvables"))
 	}
 	return out
 }
@@ -357,12 +422,18 @@ func (r *running) memberCards(ctx context.Context, c collection, up string) []ca
 	for _, m := range c.Members {
 		if m.where == inLibrary {
 			k := r.cards(ctx, []entry{m.film})[0]
-			k.Href, k.State, k.Present = up+k.Href, "Bibliothèque", true
+			k.Href = up + k.Href
+			if c.Kind == kindAuto { // the others are all from the library
+				k.State, k.Present = "Bibliothèque", true
+			}
 			out = append(out, k)
 			continue
 		}
 		k := card{Title: m.item.Title, Href: m.item.Href, Image: m.item.Image, Year: m.item.Year, Tint: teinte(m.item.Href), Dim: true}
 		switch {
+		case m.where == lost:
+			k.Href, k.Tint, k.State = up+"collections/"+c.Ref+"/retrouver?film="+m.item.ID, teinte(m.item.ID), "Introuvable"
+			k.Hint = "Le fichier de ce film n’est plus à sa place. Sa place dans la collection est gardée."
 		case m.where == unsure:
 			k.State, k.Dim = "À vérifier", false
 			k.Hint = "Un film de la bibliothèque porte ce titre, mais n’est pas encore associé à cette fiche."
@@ -603,6 +674,30 @@ var collectionsTemplate = extension.Page("collections", funcs, cardTemplate+`
 {{- with .Message}}
 <p id="message" class="mosaune-alerte mosaune-bloc" role="status" data-mosaune-notification="info" data-mosaune-retirer="etat">{{.}}</p>
 {{- end}}
+{{- with .Refusal}}
+<p id="probleme" class="mosaune-alerte mosaune-bloc" role="alert" data-mosaune-notification="erreur" data-mosaune-retirer="probleme"><strong>Problème :</strong> {{.}}</p>
+{{- end}}
+<div class="mosaune-section-tete">
+{{- if .Filters}}
+<nav id="origines" class="mosaune-actions" aria-label="Collections montrées">
+{{- range .Filters}}<a class="mosaune-bouton" href="{{.Href}}"{{if .Current}} aria-current="true"{{end}}>{{.Title}}</a>{{end -}}
+</nav>
+{{- end}}
+<button type="button" id="nouvelle" class="mosaune-bouton{{if not .Groups}} mosaune-bouton-principal{{end}}" data-icone="ajouter" popovertarget="nouvelle-collection">Nouvelle collection</button>
+</div>
+<div id="nouvelle-collection" class="mosaune-fenetre" popover aria-labelledby="nouvelle-collection-titre">
+<div class="mosaune-fenetre-tete">
+<h2 id="nouvelle-collection-titre">Nouvelle collection</h2>
+<button type="button" class="mosaune-fermer" data-icone="fermer" popovertarget="nouvelle-collection" popovertargetaction="hide" aria-label="Fermer"></button>
+</div>
+<form method="post" action="collections/creer" class="mosaune-formulaire">
+<input type="hidden" name="id" value="{{.NewID}}">
+<input type="hidden" name="film" value="">
+<p><label for="nouvelle-titre">Titre</label>
+<input type="text" id="nouvelle-titre" name="titre" required maxlength="200" autocomplete="off" autofocus></p>
+<p class="mosaune-fenetre-pied"><button type="submit" class="mosaune-bouton mosaune-bouton-principal">Créer</button></p>
+</form>
+</div>
 {{- range .Groups}}
 <section class="mosaune-section" aria-labelledby="titre-{{.ID}}">
 <h2 id="titre-{{.ID}}">{{.Title}} <small class="mosaune-discret">{{len .Cards}}</small></h2>
@@ -614,8 +709,10 @@ var collectionsTemplate = extension.Page("collections", funcs, cardTemplate+`
 </section>
 {{- else}}
 {{- if .Problem}}
+{{- else if eq .Origin "manuelles"}}
+<p class="mosaune-panneau">Vous n’avez pas encore créé de collection.</p>
 {{- else if .Off}}
-<p class="mosaune-panneau">Les collections automatiques sont désactivées. <a href="reglages">Ouvrir Paramètres › Films</a></p>
+<p class="mosaune-panneau">Les collections automatiques sont désactivées ; vous pouvez créer les vôtres. <a href="reglages">Ouvrir Paramètres › Films</a></p>
 {{- else}}
 <p class="mosaune-panneau">Aucune collection à afficher. Celles que vous avez masquées sont dans <a href="reglages">Paramètres › Films</a>.</p>
 {{- end}}
@@ -639,6 +736,10 @@ var collectionTemplate = extension.Page("collection", funcs, cardTemplate+notice
 <p>Les collections automatiques sont désactivées. <a href="{{.Up}}reglages">Ouvrir Paramètres › Films</a></p>
 {{- else if eq .State "illisible"}}
 <p>Les collections automatiques sont suspendues : vos choix n’ont pas pu être lus. <a href="{{.Up}}reglages">Ouvrir Paramètres › Films</a></p>
+{{- else if eq .State "supprimee"}}
+<p>Cette collection n’existe pas, ou a été supprimée.</p>
+{{- else if eq .State "fichier"}}
+<p>Le fichier de cette collection est illisible. Il est gardé tel quel dans le volume.</p>
 {{- else}}
 <p>Cette collection n’est pas connue, ou aucun de ses films n’est dans la bibliothèque.</p>
 {{- end}}
@@ -660,24 +761,34 @@ var collectionTemplate = extension.Page("collection", funcs, cardTemplate+notice
 <h1 id="title">{{.C.Title}}</h1>
 <ul class="mosaune-fiche-meta" id="collection-comptes">{{range .Facts}}<li>{{.}}</li>{{end}}</ul>
 {{- with .C.Overview}}
-<p id="collection-description" class="mosaune-resume">{{.}}</p>
+<p id="collection-description" class="mosaune-resume mosaune-texte-libre">{{.}}</p>
 {{- end}}
 <div class="mosaune-actions">
 {{- with .Filter}}
 <a class="mosaune-bouton" id="voir-bibliotheque" href="{{.}}">Voir dans la Bibliothèque</a>
 {{- end}}
+{{- if .Manual}}
+<a class="mosaune-bouton" id="modifier-collection" href="{{.Ref}}/modifier" data-icone="modifier">Modifier</a>
+{{- else}}
 <button type="button" class="mosaune-rond-action" data-icone="modifier" popovertarget="modifier" aria-label="Modifier la collection" title="Modifier"></button>
+{{- end}}
 </div>
 </div>
 </article>
 <section class="mosaune-section mosaune-fiche-suite" aria-labelledby="titre-films">
-<h2 id="titre-films">Dans l’ordre de sortie</h2>
+{{- if .Cards}}
+<h2 id="titre-films">{{.Heading}}</h2>
+{{- else}}
+<h2 id="titre-films">Films</h2>
+<p class="mosaune-panneau">Aucun film pour l’instant. <a href="{{.Ref}}/ajouter">Ajouter des films</a></p>
+{{- end}}
 <ul id="collection-films" class="mosaune-grille">
 {{- range .Cards}}
 <li class="mosaune-suggestion"{{if .Present}} data-present{{else if .Dim}} data-absent{{end}}>{{template "carte" .}}</li>
 {{- end}}
 </ul>
 </section>
+{{- if not .Manual}}
 <div id="modifier" class="mosaune-fenetre" popover aria-labelledby="modifier-titre">
 <div class="mosaune-fenetre-tete">
 <h2 id="modifier-titre" data-icone="modifier">Modifier la collection</h2>
@@ -689,6 +800,7 @@ var collectionTemplate = extension.Page("collection", funcs, cardTemplate+notice
 <p class="mosaune-fenetre-pied"><button type="submit" class="mosaune-bouton">Masquer cette collection</button></p>
 </form>
 </div>
+{{- end}}
 {{- end}}
 {{- template "fin" .Shell}}`)
 

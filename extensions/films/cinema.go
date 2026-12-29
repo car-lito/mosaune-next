@@ -128,6 +128,7 @@ const (
 	outside place = iota
 	inLibrary
 	unsure // neither a link to a film nor the word missing would be certain
+	lost   // in a collection of the user, its file is not found
 )
 
 // local finds the film of the library an item is. The identifiers the films

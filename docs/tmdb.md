@@ -50,7 +50,7 @@ Films ajoute `<div data-mosaune-fiche-film data-element="films/…" data-externe
 ## Dans la recherche et les listes
 
 - **Source en ligne** de la recherche du noyau (`extension.Searcher`) : les films trouvés par TMDB, ceux de la bibliothèque menant à leur fiche, les autres à leur page Mosaune (capacité `pages-film` de Films). TMDB déclare trouver des films et des acteurs (`extension.KindSearcher`, voir [Personnes](#personnes)) : il est coché dans la recherche de la rubrique Films, pas dans les autres rubriques. Un film de la bibliothèque trouvé par TMDB n’apparaît qu’une fois, sous le titre de la bibliothèque. Un résultat mène à un film de la bibliothèque par la correspondance enregistrée ; à défaut, par titre et année, seulement si le rapprochement est unique dans la réponse entière et parmi les fichiers non associés. Deux films TMDB homonymes de la même année restent donc séparés, chacun vers sa page, jusqu’à ce que la correspondance du fichier soit établie. Les suggestions de la fiche suivent la même règle. Les réponses sont gardées 10 minutes en mémoire : effacer et retaper ne rappelle pas TMDB. Sans clé, la source le signale.
-- **Affiches** (`extension.Illustrator`) : l’affiche choisie dans « Modifier », sinon celle de TMDB, pour les films associés. La liste des films et les résultats de recherche les montrent. Pour un acteur de l’index : son portrait, tiré de la distribution.
+- **Affiches** (`extension.Illustrator`) : l’affiche choisie dans « Modifier », sinon celle de TMDB, pour les films associés. La liste des films et les résultats de recherche les montrent. Pour un acteur de l’index : son portrait, tiré de la distribution. `Backdrop` donne de même le fond, lu dans la fiche gardée, sans rien demander à TMDB.
 
 ## Sagas
 

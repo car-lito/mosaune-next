@@ -378,7 +378,11 @@ func TestAddedMoveUnsure(t *testing.T) {
 		for _, id := range c.found {
 			found = append(found, film(id))
 		}
-		r.noteAdded(found, now)
+		moved := r.noteAdded(found, now)
+		if (len(moved) == 1 && moved["old"] == "a") != c.moved {
+			t.Errorf("%v -> %v: moved %v", c.gone, c.found, moved)
+		}
+		r.saveAdded() // once the collections followed
 		got, _, err := r.loadAdded()
 		if err != nil {
 			t.Fatal(err)

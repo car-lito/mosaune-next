@@ -229,6 +229,8 @@ type Services interface {
 	// Image returns the image of an item of the index given by an
 	// Illustrator, or "". It must not be called from Start.
 	Image(ctx context.Context, ref string) string
+	// Backdrop is Image for the wide picture of a BackdropIllustrator.
+	Backdrop(ctx context.Context, ref string) string
 	// Facts gathers what the running Informers know of the items of one kind,
 	// by Ref; empty without one. It must not be called from Start.
 	Facts(ctx context.Context, kind string) map[string]Facts

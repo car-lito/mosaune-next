@@ -219,6 +219,32 @@ func (r *running) Image(ctx context.Context, e extension.Entry) string {
 	return prefix + "affiche/w342/" + file
 }
 
+// Backdrop implements extension.BackdropIllustrator, from the details kept:
+// nothing is asked to TMDB.
+func (r *running) Backdrop(ctx context.Context, e extension.Entry) string {
+	if ctx.Err() != nil || e.Kind != extension.KindFilm {
+		return ""
+	}
+	r.fmu.RLock()
+	st, ok := r.films[e.Ref]
+	r.fmu.RUnlock()
+	if !ok || st.ID <= 0 || !st.valid(e, time.Now()) {
+		return ""
+	}
+	kept, ok := r.readCache(detailsName(st.ID))
+	if !ok {
+		return ""
+	}
+	file := kept.Details.BackdropPath
+	if st.Backdrop != "" && offers(kept.Details, "fond", st.Backdrop) {
+		file = st.Backdrop
+	}
+	if file = strings.TrimPrefix(imagePath(file), "/"); file == "" {
+		return ""
+	}
+	return prefix + "affiche/w780/" + file
+}
+
 // setArt keeps TMDB's own poster of a matched film, without changing its
 // revision: it is not a choice of the user. Written only for the same TMDB
 // film, and with the key the details came from (keyRev, -1: saved data).

@@ -74,6 +74,13 @@ type Illustrator interface {
 	Image(ctx context.Context, e Entry) string
 }
 
+// BackdropIllustrator is an Illustrator that also gives a wide picture of an
+// item, to put behind a page. It may read it from the disk: it is asked for a
+// few items at a time, never for a whole list.
+type BackdropIllustrator interface {
+	Backdrop(ctx context.Context, e Entry) string
+}
+
 // Source is a Searcher as the search filters list it.
 type Source struct {
 	ID   string // identifier of the extension

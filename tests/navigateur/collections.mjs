@@ -72,7 +72,7 @@ try {
     const [, , id, saga] = POSSEDES.find(([titre, an]) => titre === f.title && an === f.year);
     if (!id) continue;
     etats[`films/${f.id}`] = { id, title: f.title, year: f.year, checked: maintenant, revision: 0 };
-    ecrire(join(tmdb, "fiches", `m${id}.json`), { format: 6, fetched: maintenant, details: { id, title: f.title, release_date: `${f.year}-05-05`, overview: "Résumé fictif.", credits: { cast: [], crew: [] }, ...(saga ? { belongs_to_collection: { id: saga, name: NOMS[saga] } } : {}) } });
+    ecrire(join(tmdb, "fiches", `m${id}.json`), { format: 6, fetched: maintenant, details: { id, title: f.title, release_date: `${f.year}-05-05`, overview: "Résumé fictif.", backdrop_path: id === 11 ? "/fond.jpg" : "", credits: { cast: [], crew: [] }, ...(saga ? { belongs_to_collection: { id: saga, name: NOMS[saga] } } : {}) } });
   }
   ecrire(join(tmdb, "films.json"), { format: 1, films: etats });
   // La saga 503 n’a jamais été demandée : pas de fichier.
@@ -184,7 +184,9 @@ try {
   await capture("reglages-off-1280");
   page.verifier(await page.eval(`window.__doc === 1`), "sans recharger");
   await page.aller(`${base}/x/films/`);
-  page.verifier(await page.eval(`!${ONGLET}`), "désactivées : plus d’onglet");
+  page.verifier(await page.eval(`!!${ONGLET}`), "désactivées : l’onglet reste, pour les collections de l’utilisateur");
+  await page.aller(`${base}/x/films/collections`);
+  page.verifier(await page.eval(`!document.querySelector("#collections-sagas, #collections-seuls") && !!document.querySelector("#nouvelle")`), "désactivées : plus de saga, création possible");
   await page.aller(`${base}/x/films/reglages`);
   await page.cliquer(`document.querySelector("#auto")`);
   await page.jusqua(`document.querySelector("#auto")?.getAttribute("aria-checked") === "true" && ${MONTREE}`, "activées de nouveau");
@@ -198,6 +200,16 @@ try {
   await page.jusqua(`document.querySelector("#auto")?.getAttribute("aria-checked") === "false" && ${MONTREE}`, "la page du refus permet de recommencer");
   await page.cliquer(`document.querySelector("#auto")`);
   await page.jusqua(`document.querySelector("#auto")?.getAttribute("aria-checked") === "true" && ${MONTREE}`, "activées");
+
+  // Une collection de l’utilisateur se range parmi les sagas et prend le fond
+  // d’un de ses films.
+  await fetch(`${base}/x/films/collections/creer`, { method: "POST", body: new URLSearchParams({ id: "00000000000000c1", titre: "Les Miens", film: archipel }), redirect: "manual" });
+  await page.aller(`${base}/x/films/collections`);
+  l = await cartes("collections-sagas");
+  page.verifier(JSON.stringify(l) === JSON.stringify(["Chroniques de Vey · 4 films sur 6", "Les Miens · 1 film", "Les Nuits · 2 films"]), "les deux origines ensemble, par titre", l);
+  await capture("mixtes-1280");
+  await page.aller(`${base}/x/films/collections/00000000000000c1`);
+  page.verifier(await page.eval(`document.querySelector(".mosaune-fiche-fond img")?.getAttribute("src") === "/x/tmdb/affiche/w780/fond.jpg" && document.querySelector(".mosaune-fiche-fond img").naturalWidth > 0`), "fond d’un film, donné par TMDB sans rien lui demander");
 
   // Petits écrans.
   for (const largeur of [400, 320]) {

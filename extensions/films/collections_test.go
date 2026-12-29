@@ -292,7 +292,8 @@ func TestCollectionsOff(t *testing.T) {
 	}
 	for _, p := range []string{"/", "/bibliotheque"} {
 		_, body := get(t, run, p)
-		lacks(t, body, `href="collections"`, "La Saga")
+		contains(t, body, `href="collections"`) // the user's
+		lacks(t, body, "La Saga")
 	}
 	_, body := get(t, run, "/collections/auto/tmdb:1")
 	contains(t, body, `data-etat="desactivees"`)

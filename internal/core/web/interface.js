@@ -36,6 +36,7 @@ import { equiperDeroulant } from "/noyau/deroulant.js";
 //   liste change aussitôt, sans attendre le serveur, qui reçoit le nombre
 //   d’éléments à garder (jusqua). Si la page demandée ne vient pas et que
 //   celle-ci reste, ces réglages sont annulés.
+// - [data-mosaune-ordonner] : liste que l’on range (ordonner.js).
 // - select[data-mosaune-deroulant] : menu déroulant de Mosaune (deroulant.js).
 // - [data-mosaune-suite="<id>"] : contient un lien vers la même page avec
 //   plus d’éléments. Quand il approche de l’écran, les éléments qui manquent
@@ -440,6 +441,8 @@ for (const fenetre of document.querySelectorAll("[popover]:popover-open")) remet
 function tout() {
   for (const s of document.querySelectorAll("select[data-mosaune-deroulant]:not([data-mosaune-equipee])")) equiperDeroulant(s);
   for (const f of document.querySelectorAll("form[data-mosaune-auto]:not([data-mosaune-equipee])")) equiperAuto(f);
+  const ordres = document.querySelectorAll("[data-mosaune-ordonner]:not([data-mosaune-equipee])");
+  if (ordres.length) import("/noyau/ordonner.js").then(({ equiperOrdre }) => ordres.forEach((o) => "mosauneEquipee" in o.dataset || equiperOrdre(o)), () => {});
   for (const s of document.querySelectorAll("[data-mosaune-suite]:not([data-mosaune-equipee])")) equiperSuite(s);
   for (const r of document.querySelectorAll(".mosaune-rangee:not([data-mosaune-equipee])")) equiperRangee(r);
   for (const t of document.querySelectorAll(".mosaune-repliable:not([data-mosaune-equipee])")) equiperRepliable(t);
