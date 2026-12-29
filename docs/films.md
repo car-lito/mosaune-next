@@ -71,19 +71,19 @@ Les choix sont dans les données de **Films** (`collections-auto.json`), pas dan
 Code : `manual.go` (données), `manual_pages.go` (pages) et `pictures.go` (images envoyées). Elles appartiennent à Films : aucune source ni l’interrupteur des automatiques n’y change rien.
 
 - **Un fichier par collection** (`collections/<id>.json`) : une modification n’écrit que lui, et un fichier illisible, gardé tel quel et signalé, n’empêche pas les autres de servir. Chaque film y a son identifiant, et le titre et l’année qu’il avait, pour le nommer s’il disparaît.
-- **Révision** : chaque page porte celle qu’elle montre, vérifiée sous le verrou qui couvre l’écriture. Une page périmée est refusée. L’identifiant d’une nouvelle collection vient de la page : un formulaire envoyé deux fois n’en crée qu’une.
+- **Révision** : chaque page porte celle qu’elle montre, vérifiée sous le verrou qui couvre l’écriture. Une page périmée est refusée. Pour les textes, le formulaire renvoie aussi ce qu’il avait reçu (`titre-vu`…) : au refus, un champ laissé tel quel prend la valeur enregistrée, un champ changé des deux côtés montre les deux, et rien n’est écrit avant un nouvel « Enregistrer ». L’identifiant d’une nouvelle collection vient de la page : un formulaire envoyé deux fois n’en crée qu’une.
 - **Ordre** : `films` garde toujours l’ordre choisi ; `byDate` ne change que l’affichage.
 - **Limites provisoires** : 500 collections et 1 000 films chacune.
 
 ### Film introuvable
 
-Un film sans fichier garde sa place. Le changement d’identifiant d’un fichier déplacé n’est suivi que si un seul fichier a disparu et un seul est arrivé avec cette taille et cette date, si le fichier n’est pas vide et si l’indexation est complète. Sinon, la référence reste, et l’utilisateur désigne le film ; le remplacement vaut pour toutes ses collections.
+Un film sans fichier garde sa place. Le changement d’identifiant d’un fichier déplacé n’est suivi que si un seul fichier a disparu et un seul est arrivé avec cette taille et cette date, si le fichier n’est pas vide et si l’indexation est complète. La comparaison part de la dernière indexation complète, gardée dans `ajouts.json` (`before`) tant que les suivantes ne le sont pas : ce qu’une indexation incomplète laissait croire ne décide de rien. Sinon, la référence reste, et l’utilisateur désigne le film ; le remplacement vaut pour toutes ses collections.
 
-Les collections sont écrites avant `ajouts.json`, qui sert à repérer les déplacements : une coupure ou un disque plein ne fait que reporter le suivi. Après une indexation incomplète, il attend la suivante, mais pas un redémarrage.
+Un remplacement, automatique ou choisi, touche plusieurs fichiers (`relink.go`). Il est d’abord noté dans `collections/reprise.json`, avec la révision de chaque collection, puis appliqué. Après une erreur ou une coupure, il est terminé au démarrage, à l’indexation ou à la modification suivante. Une collection en attente refuse toute autre modification ; la révision notée évite de l’appliquer deux fois. Si la note ne peut pas être écrite, rien ne change.
 
 ### Images envoyées
 
-10 Mio, 12 000 points de côté et 128 Mio de mémoire au plus, lus dans l’en-tête avant de décoder ; une image à la fois. Le type vient du contenu, jamais du nom. L’image est redressée, réduite (780 × 1170 ou 1920 × 1080) et réécrite dans `collections/images/`, sans les métadonnées. Une image remplacée est effacée ; au démarrage, celles qu’aucune collection n’utilise le sont aussi.
+10 Mio, 12 000 points de côté et 128 Mio de mémoire au plus, estimés sur l’en-tête avant de décoder, au plus défavorable (gris avec transparence, PNG entrelacé, JPEG progressif ou à convertir) ; une image à la fois. Le type vient du contenu, jamais du nom. L’image est redressée, réduite (780 × 1170 ou 1920 × 1080) et réécrite dans `collections/images/`, sans les métadonnées. Une image remplacée est effacée ; au démarrage, celles qu’aucune collection n’utilise le sont aussi.
 
 ### Mesures
 

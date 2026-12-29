@@ -3,6 +3,7 @@ package films
 import (
 	"encoding/json"
 	"errors"
+	"maps"
 	"os"
 	"path/filepath"
 	"time"
@@ -18,6 +19,9 @@ const addedFile = "ajouts.json"
 type savedAdded struct {
 	Format int                  `json:"format"`
 	Films  map[string]addedFilm `json:"films"`
+	// Before is the state of the last scan the collections could rely on, when
+	// it is not Films: the scans since then were not whole.
+	Before map[string]addedFilm `json:"before,omitzero"`
 }
 
 type addedFilm struct {
@@ -29,47 +33,133 @@ type addedFilm struct {
 }
 
 func (r *running) loadAdded() (map[string]addedFilm, bool, error) {
+	s, ok, err := r.readAdded()
+	return s.Films, ok, err
+}
+
+func (r *running) readAdded() (s savedAdded, ok bool, err error) {
 	raw, err := os.ReadFile(filepath.Join(r.env.Data, addedFile))
 	if errors.Is(err, os.ErrNotExist) {
-		return nil, false, nil
+		return s, false, nil
 	}
 	if err != nil {
-		return nil, false, err
+		return s, false, err
 	}
-	var s savedAdded
 	if json.Unmarshal(raw, &s) != nil || s.Format != 1 {
-		return nil, false, errors.New(addedFile + " illisible")
+		return savedAdded{}, false, errors.New(addedFile + " illisible")
 	}
 	if s.Films == nil {
 		s.Films = map[string]addedFilm{}
 	}
-	return s.Films, true, nil
+	return s, true, nil
 }
 
-// noteAdded completes the dates after a scan, and writes them if they
-// changed. It returns the films moved since the last scan, by their old
-// identifier: the write then waits until the collections followed them
-// (saveAdded), so that an interruption loses none. The caller holds r.scan,
-// not r.mu.
-func (r *running) noteAdded(found []Film, now time.Time) (moved map[string]string) {
-	if r.addedBroken {
-		return nil // kept as it is, never written over
-	}
+// known gives the films already dated. The caller holds r.scan.
+func (r *running) known() map[string]addedFilm {
 	r.mu.RLock()
 	old := r.added
 	r.mu.RUnlock()
+	if old == nil && !r.addedBroken {
+		// Films of the index written before these dates existed: unknown.
+		old = map[string]addedFilm{}
+		if saved, ok := r.load(); ok {
+			for _, f := range saved.Films {
+				old[f.ID] = addedFilm{Size: f.Size, Modified: f.Modified}
+			}
+		}
+	}
+	return old
+}
+
+// baseline is the state a move is told from: that of the last whole scan the
+// collections followed. Taken before the new index is written.
+func (r *running) baseline() map[string]addedFilm {
+	if r.before != nil {
+		return r.before
+	}
+	return r.known()
+}
+
+// mark is what a file keeps when it is moved or renamed.
+type mark struct {
+	size int64
+	mod  int64
+}
+
+func markOf(size int64, modified time.Time) mark { return mark{size, modified.UnixNano()} }
+
+// movedFilms gives the films certainly moved between two states, by their
+// old identifier: a single one gone and a single one arrived have this size
+// and date. An empty file, or one without a date, says too little.
+func movedFilms(before map[string]addedFilm, found []Film) map[string]string {
+	here := make(map[string]bool, len(found))
+	for _, f := range found {
+		here[f.ID] = true
+	}
+	gone := map[mark][]string{}
+	for id, a := range before {
+		if !here[id] && a.Size > 0 && !a.Modified.IsZero() {
+			m := markOf(a.Size, a.Modified)
+			gone[m] = append(gone[m], id)
+		}
+	}
+	arrived := map[mark][]string{}
+	for _, f := range found {
+		if _, ok := before[f.ID]; !ok {
+			m := markOf(f.Size, f.Modified)
+			arrived[m] = append(arrived[m], f.ID)
+		}
+	}
+	moved := map[string]string{}
+	for m, was := range gone {
+		if to := arrived[m]; len(was) == 1 && len(to) == 1 {
+			moved[was[0]] = to[0]
+		}
+	}
+	return moved
+}
+
+// followed notes that the collections rely on the last scan, or that they
+// still rely on an earlier state.
+func (r *running) followed(whole bool, base map[string]addedFilm, moved map[string]string) {
+	if r.addedBroken {
+		return
+	}
+	same := maps.EqualFunc(base, r.added, func(a, b addedFilm) bool { return a.Size == b.Size && a.Modified.Equal(b.Modified) })
+	if !whole {
+		if r.before == nil && !same {
+			r.before, r.addedUnsaved = base, true
+		}
+		return
+	}
+	if r.before == nil {
+		return
+	}
+	// The dates may have passed from a film to another that is not it after
+	// all: it is known again, should it come back or be found elsewhere.
+	next := maps.Clone(r.added)
+	for id, a := range base {
+		if _, ok := next[id]; !ok && moved[id] == "" {
+			next[id] = a
+		}
+	}
+	r.mu.Lock()
+	r.added = next
+	r.mu.Unlock()
+	r.before, r.addedUnsaved = nil, true
+}
+
+// dateFilms completes the dates after a scan; saveAdded writes them, once
+// the collections followed the films moved, so that an interruption loses
+// none. The caller holds r.scan, not r.mu.
+func (r *running) dateFilms(found []Film, now time.Time) {
+	if r.addedBroken {
+		return // kept as it is, never written over
+	}
+	old := r.known()
 	next := make(map[string]addedFilm, len(old)+len(found))
 	for id, a := range old {
 		next[id] = a
-	}
-	first := time.Time{}
-	if old == nil {
-		// Films of the index written before these dates existed: unknown.
-		if saved, ok := r.load(); ok {
-			for _, f := range saved.Films {
-				next[f.ID] = addedFilm{Added: first, Size: f.Size, Modified: f.Modified}
-			}
-		}
 	}
 	here := make(map[string]bool, len(found))
 	for _, f := range found {
@@ -78,14 +168,10 @@ func (r *running) noteAdded(found []Film, now time.Time) (moved map[string]strin
 	// A file moved or renamed has another identifier but is not a new film:
 	// it keeps its date, when a single film gone and a single new one have this
 	// size and date.
-	type mark struct {
-		size int64
-		mod  int64
-	}
 	gone := map[mark][]string{}
 	for id, a := range next {
 		if !here[id] {
-			m := mark{a.Size, a.Modified.UnixNano()}
+			m := markOf(a.Size, a.Modified)
 			gone[m] = append(gone[m], id)
 		}
 	}
@@ -93,11 +179,10 @@ func (r *running) noteAdded(found []Film, now time.Time) (moved map[string]strin
 	arrived := map[mark]int{}
 	for _, f := range found {
 		if _, ok := next[f.ID]; !ok {
-			arrived[mark{f.Size, f.Modified.UnixNano()}]++
+			arrived[markOf(f.Size, f.Modified)]++
 		}
 	}
-	moved = map[string]string{}
-	changed := old == nil || r.addedUnsaved
+	changed := r.added == nil
 	for _, f := range found {
 		a, ok := next[f.ID]
 		if ok && a.Size == f.Size && a.Modified.Equal(f.Modified) {
@@ -105,32 +190,18 @@ func (r *running) noteAdded(found []Film, now time.Time) (moved map[string]strin
 		}
 		if !ok {
 			a.Added = now
-			m := mark{f.Size, f.Modified.UnixNano()}
+			m := markOf(f.Size, f.Modified)
 			if ids := gone[m]; len(ids) == 1 && arrived[m] == 1 {
 				a.Added = next[ids[0]].Added
 				delete(next, ids[0])
-				// An empty file, or one without a date, says too little.
-				if f.Size > 0 && !f.Modified.IsZero() {
-					moved[ids[0]] = f.ID
-				}
 			}
 		}
 		a.Size, a.Modified = f.Size, f.Modified
 		next[f.ID] = a
 		changed = true
 	}
-	// Those the collections could not follow last time, unless they are back.
-	for was, to := range r.unfollowed {
-		if again, ok := moved[to]; ok {
-			to = again
-		}
-		if !here[was] {
-			moved[was] = to
-		}
-	}
-	r.unfollowed = moved
 	if !changed {
-		return moved
+		return
 	}
 	// The dates of films gone are kept (a disk may come back), within the
 	// size of a library.
@@ -145,10 +216,6 @@ func (r *running) noteAdded(found []Film, now time.Time) (moved map[string]strin
 	r.added = next
 	r.mu.Unlock()
 	r.addedUnsaved = true
-	if len(moved) == 0 {
-		r.saveAdded()
-	}
-	return moved
 }
 
 // saveAdded writes the dates if they are not yet. The caller holds r.scan.
@@ -159,7 +226,7 @@ func (r *running) saveAdded() {
 	r.mu.RLock()
 	next := r.added
 	r.mu.RUnlock()
-	raw, err := json.Marshal(savedAdded{Format: 1, Films: next})
+	raw, err := json.Marshal(savedAdded{Format: 1, Films: next, Before: r.before})
 	if err == nil {
 		err = writeFile(r.env.Data, addedFile, raw)
 	}

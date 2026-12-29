@@ -30,7 +30,7 @@ export function navigateur(prefere) {
   return trouve;
 }
 
-const CODES = { Enter: 13, Escape: 27, ArrowDown: 40, ArrowUp: 38, ArrowRight: 39, ArrowLeft: 37, Home: 36, " ": 32 };
+const CODES = { Enter: 13, Escape: 27, ArrowDown: 40, ArrowUp: 38, ArrowRight: 39, ArrowLeft: 37, Home: 36, End: 35, " ": 32 };
 
 export class Page {
   constructor(ws, titre) {

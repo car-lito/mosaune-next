@@ -75,10 +75,10 @@ type running struct {
 	day  dayLists    // lists of the source shown today (cinema.go)
 	auto autoChoices // automatic collections off or hidden (hidden.go)
 
-	scan         sync.Mutex        // one scan at a time
-	addedBroken  bool              // ajouts.json unreadable: kept as it is
-	addedUnsaved bool              // ajouts.json is still to be written; held with scan
-	unfollowed   map[string]string // films moved, not followed by the collections yet; held with scan
+	scan         sync.Mutex           // one scan at a time
+	addedBroken  bool                 // ajouts.json unreadable: kept as it is
+	addedUnsaved bool                 // ajouts.json is still to be written; held with scan
+	before       map[string]addedFilm // see savedAdded; nil: as added; held with scan
 
 	manual   manualStore // collections of the user (manual.go)
 	decoding sync.Mutex  // one picture at a time (pictures.go)
@@ -91,13 +91,13 @@ func (f films) Start(env extension.Env) (extension.Running, error) {
 		return nil, err
 	}
 	r.custom = custom
-	added, _, err := r.loadAdded()
+	added, _, err := r.readAdded()
 	if err != nil {
 		// The films stay available, without these dates.
 		r.addedBroken = true
 		env.Log.Printf("dates d’ajout : %v", err)
 	}
-	r.added = added
+	r.added, r.before = added.Films, added.Before
 	r.loadAuto()
 	r.loadManual()
 	r.mux.HandleFunc("GET /{$}", r.discover)
@@ -181,34 +181,36 @@ func (r *running) index(ctx context.Context) bool {
 		return false
 	}
 	// Before the index: it tells which films were there already.
-	moved := r.noteAdded(found, now)
+	base := r.baseline()
+	r.dateFilms(found, now)
 	if err := r.save(savedIndex{Format: 1, Scanned: now, Films: found}); err != nil {
 		r.env.Log.Printf("index : %v", err)
 		if problem == "" {
 			problem = "L’index n’a pas pu être enregistré dans le volume."
 		}
 	}
-	r.settle(found, moved, now, problem)
+	r.settle(found, base, now, problem)
 	return true
 }
 
-// settle puts a new index in place, then follows the films moved. The caller
-// holds r.scan.
-func (r *running) settle(found []Film, moved map[string]string, now time.Time, problem string) {
+// settle puts a new index in place, then follows the films moved since the
+// state base. The caller holds r.scan.
+func (r *running) settle(found []Film, base map[string]addedFilm, now time.Time, problem string) {
 	r.set(found, now, problem)
 	// After the new index is in place: a film added meanwhile under its old
 	// identifier is followed too. When the scan is not whole, a film missing
 	// from it may still be where it was: the collections wait for one that is.
+	var moved map[string]string
 	if problem == "" {
-		r.manual.writing.Lock()
-		err := r.relink(moved)
-		r.manual.writing.Unlock()
-		if err != nil {
-			r.env.Log.Printf("collections : films déplacés non suivis, nouvel essai à la prochaine indexation : %v", err)
-			return
-		}
-		r.unfollowed = nil
+		moved = movedFilms(base, found)
 	}
+	r.manual.writing.Lock()
+	err := r.relink(moved)
+	r.manual.writing.Unlock()
+	if err != nil {
+		r.env.Log.Printf("collections : films déplacés à suivre plus tard : %v", err)
+	}
+	r.followed(problem == "" && (err == nil || errors.Is(err, errManualLater)), base, moved)
 	r.saveAdded()
 }
 

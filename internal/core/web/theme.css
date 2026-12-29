@@ -1311,6 +1311,8 @@ button.mosaune-rond-lecture:hover { transform: scale(1.06); }
   .mosaune-edition-image .mosaune-jaquette { flex: none; width: 6.5rem; }
 }
 
+.mosaune .mosaune-autre-texte { display: block; margin-top: 0.4rem; padding: 0.5rem 0.75rem; border-left: 3px solid var(--mosaune-accent); background: var(--mosaune-alerte); font-size: 0.9rem; }
+
 /* Liste que l'on range (ordonner.js). */
 .mosaune-ordre { counter-reset: place; margin: 0 0 1.5rem; padding: 0; border-top: 1px solid var(--mosaune-bordure); list-style: none; }
 .mosaune-ordre:empty { display: none; }

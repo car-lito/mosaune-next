@@ -145,6 +145,9 @@ func reducePicture(raw []byte, width, height int) ([]byte, string, error) {
 			return nil, "", errPictureType
 		}
 	}
+	if format == "png" && len(raw) > 28 && raw[28] != 0 {
+		perPoint *= 2 // interlaced: its passes, together, are a second picture
+	}
 	if config.Width > maxPictureSide || config.Height > maxPictureSide || float64(config.Width)*float64(config.Height)*perPoint > maxDecoded {
 		return nil, "", errPictureSize
 	}
@@ -165,16 +168,12 @@ func reducePicture(raw []byte, width, height int) ([]byte, string, error) {
 	return out.Bytes(), ".png", err
 }
 
+// pngBytes is the memory a point takes at most. The model does not say that a
+// shade of gray is transparent, which makes four times more.
 func pngBytes(m color.Model) float64 {
 	switch m {
-	case color.GrayModel:
-		return 1
-	case color.Gray16Model:
-		return 2
-	case color.RGBAModel, color.NRGBAModel:
+	case color.GrayModel, color.RGBAModel, color.NRGBAModel:
 		return 4
-	case color.RGBA64Model, color.NRGBA64Model:
-		return 8
 	}
 	if _, ok := m.(color.Palette); ok {
 		return 1
@@ -187,6 +186,8 @@ func pngBytes(m color.Model) float64 {
 // camera was held (Exif orientation, 1 to 8).
 func readJPEG(raw []byte) (perPoint float64, turned int, ok bool) {
 	turned = 1
+	copied := false
+	unmixed := false // red, green and blue as they are, says the Adobe note
 	for i := 2; i+4 <= len(raw); {
 		if raw[i] != 0xff {
 			return 0, 0, false
@@ -207,11 +208,19 @@ func readJPEG(raw []byte) (perPoint float64, turned int, ok bool) {
 		body := raw[i+4 : i+2+size]
 		switch {
 		case marker == 0xda || marker == 0xd9:
-			return perPoint, turned, perPoint > 0
+			if known := perPoint > 0; !known {
+				return 0, 0, false
+			}
+			if copied || unmixed {
+				perPoint += 4
+			}
+			return perPoint, turned, true
 		case marker == 0xe1:
 			if o := exifOrientation(body); o != 0 {
 				turned = o
 			}
+		case marker == 0xee:
+			unmixed = unmixed || (len(body) >= 12 && string(body[:5]) == "Adobe" && body[11] == 0)
 		case marker >= 0xc0 && marker <= 0xcf && marker != 0xc4 && marker != 0xc8 && marker != 0xcc:
 			if len(body) < 6 || len(body) < 6+3*int(body[5]) || body[5] == 0 {
 				return 0, 0, false
@@ -226,6 +235,8 @@ func readJPEG(raw []byte) (perPoint float64, turned int, ok bool) {
 			if marker == 0xc2 {
 				perPoint *= 5 // its coefficients are kept until the end, 4 bytes each
 			}
+			// These are copied into a picture of four bytes a point.
+			copied = body[5] == 4 || (body[5] == 3 && body[6] == 'R' && body[9] == 'G' && body[12] == 'B')
 		}
 		i += 2 + size
 	}

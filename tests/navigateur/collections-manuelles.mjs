@@ -228,6 +228,55 @@ try {
   await page.touche("ArrowDown");
   await garder("Brume,Corail,Falaise,Dune noire", "et l’on peut continuer");
 
+  // Pendant la relecture, la liste ne se manipule pas : l’écran et le disque
+  // ne peuvent pas diverger.
+  const autrement = (action, champs) => fetch(`${base}${PAGE}/${action}`, { method: "POST", body: new URLSearchParams({ revision: garde().revision, ...champs }), redirect: "manual" });
+  await autrement("deplacer", { deplacer: `${garde().films[3].id}:0` });
+  await page.eval(`(() => { const f = window.fetch; window.fetch = async (url, options) => { const r = await f(url, options); if (options?.headers?.Accept === "text/html" && url === location.href) await new Promise((suite) => (window.continuer = () => { window.fetch = f; suite(); })); return r; }; ${poignee(0)}.focus(); return true; })()`);
+  await page.touche("ArrowDown");
+  await page.jusqua(`!!window.continuer`, "relecture en attente");
+  await page.eval(`(${poignee(2)}.focus(), true)`);
+  await page.touche("ArrowUp");
+  await page.eval(`(document.querySelectorAll('#films-ordre [data-mosaune-oter]')[1].click(), true)`);
+  const p2 = await centre(poignee(2));
+  await souris("mousePressed", p2.x, p2.y);
+  await souris("mouseMoved", p2.x, p2.y - 160);
+  await attendre(80);
+  await souris("mouseReleased", p2.x, p2.y - 160);
+  await page.eval(`(window.continuer(), true)`);
+  await page.jusqua(`!document.querySelector("#films-ordre").inert && !${poignee(0)}.hidden`, "relue : de nouveau utilisable");
+  await garder("Dune noire,Brume,Corail,Falaise", "relecture : aucun geste perdu en route n’est enregistré");
+  page.verifier((await lignes()) === "Dune noire,Brume,Corail,Falaise", "l’écran montre ce qui est enregistré", await lignes());
+  await page.eval(`(${poignee(0)}.focus(), true)`);
+  await page.touche("End");
+  await garder("Brume,Corail,Falaise,Dune noire", "puis les gestes reprennent");
+
+  // Une autre page a changé les textes. Le refus d’un déplacement, puis un
+  // déplacement réussi, ne doivent pas donner leur révision à cette saisie.
+  await page.aller(`${base}${PAGE}/modifier`);
+  await autrement("modifier", { titre: "Soirs de pluie", tri: "Ailleurs", description: "Texte d’ailleurs" });
+  await page.eval(`(document.querySelector("#titre").value = "Mon titre", ${poignee(0)}.focus(), true)`);
+  await page.touche("ArrowDown");
+  await page.jusqua(`document.body.textContent.includes("a changé depuis l’affichage") && !document.querySelector("#films-ordre").inert`, "textes changés ailleurs : refusé, relu");
+  await page.eval(`(${poignee(0)}.focus(), true)`);
+  await page.touche("ArrowDown");
+  await garder("Corail,Brume,Falaise,Dune noire", "la liste continue de se ranger");
+  await page.cliquer(`document.querySelector("#textes button")`);
+  await page.jusqua(`document.body.textContent.includes("rien n’a encore été enregistré") && ${MONTREE}`, "enregistrer : le conflit est dit");
+  let c = garde();
+  page.verifier(c.overview === "Texte d’ailleurs" && c.sortTitle === "Ailleurs" && c.title === "Soirs de pluie", "rien n’est écrasé", c);
+  page.verifier(await page.eval(`document.querySelector("#titre").value === "Mon titre" && document.querySelector("#description").value === "Texte d’ailleurs" && document.querySelector("#tri").value === "Ailleurs" && !document.querySelector(".mosaune-autre-texte")`), "ma saisie et les textes d’ailleurs sont réunis");
+  await autrement("modifier", { titre: "Titre d’ailleurs", tri: "Ailleurs", description: "Texte d’ailleurs" });
+  await page.cliquer(`document.querySelector("#textes button")`);
+  await page.jusqua(`document.querySelector("#textes .mosaune-autre-texte")?.textContent.includes("Titre d’ailleurs") && ${MONTREE}`, "changé des deux côtés : les deux textes sont montrés");
+  await capture("conflit-1280");
+  await page.eval(`(document.querySelector("#titre").value = "Soirs de pluie", true)`);
+  await page.cliquer(`document.querySelector("#textes button")`);
+  await page.jusqua(`document.body.textContent.includes("Modifications enregistrées") && ${MONTREE}`, "choix confirmé");
+  c = garde();
+  page.verifier(c.title === "Soirs de pluie" && c.overview === "Texte d’ailleurs" && c.sortTitle === "Ailleurs", "enregistré en connaissance de cause", c);
+  await autrement("deplacer", { deplacer: `${c.films[0].id}:1` });
+
   // Par date, puis l’ordre choisi.
   await page.aller(`${base}${PAGE}/modifier`);
   await page.cliquer(`document.querySelector('button[name="ordre"][value="date"]')`);

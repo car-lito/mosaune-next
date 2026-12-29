@@ -4,7 +4,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"io"
 	"log"
 	"net/http"
 	"net/url"
@@ -337,37 +336,15 @@ func TestManualFollowsMoves(t *testing.T) {
 			t.Fatal(got)
 		}
 	})
-	t.Run("write refused, then done", func(t *testing.T) {
-		r := &running{env: extension.Env{Data: t.TempDir(), Log: log.New(io.Discard, "", 0)}, limits: defaultLimits, added: map[string]addedFilm{}}
-		r.loadManual()
-		scan(r, []Film{film(a, "A", 5, 9)}, "")
-		_ = r.createManual(c1, "C", a)
-		file := filepath.Join(r.env.Data, manualDir, c1+".json")
-		raw, _ := os.ReadFile(file)
-		_ = os.Remove(file)
-		_ = os.Mkdir(file, 0o700)
-		_ = os.WriteFile(filepath.Join(file, "x"), nil, 0o600)
-		scan(r, []Film{film(x, "A", 5, 9)}, "")
-		if got := membersOf(r); got != a {
-			t.Fatal(got)
-		}
-		if on, _, _ := r.loadAdded(); len(on) != 1 || on[a].Size != 5 {
-			t.Fatal("dates written before the collections followed", on)
-		}
-		_ = os.RemoveAll(file)
-		_ = os.WriteFile(file, raw, 0o600)
-		scan(r, []Film{film(x, "A", 5, 9)}, "")
-		if on, _, _ := r.loadAdded(); membersOf(r) != x || on[x].Size != 5 {
-			t.Fatal(membersOf(r), on)
-		}
-	})
 }
 
 // scan does what index does once the media folder was read.
 func scan(r *running, found []Film, problem string) {
 	r.scan.Lock()
 	defer r.scan.Unlock()
-	r.settle(found, r.noteAdded(found, time.Unix(50, 0)), time.Unix(50, 0), problem)
+	base := r.baseline()
+	r.dateFilms(found, time.Unix(50, 0))
+	r.settle(found, base, time.Unix(50, 0), problem)
 }
 
 func membersOf(r *running) string {

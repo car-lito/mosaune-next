@@ -92,8 +92,9 @@ type manualStore struct {
 	// all is replaced with its collections, which are never changed in place.
 	all map[string]*savedCollection
 	// broken files are kept as they are and never written over.
-	broken map[string]bool
-	byFilm map[string][]extension.Named // made when asked, dropped by a change
+	broken  map[string]bool
+	pending map[string]relink            // held with writing (relink.go)
+	byFilm  map[string][]extension.Named // made when asked, dropped by a change
 }
 
 func newID() string {
@@ -171,6 +172,7 @@ func (r *running) loadManual() {
 		s.all[id] = c
 	}
 	r.sweepPictures()
+	r.loadRelinks()
 }
 
 func (s *manualStore) get(id string) (c *savedCollection, broken bool) {
@@ -346,9 +348,13 @@ func (r *running) writeManual(id string, revision int, change func(*savedCollect
 	s := &r.manual
 	s.writing.Lock()
 	defer s.writing.Unlock()
+	late := r.finishRelinks()
 	was, err := s.held(id, revision)
 	if err != nil {
 		return 0, err
+	}
+	if _, waiting := s.pending[id]; waiting {
+		return 0, late // nothing else before that change
 	}
 	c := was.next()
 	if err := change(c); err != nil {
@@ -369,6 +375,7 @@ func (r *running) deleteManual(id string, revision int) error {
 	s := &r.manual
 	s.writing.Lock()
 	defer s.writing.Unlock()
+	_ = r.finishRelinks()
 	c, err := s.held(id, revision)
 	if err != nil {
 		return err
@@ -435,11 +442,13 @@ func (r *running) moveFilm(id string, revision int, film string, to int) (int, e
 }
 
 // replaceFilm puts a film of the library in the place of one that cannot be
-// found: the user says it is the same. It is then so in every collection.
+// found: the user says it is the same. It is then so in every collection
+// (relink.go).
 func (r *running) replaceFilm(id string, revision int, old, by string) error {
 	s := &r.manual
 	s.writing.Lock()
 	defer s.writing.Unlock()
+	_ = r.finishRelinks()
 	c, err := s.held(id, revision)
 	if err != nil {
 		return err
@@ -451,48 +460,4 @@ func (r *running) replaceFilm(id string, revision int, old, by string) error {
 		return errManualFilm
 	}
 	return r.relink(map[string]string{old: by})
-}
-
-// relink follows films whose file moved, from their old identifier to the
-// new one. The caller holds writing. Done twice, it changes nothing more.
-func (r *running) relink(moved map[string]string) error {
-	if len(moved) == 0 {
-		return nil
-	}
-	var failed error
-	for _, was := range r.manual.list() {
-		touched := moved[was.Poster.Film] != "" || moved[was.Backdrop.Film] != ""
-		for _, m := range was.Films {
-			touched = touched || moved[m.ID] != ""
-		}
-		if !touched {
-			continue
-		}
-		c := was.next()
-		seen := make(map[string]bool, len(c.Films))
-		kept := c.Films[:0]
-		for _, m := range c.Films {
-			if to := moved[m.ID]; to != "" {
-				if now, ok := r.member(to); ok {
-					m = now
-				} else {
-					m.ID = to
-				}
-			}
-			if !seen[m.ID] {
-				seen[m.ID] = true
-				kept = append(kept, m)
-			}
-		}
-		c.Films = kept
-		for _, p := range []*savedPicture{&c.Poster, &c.Backdrop} {
-			if to := moved[p.Film]; to != "" {
-				p.Film = to
-			}
-		}
-		if err := r.saveManual(was.ID, c); err != nil {
-			failed = err
-		}
-	}
-	return failed
 }

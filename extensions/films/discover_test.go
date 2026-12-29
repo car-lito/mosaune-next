@@ -378,11 +378,11 @@ func TestAddedMoveUnsure(t *testing.T) {
 		for _, id := range c.found {
 			found = append(found, film(id))
 		}
-		moved := r.noteAdded(found, now)
+		moved := movedFilms(r.baseline(), found)
+		r.noteAdded(found, now)
 		if (len(moved) == 1 && moved["old"] == "a") != c.moved {
 			t.Errorf("%v -> %v: moved %v", c.gone, c.found, moved)
 		}
-		r.saveAdded() // once the collections followed
 		got, _, err := r.loadAdded()
 		if err != nil {
 			t.Fatal(err)
@@ -396,6 +396,12 @@ func TestAddedMoveUnsure(t *testing.T) {
 			t.Errorf("%v -> %v: old kept %v", c.gone, c.found, kept)
 		}
 	}
+}
+
+// noteAdded dates the films of a scan that no collection has to follow.
+func (r *running) noteAdded(found []Film, now time.Time) {
+	r.dateFilms(found, now)
+	r.saveAdded()
 }
 
 // A failed write is tried again at the next scan, with the first dates, even

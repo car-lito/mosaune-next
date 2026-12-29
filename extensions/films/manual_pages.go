@@ -221,6 +221,35 @@ type pick struct {
 	In, Checked      bool
 }
 
+// textField is a text of the form. Seen is what was saved when the form was
+// shown: sent back with it, it tells what the user changed.
+type textField struct {
+	Value, Seen string
+	Other       string // what is saved now, when both were changed
+	Clash       bool
+}
+
+// typed is what a refused form had. When now, what is saved, is not what the
+// user saw, a field they left alone follows it; one changed on both sides
+// keeps what they typed and shows the other text. Saving again then is a
+// choice, never an accident.
+func typed(form url.Values, name, now string) textField {
+	clean := func(s string) string { return strings.TrimSpace(strings.ReplaceAll(s, "\r\n", "\n")) }
+	mine := form.Get(name)
+	out := textField{Value: mine, Seen: now}
+	seen, told := form[name+seenSuffix]
+	switch {
+	case clean(mine) == now || (told && clean(seen[0]) == now):
+	case told && clean(seen[0]) == clean(mine):
+		out.Value = now
+	default:
+		out.Clash, out.Other = true, now
+	}
+	return out
+}
+
+const seenSuffix = "-vu"
+
 type manualView struct {
 	Shell            extension.Shell
 	Message, Problem string
@@ -228,7 +257,7 @@ type manualView struct {
 	ID               string
 	Revision         int
 	Title            string // as kept
-	Form             struct{ Title, SortTitle, Overview string }
+	Form             struct{ Title, SortTitle, Overview textField }
 	ByDate           bool
 	Image            string
 	Tint             int
@@ -371,10 +400,15 @@ func (r *running) renderManual(w http.ResponseWriter, req *http.Request, page st
 			}
 		}
 	default:
-		v.Form.Title, v.Form.SortTitle, v.Form.Overview = c.Title, c.SortTitle, c.Overview
+		v.Form.Title = textField{Value: c.Title, Seen: c.Title}
+		v.Form.SortTitle = textField{Value: c.SortTitle, Seen: c.SortTitle}
+		v.Form.Overview = textField{Value: c.Overview, Seen: c.Overview}
 		if problem != nil && req.PathValue("action") == "modifier" && len(req.PostForm["titre"]) == 1 {
 			// What was typed is not lost by a refusal.
-			v.Form.Title, v.Form.SortTitle, v.Form.Overview = q.Get("titre"), q.Get("tri"), q.Get("description")
+			v.Form.Title, v.Form.SortTitle, v.Form.Overview = typed(q, "titre", c.Title), typed(q, "tri", c.SortTitle), typed(q, "description", c.Overview)
+			if problem == errManualOld {
+				v.Problem = "Cette collection a changé entre-temps : rien n’a encore été enregistré. Votre saisie est gardée. Vérifiez-la, puis enregistrez."
+			}
 		}
 		v.Image = r.manualPoster(ctx, id, c, films)
 		model := makeManual(id, c, films)
@@ -454,6 +488,9 @@ func (r *running) manualCode(err error) (int, error) {
 		if errors.Is(err, known) {
 			return http.StatusBadRequest, known
 		}
+	}
+	if errors.Is(err, errManualLater) {
+		return http.StatusInternalServerError, errManualLater // logged already
 	}
 	if errors.Is(err, errPictureBig) {
 		return http.StatusRequestEntityTooLarge, errPictureBig
@@ -577,7 +614,12 @@ func (r *running) revised(w http.ResponseWriter, req *http.Request, names ...str
 }
 
 func (r *running) editManual(w http.ResponseWriter, req *http.Request, id string) error {
-	v, ok := fieldsWithin(w, req, 64<<10, "revision", "titre", "tri", "description")
+	names := []string{"revision", "titre", "tri", "description"}
+	req.Body = http.MaxBytesReader(w, req.Body, 64<<10)
+	if req.ParseForm() == nil && req.PostForm.Has("titre"+seenSuffix) {
+		names = append(names, "titre"+seenSuffix, "tri"+seenSuffix, "description"+seenSuffix)
+	}
+	v, ok := fieldsWithin(w, req, 64<<10, names...)
 	revision, number := revisionField(v["revision"])
 	if !ok || !number {
 		return errForm
@@ -833,6 +875,7 @@ var errNoPick = errors.New("Cochez au moins un film à ajouter.")
 
 var manualTemplate = extension.Page("collection-modifier", funcs, noticeTemplate+`
 {{- define "vignette"}}<span class="mosaune-jaquette" data-teinte="{{.Tint}}" aria-hidden="true">{{with .Image}}<img src="{{.}}" alt="" loading="lazy" decoding="async">{{end}}</span>{{end}}
+{{- define "autre"}}{{if .Clash}}<small class="mosaune-autre-texte"><strong>Enregistré entre-temps :</strong> <span class="mosaune-texte-libre">{{if .Other}}{{.Other}}{{else}}(vide){{end}}</span><br>Enregistrer le remplacera par votre texte.</small>{{end}}{{end}}
 {{- define "chercher"}}
 <form method="get" action="{{.Page}}" class="mosaune-champs-ligne" role="search">
 {{- if eq .Page "retrouver"}}<input type="hidden" name="film" value="{{.Old.ID}}">{{end}}
@@ -854,13 +897,16 @@ var manualTemplate = extension.Page("collection-modifier", funcs, noticeTemplate
 <form id="textes" method="post" action="modifier" class="mosaune-formulaire">
 <input type="hidden" name="revision" value="{{.Revision}}" data-mosaune-revision="ordre">
 <p><label for="titre">Titre</label>
-<input type="text" id="titre" name="titre" value="{{.Form.Title}}" required maxlength="200" autocomplete="off"></p>
+<input type="text" id="titre" name="titre" value="{{.Form.Title.Value}}" required maxlength="200" autocomplete="off">{{template "autre" .Form.Title}}</p>
 <p><label for="tri">Titre pour le tri</label>
-<input type="text" id="tri" name="tri" value="{{.Form.SortTitle}}" maxlength="200" autocomplete="off" placeholder="Comme le titre" aria-describedby="tri-aide">
-<small id="tri-aide" class="mosaune-discret">Vide : la collection est classée à son titre.</small></p>
+<input type="text" id="tri" name="tri" value="{{.Form.SortTitle.Value}}" maxlength="200" autocomplete="off" placeholder="Comme le titre" aria-describedby="tri-aide">
+<small id="tri-aide" class="mosaune-discret">Vide : la collection est classée à son titre.</small>{{template "autre" .Form.SortTitle}}</p>
 <p><label for="description">Description</label>
 <textarea id="description" name="description" rows="4" maxlength="2000">
-{{.Form.Overview}}</textarea></p>
+{{.Form.Overview.Value}}</textarea>{{template "autre" .Form.Overview}}</p>
+<input type="hidden" name="titre-vu" value="{{.Form.Title.Seen}}">
+<input type="hidden" name="tri-vu" value="{{.Form.SortTitle.Seen}}">
+<input type="hidden" name="description-vu" value="{{.Form.Overview.Seen}}">
 <p><button type="submit" class="mosaune-bouton mosaune-bouton-principal">Enregistrer</button></p>
 </form>
 </div>
@@ -899,7 +945,7 @@ var manualTemplate = extension.Page("collection-modifier", funcs, noticeTemplate
 </div>
 <form method="post" action="supprimer">
 <input type="hidden" name="revision" value="{{.Revision}}" data-mosaune-revision="ordre">
-<p>La collection, son ordre et ses images envoyées sont effacés définitivement. Vos films et leurs fichiers ne sont pas touchés.</p>
+<p>« {{.Title}} », son ordre et ses images envoyées sont effacés définitivement. Vos films et leurs fichiers ne sont pas touchés.</p>
 <p class="mosaune-fenetre-pied"><button type="button" class="mosaune-bouton" popovertarget="supprimer" popovertargetaction="hide">Annuler</button><button type="submit" class="mosaune-bouton mosaune-bouton-principal">Supprimer</button></p>
 </form>
 </div>

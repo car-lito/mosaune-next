@@ -15,7 +15,10 @@
 // « <nom du bouton>=<clé>:<place comptée de 0> » ou « <nom>=<clé> ». Ils partent
 // l’un après l’autre, avec Accept: application/json. Réponse : { revision },
 // recopiée dans les champs [data-mosaune-revision="<id du formulaire>"], ou un
-// refus { probleme }. Après un refus ou une panne, la liste du serveur est relue.
+// refus { probleme }. Après un refus ou une panne, la liste du serveur est
+// relue ; elle ne se manipule plus jusque-là. Un autre formulaire ne reçoit la
+// nouvelle révision que si le serveur l’écrirait encore tel qu’il a été reçu :
+// sinon il garde l’ancienne pour de bon, et le serveur verra le conflit.
 // Un autre formulaire de la page attend que tout soit envoyé.
 
 const reglages = new WeakMap();
@@ -29,7 +32,7 @@ export function equiperOrdre(liste) {
   annonce.className = "mosaune-invisible";
   annonce.setAttribute("role", "status");
   liste.after(annonce);
-  const moi = { liste, page, form, annonce, file: [], actif: false, glisse: null };
+  const moi = { liste, page, form, annonce, file: [], actif: false, glisse: null, relit: false };
   reglages.set(liste, moi);
   preparer(moi);
   liste.addEventListener("click", (ev) => clic(moi, ev));
@@ -68,6 +71,7 @@ function clic(moi, ev) {
   const b = ev.target instanceof Element ? ev.target.closest("button") : null;
   const el = b?.closest("[data-mosaune-cle]");
   if (!el || moi.glisse) return;
+  if (moi.relit) return ev.preventDefault();
   if (b.dataset.mosaunePas) {
     ev.preventDefault();
     const place = elements(moi).indexOf(el);
@@ -87,7 +91,7 @@ function clic(moi, ev) {
 
 function clavier(moi, ev) {
   const p = ev.target instanceof Element ? ev.target.closest("[data-mosaune-poignee]") : null;
-  if (!p || moi.glisse || ev.ctrlKey || ev.metaKey || ev.altKey) return;
+  if (!p || moi.glisse || moi.relit || ev.ctrlKey || ev.metaKey || ev.altKey) return;
   const el = p.closest("[data-mosaune-cle]");
   const place = elements(moi).indexOf(el);
   const but = { ArrowUp: place - 1, ArrowDown: place + 1, PageUp: place - 10, PageDown: place + 10, Home: 0, End: Infinity }[ev.key];
@@ -120,7 +124,7 @@ function range(moi, el, place) {
 // côté. Le doigt ou la souris ne la perd donc jamais.
 function saisir(moi, ev) {
   const p = ev.target instanceof Element ? ev.target.closest("[data-mosaune-poignee]") : null;
-  if (!p || ev.button !== 0 || moi.glisse) return;
+  if (!p || ev.button !== 0 || moi.glisse || moi.relit) return;
   ev.preventDefault();
   p.focus({ preventScroll: true });
   const el = p.closest("[data-mosaune-cle]");
@@ -212,21 +216,39 @@ async function vider(moi) {
   if (form?.isConnected) form.requestSubmit(bouton?.isConnected ? bouton : undefined);
 }
 
+// Un formulaire comme le serveur l’a écrit, sans sa révision. La saisie n’y
+// change rien : elle est dans les champs, pas dans leurs attributs.
+function telQueRecu(form) {
+  const f = form.cloneNode(true);
+  for (const c of f.querySelectorAll('input[name="revision"]')) {
+    c.removeAttribute("value");
+    c.removeAttribute("data-mosaune-revision");
+  }
+  return f;
+}
+
 // Le texte en cours de saisie, dans les autres formulaires, reste.
 async function relire(moi) {
   if (!moi.liste.isConnected) return;
+  const tenu = moi.liste.contains(document.activeElement) ? document.activeElement.closest("[data-mosaune-cle]")?.dataset.mosauneCle : null;
+  moi.relit = moi.liste.inert = true;
   try {
-    const reponse = await fetch(location.href, { credentials: "same-origin", headers: { Accept: "text/html" } });
+    const reponse = await fetch(location.href, { credentials: "same-origin", headers: { Accept: "text/html" }, signal: AbortSignal.timeout(15000) });
     const doc = new DOMParser().parseFromString(await reponse.text(), "text/html");
     const neuve = doc.getElementById(moi.liste.id);
     if (!reponse.ok || !neuve) throw new Error(String(reponse.status));
     moi.liste.replaceChildren(...[...neuve.children].map((n) => document.adoptNode(n)));
-    const revision = doc.querySelector(`[data-mosaune-revision="${CSS.escape(moi.form.id)}"]`)?.value;
-    if (revision) for (const c of revisions(moi)) c.value = revision;
+    const revision = doc.querySelector(`#${CSS.escape(moi.form.id)} [data-mosaune-revision]`)?.value;
+    const actuels = [...doc.querySelectorAll("form")].map(telQueRecu);
+    for (const c of revisions(moi)) {
+      if (c.form === moi.form || actuels.some((f) => f.isEqualNode(telQueRecu(c.form)))) c.value = revision;
+      else c.removeAttribute("data-mosaune-revision");
+    }
     preparer(moi);
+    moi.relit = moi.liste.inert = false;
+    if (tenu && document.activeElement === document.body) moi.liste.querySelector(`[data-mosaune-cle="${CSS.escape(tenu)}"] [data-mosaune-poignee]`)?.focus({ preventScroll: true });
   } catch {
     // Rien ne dit plus ce que le serveur a gardé : la page est à recharger.
-    moi.liste.inert = true;
     moi.annonce.textContent = "La liste n’a pas pu être relue. Rechargez la page.";
     document.dispatchEvent(new CustomEvent("mosaune:notifier", { detail: { texte: moi.annonce.textContent, type: "erreur" } }));
   }

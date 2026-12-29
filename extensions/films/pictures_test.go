@@ -70,6 +70,60 @@ func hugePNG(w, h uint32) []byte {
 	return binary.BigEndian.AppendUint32(out, crc32.ChecksumIEEE(head))
 }
 
+func interlaced(raw []byte) []byte {
+	raw[28] = 1
+	binary.BigEndian.PutUint32(raw[29:], crc32.ChecksumIEEE(raw[12:29]))
+	return raw
+}
+
+// The memory counted is never less than that of the picture Go makes, even of
+// shades of gray with a transparent one.
+func TestPictureMemory(t *testing.T) {
+	clear := []byte("\x00\x00\x00\x02tRNS\x00\x00")
+	clear = binary.BigEndian.AppendUint32(clear, crc32.ChecksumIEEE(clear[4:]))
+	box := image.Rect(0, 0, 4, 4)
+	for _, m := range []image.Image{image.NewGray(box), image.NewGray16(box), image.NewRGBA(box), image.NewNRGBA64(box)} {
+		raw := asPNG(t, m)
+		for _, raw := range [][]byte{raw, append(append(append([]byte{}, raw[:33]...), clear...), raw[33:]...)} {
+			config, err := png.DecodeConfig(bytes.NewReader(raw))
+			if err != nil {
+				t.Fatal(err)
+			}
+			got, err := png.Decode(bytes.NewReader(raw))
+			if err != nil {
+				continue // a transparent colour where there cannot be one
+			}
+			var used int
+			switch v := got.(type) {
+			case *image.Gray:
+				used = len(v.Pix)
+			case *image.Gray16:
+				used = len(v.Pix)
+			case *image.RGBA:
+				used = len(v.Pix)
+			case *image.NRGBA:
+				used = len(v.Pix)
+			case *image.RGBA64:
+				used = len(v.Pix)
+			case *image.NRGBA64:
+				used = len(v.Pix)
+			default:
+				t.Fatalf("%T", got)
+			}
+			if counted := int(pngBytes(config.ColorModel) * 16); counted < used {
+				t.Errorf("%T read as %T: %d counted, %d used", m, got, counted, used)
+			}
+		}
+	}
+	// A JPEG in red, green and blue is copied once read.
+	raw := asJPEG(t, halves(16, 16, true), 0)
+	plain, _, _ := readJPEG(raw)
+	note := append([]byte{0xff, 0xd8, 0xff, 0xee, 0, 14}, "Adobe\x00\x64\x00\x00\x00\x00\x00"...)
+	if as, _, ok := readJPEG(append(note, raw[2:]...)); !ok || as != plain+4 {
+		t.Error(plain, as, ok)
+	}
+}
+
 func send(t *testing.T, run extension.Running, path, revision string, file []byte, extra ...string) *httptest.ResponseRecorder {
 	t.Helper()
 	var b bytes.Buffer
@@ -149,6 +203,8 @@ func TestPictureRefused(t *testing.T) {
 		"start only":     {whole[:3], errPictureType},
 		"too wide":       {hugePNG(maxPictureSide+1, 1), errPictureSize},
 		"too many":       {hugePNG(11000, 11000), errPictureSize},
+		"passes too":     {interlaced(hugePNG(5000, 5000)), errPictureSize},
+		"in one pass":    {hugePNG(5000, 5000), errPictureType}, // read, and has no points
 		"without points": {hugePNG(10, 10), errPictureType},
 	} {
 		if _, _, err := reducePicture(c.raw, 780, 1170); err != c.want {
