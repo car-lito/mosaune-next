@@ -40,7 +40,7 @@ Les fichiers médias ne sont jamais touchés. Une mise à jour ou un redémarrag
 
 **Confirmation.** Le formulaire porte une empreinte des installations montrées. Le serveur la vérifie sous le même verrou que le retrait. Une extension réinstallée, une autre liste de départs ou un redémarrage la rendent périmée : rien n’est fait (409) et la page revient avec des confirmations à jour. La case d’effacement est décochée à chaque ouverture de la fenêtre ; sans JavaScript, elle reste inactive. Champs acceptés : `confirmation` et `donnees=effacer` ; tout autre champ ou valeur est refusé (400).
 
-**Interruption.** Ce qui reste à effacer est écrit dans `extensions.json` (`pending`) en même temps que le retrait, avant tout effacement. Après une coupure ou une erreur du disque, Mosaune termine au démarrage suivant, ou avant de réinstaller l’extension ; s’il ne peut pas, il refuse l’installation et le dit.
+**Interruption.** Ce qui reste à effacer est écrit dans `extensions.json` (`pending`) en même temps que le retrait, avant tout effacement. Après une coupure ou une erreur du disque, Mosaune termine au démarrage suivant, ou avant de réinstaller l’extension ; s’il ne peut pas, il refuse l’installation et le dit. Une demande qui nomme autre chose qu’un fichier placé directement dans le dossier de l’extension est invalide : rien n’est effacé, la page le signale et propose d’effacer les données.
 
 Tant qu’un effacement attend, `extensions.json` est au format 2 ; il revient au format 1 une fois tout terminé. Si cette dernière écriture échoue, le démarrage suivant s’en charge.
 

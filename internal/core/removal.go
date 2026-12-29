@@ -252,7 +252,15 @@ func (e *Extensions) finish(gone []leavingExtension) error {
 
 // settle deletes what p names. It can be repeated: what is already gone is
 // not an error. An extension that kept nothing leaves no folder.
+//
+// The names come from a file: one that is not that of a secret makes the
+// whole request doubtful, and nothing is deleted.
 func (e *Extensions) settle(p pendingRemoval) error {
+	for _, file := range p.Secrets {
+		if !extension.ValidSecretFile(file) {
+			return errors.New("la demande d’effacement notée dans extensions.json est invalide : rien n’a été effacé et ses données sont conservées. Vous pouvez les effacer depuis la liste des extensions.")
+		}
+	}
 	if p.Erase {
 		if err := e.eraseFolder(p.ID); err != nil {
 			return fmt.Errorf("l’effacement de ses données n’est pas terminé (%s). Il reprendra au prochain démarrage ; vous pouvez aussi le relancer.", describe(err))

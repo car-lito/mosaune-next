@@ -68,7 +68,10 @@ type Secret struct {
 var secretFile = regexp.MustCompile(`^[a-z0-9][a-z0-9._-]{0,63}$`)
 
 // Valid reports whether the secret names a plain file and what it is.
-func (s Secret) Valid() bool { return secretFile.MatchString(s.File) && s.Name != "" }
+func (s Secret) Valid() bool { return ValidSecretFile(s.File) && s.Name != "" }
+
+// ValidSecretFile reports whether name is a plain file name, never a path.
+func ValidSecretFile(name string) bool { return secretFile.MatchString(name) }
 
 // VideoPlayer is the capability of the video player. Its provider serves
 // lecteur.js under its prefix. A page that loads that module script gets a

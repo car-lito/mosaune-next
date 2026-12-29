@@ -506,6 +506,36 @@ func TestDeletionNeedsTheMountTable(t *testing.T) {
 	}
 }
 
+// A request that does not name plain files deletes nothing, not even the
+// names that are valid, until the owner asks to erase the data.
+func TestInvalidPendingDeletesNothing(t *testing.T) {
+	for _, bad := range []string{"sous-dossier/choix.json", "../essai/cle.json", "sous-dossier\\\\choix.json", "..", ""} {
+		for _, erase := range []string{"", `"erase":true,`} {
+			dir := t.TempDir()
+			raw := `{"format":2,"installed":[],"pending":[{"id":"essai",` + erase + `"secrets":["cle.json","` + bad + `"]}]}`
+			write(t, raw, dir, extensionsFile)
+			write(t, "x", dir, "extensions", "essai", "cle.json")
+			write(t, "x", dir, "extensions", "essai", "sous-dossier", "choix.json")
+			h := newServer(t, dir, fake{id: "essai", secrets: testSecret})
+			if !strings.Contains(get(t, h, "/parametres/extensions").Body.String(), "est invalide : rien n’a été effacé") {
+				t.Error("not said", bad)
+			}
+			if w := post(t, h, "/extensions/essai/install", nil); w.Code != http.StatusConflict {
+				t.Error(w.Code, bad)
+			}
+			if !exists(t, dir, "extensions", "essai", "cle.json") || !exists(t, dir, "extensions", "essai", "sous-dossier", "choix.json") || len(readList(t, dir).Pending) != 1 {
+				t.Fatal("deleted", bad)
+			}
+			if w := postForm(h, "/extensions/essai/erase", url.Values{"confirmation": {shownConfirmation(t, h, "essai", "erase")}}); w.Code != http.StatusSeeOther || exists(t, dir, "extensions", "essai") {
+				t.Fatal(w.Code, bad)
+			}
+			if w := post(t, h, "/extensions/essai/install", nil); w.Code != http.StatusSeeOther {
+				t.Error(w.Code, bad)
+			}
+		}
+	}
+}
+
 // The file system says whether CLE.JSON is cle.json.
 func TestSecretsOfAnotherCase(t *testing.T) {
 	dir := t.TempDir()
