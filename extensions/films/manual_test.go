@@ -339,12 +339,14 @@ func TestManualFollowsMoves(t *testing.T) {
 }
 
 // scan does what index does once the media folder was read.
-func scan(r *running, found []Film, problem string) {
+func scan(r *running, found []Film, problem string) { scanAt(r, 50, found, problem) }
+
+func scanAt(r *running, at int64, found []Film, problem string) {
 	r.scan.Lock()
 	defer r.scan.Unlock()
 	base := r.baseline()
-	r.dateFilms(found, time.Unix(50, 0))
-	r.settle(found, base, time.Unix(50, 0), problem)
+	r.dateFilms(found, time.Unix(at, 0))
+	r.settle(found, base, time.Unix(at, 0), problem)
 }
 
 func membersOf(r *running) string {

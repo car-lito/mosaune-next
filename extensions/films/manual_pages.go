@@ -479,7 +479,7 @@ next:
 // manualCode is the status of a refusal; an error that is not one of ours is
 // logged and said without its details.
 func (r *running) manualCode(err error) (int, error) {
-	for _, known := range []error{errManualOld, errManualBroken, errManualFull, errManualFilm, errManualFound} {
+	for _, known := range []error{errManualOld, errManualBroken, errManualFull, errManualFilm, errManualFound, errManualPending} {
 		if errors.Is(err, known) {
 			return http.StatusConflict, known
 		}
@@ -616,7 +616,10 @@ func (r *running) revised(w http.ResponseWriter, req *http.Request, names ...str
 func (r *running) editManual(w http.ResponseWriter, req *http.Request, id string) error {
 	names := []string{"revision", "titre", "tri", "description"}
 	req.Body = http.MaxBytesReader(w, req.Body, 64<<10)
-	if req.ParseForm() == nil && req.PostForm.Has("titre"+seenSuffix) {
+	if req.ParseForm() != nil {
+		return errForm // said once only: a second reading would not see it
+	}
+	if req.PostForm.Has("titre" + seenSuffix) {
 		names = append(names, "titre"+seenSuffix, "tri"+seenSuffix, "description"+seenSuffix)
 	}
 	v, ok := fieldsWithin(w, req, 64<<10, names...)

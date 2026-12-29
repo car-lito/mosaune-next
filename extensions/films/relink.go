@@ -29,6 +29,10 @@ type relink struct {
 // errManualLater: decided and written down, but not done everywhere yet.
 var errManualLater = errors.New("Votre choix est enregistré, mais une de vos collections n’a pas pu être écrite dans le volume. Mosaune terminera dès que possible.")
 
+// errManualPending refuses what would come before an earlier replacement, not
+// finished yet. Unlike errManualLater, nothing is kept of what was asked.
+var errManualPending = errors.New("Un film remplacé plus tôt n’a pas encore pu l’être dans toutes vos collections : votre demande n’est pas enregistrée. Réessayez dans un moment. Si cela continue, vérifiez l’espace libre et les droits du volume.")
+
 // loadRelinks reads what an earlier run left, and finishes it.
 func (r *running) loadRelinks() {
 	s := &r.manual
@@ -84,15 +88,33 @@ func (r *running) relink(moved map[string]string) error {
 		pending = map[string]relink{}
 	}
 	added := false
-	for _, c := range s.list() {
-		was, waiting := pending[c.ID]
-		p := relink{Revision: c.Revision, Moved: map[string]string{}}
+	// after is what still waits, followed by the new change.
+	after := func(was relink, revision int) relink {
+		p := relink{Revision: revision, Moved: map[string]string{}}
 		for old, now := range was.Moved {
 			if to := moved[now]; to != "" {
 				now, added = to, true
 			}
 			p.Moved[old] = now
 		}
+		return p
+	}
+	for id, was := range pending {
+		if _, broken := s.get(id); !broken {
+			continue
+		}
+		// It cannot be read for now: any of these films may be in it.
+		p := after(was, was.Revision)
+		for old, now := range moved {
+			if p.Moved[old] == "" {
+				p.Moved[old], added = now, true
+			}
+		}
+		pending[id] = p
+	}
+	for _, c := range s.list() {
+		was, waiting := pending[c.ID]
+		p := after(was, c.Revision)
 		take := func(id string) {
 			if to := moved[id]; to != "" && p.Moved[id] == "" {
 				p.Moved[id], added = to, true

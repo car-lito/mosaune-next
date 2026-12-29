@@ -30,6 +30,9 @@ type addedFilm struct {
 	Added    time.Time `json:"added"`
 	Size     int64     `json:"size"`
 	Modified time.Time `json:"modified"`
+	// Own is the date to give back, when Added is that of a film this one may
+	// not be after all: they were matched by a scan that was not whole.
+	Own time.Time `json:"own,omitzero"`
 }
 
 func (r *running) loadAdded() (map[string]addedFilm, bool, error) {
@@ -132,21 +135,40 @@ func (r *running) followed(whole bool, base map[string]addedFilm, moved map[stri
 		}
 		return
 	}
-	if r.before == nil {
-		return
-	}
-	// The dates may have passed from a film to another that is not it after
-	// all: it is known again, should it come back or be found elsewhere.
+	// The dates are told again from the state before. Without scans that were
+	// not whole in between, those just given are right.
 	next := maps.Clone(r.added)
-	for id, a := range base {
-		if _, ok := next[id]; !ok && moved[id] == "" {
+	for id, a := range next {
+		if !a.Own.IsZero() {
+			if r.before != nil {
+				a.Added = a.Own
+			}
+			a.Own = time.Time{}
 			next[id] = a
+			r.addedUnsaved = true
 		}
+	}
+	if r.before != nil {
+		for id, was := range base {
+			to := moved[id]
+			if to != "" {
+				delete(next, id)
+			} else {
+				// Known again, should it come back or be found elsewhere.
+				to = id
+			}
+			a, ok := next[to]
+			if !ok {
+				a = was
+			}
+			a.Added = was.Added
+			next[to] = a
+		}
+		r.before, r.addedUnsaved = nil, true
 	}
 	r.mu.Lock()
 	r.added = next
 	r.mu.Unlock()
-	r.before, r.addedUnsaved = nil, true
 }
 
 // dateFilms completes the dates after a scan; saveAdded writes them, once
@@ -156,7 +178,7 @@ func (r *running) dateFilms(found []Film, now time.Time) {
 	if r.addedBroken {
 		return // kept as it is, never written over
 	}
-	old := r.known()
+	old, base := r.known(), r.baseline()
 	next := make(map[string]addedFilm, len(old)+len(found))
 	for id, a := range old {
 		next[id] = a
@@ -189,10 +211,17 @@ func (r *running) dateFilms(found []Film, now time.Time) {
 			continue
 		}
 		if !ok {
-			a.Added = now
+			a.Added, a.Own = now, time.Time{}
 			m := markOf(f.Size, f.Modified)
 			if ids := gone[m]; len(ids) == 1 && arrived[m] == 1 {
-				a.Added = next[ids[0]].Added
+				was := next[ids[0]]
+				a.Added, a.Own = was.Added, now
+				if _, ok := base[ids[0]]; !ok {
+					// Itself seen since the last whole scan: its own date.
+					if a.Own = was.Own; a.Own.IsZero() {
+						a.Own = was.Added
+					}
+				}
 				delete(next, ids[0])
 			}
 		}

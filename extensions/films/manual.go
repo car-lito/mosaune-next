@@ -348,13 +348,13 @@ func (r *running) writeManual(id string, revision int, change func(*savedCollect
 	s := &r.manual
 	s.writing.Lock()
 	defer s.writing.Unlock()
-	late := r.finishRelinks()
+	_ = r.finishRelinks()
 	was, err := s.held(id, revision)
 	if err != nil {
 		return 0, err
 	}
 	if _, waiting := s.pending[id]; waiting {
-		return 0, late // nothing else before that change
+		return 0, errManualPending // nothing else before that change
 	}
 	c := was.next()
 	if err := change(c); err != nil {
@@ -452,6 +452,12 @@ func (r *running) replaceFilm(id string, revision int, old, by string) error {
 	c, err := s.held(id, revision)
 	if err != nil {
 		return err
+	}
+	// A place already promised to another film is not given twice.
+	for other, p := range s.pending {
+		if other == id || p.Moved[old] != "" {
+			return errManualPending
+		}
 	}
 	if _, here := r.member(old); here || c.place(old) < 0 {
 		return errManualFound

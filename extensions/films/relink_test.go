@@ -4,6 +4,8 @@ import (
 	"errors"
 	"io"
 	"log"
+	"maps"
+	"net/http/httptest"
 	"net/url"
 	"os"
 	"path/filepath"
@@ -170,7 +172,7 @@ func TestReplacementFinished(t *testing.T) {
 	t.Run("next change", func(t *testing.T) {
 		r, unblock := begin(t)
 		// Nothing gets ahead of it: neither this collection, still refused…
-		if _, err := r.removeFilm(c2, 2, filmA); !errors.Is(err, errManualLater) {
+		if _, err := r.removeFilm(c2, 2, filmA); !errors.Is(err, errManualPending) {
 			t.Fatal(err)
 		}
 		// …nor a page shown before it was finished; the others go on.
@@ -299,5 +301,141 @@ func TestManualTextsChangedElsewhere(t *testing.T) {
 	old.Set("titre-vu", "Titre")
 	if code, _, _ := submit(t, run, at, old); code != 400 {
 		t.Fatal(code)
+	}
+}
+
+// A film moved twice is followed to its last place by a collection that
+// could be neither written nor read meanwhile, and the others it has too.
+func TestMovedTwiceWhileUnreadable(t *testing.T) {
+	const filmB, filmZ = "00000000000000bb", "0000000000000033"
+	for _, restarts := range []int{0, 1, 2} {
+		r := bare(t, t.TempDir())
+		scan(r, []Film{fileOf(filmA, 5, 9), fileOf(filmB, 6, 9)}, "")
+		for _, id := range []string{c1, c2} {
+			if err := r.createManual(id, "C", filmA); err != nil {
+				t.Fatal(err)
+			}
+			if _, err := r.addFilms(id, 1, []string{filmB}); err != nil {
+				t.Fatal(err)
+			}
+		}
+		unblock := block(t, r, c2+".json")
+		scan(r, []Film{fileOf(filmX, 5, 9), fileOf(filmB, 6, 9)}, "")
+		if restarts > 0 {
+			r = bare(t, r.env.Data)
+		}
+		scan(r, []Film{fileOf(filmY, 5, 9), fileOf(filmZ, 6, 9)}, "")
+		if restarts > 1 {
+			r = bare(t, r.env.Data)
+			scan(r, r.films, "")
+			scan(r, []Film{fileOf(filmY, 5, 9), fileOf(filmZ, 6, 9)}, "")
+		}
+		unblock()
+		r = bare(t, r.env.Data)
+		if a, b := refs(t, r, c1), refs(t, r, c2); a != "22,33" || b != "22,33" || len(r.manual.pending) != 0 {
+			t.Error(restarts, a, b, r.manual.pending)
+		}
+	}
+}
+
+// The dates suppose a move sooner than the collections do; the next whole
+// scan gives them back when it was not one.
+func TestDatesToldAgain(t *testing.T) {
+	a, x, y := fileOf(filmA, 5, 9), fileOf(filmX, 5, 9), fileOf(filmY, 5, 9)
+	for name, c := range map[string]struct {
+		partial [][]Film // at 200, 210…
+		whole   []Film   // at 300
+		want    map[string]int64
+	}{
+		"moved":              {[][]Film{{x}}, []Film{x}, map[string]int64{filmX: 100}},
+		"a copy":             {[][]Film{{x}}, []Film{a, x}, map[string]int64{filmA: 100, filmX: 200}},
+		"copy already told":  {[][]Film{{x}, {a, x}}, []Film{a, x}, map[string]int64{filmA: 100, filmX: 200}},
+		"back alone":         {[][]Film{{x}}, []Film{a}, map[string]int64{filmA: 100}},
+		"two could be":       {[][]Film{{x}}, []Film{x, y}, map[string]int64{filmA: 100, filmX: 200, filmY: 300}},
+		"moved twice":        {[][]Film{{x}, {y}}, []Film{y}, map[string]int64{filmY: 100}},
+		"copy itself moved":  {[][]Film{{x}, {y}}, []Film{a, y}, map[string]int64{filmA: 100, filmY: 200}},
+		"copy moved by then": {[][]Film{{x}}, []Film{a, y}, map[string]int64{filmA: 100, filmX: 200, filmY: 300}},
+	} {
+		for _, restart := range []bool{false, true} {
+			r := bare(t, t.TempDir())
+			again := func() {
+				if restart {
+					r = bare(t, r.env.Data)
+				}
+			}
+			scanAt(r, 100, []Film{a}, "")
+			for i, found := range c.partial {
+				again()
+				scanAt(r, 200+int64(i)*10, found, "partiel")
+			}
+			again()
+			scanAt(r, 300, c.whole, "")
+			r = bare(t, r.env.Data)
+			got := map[string]int64{}
+			for id, f := range r.added {
+				got[id] = f.Added.Unix()
+				if !f.Own.IsZero() {
+					t.Error(name, "still in doubt", id)
+				}
+			}
+			if !maps.Equal(got, c.want) {
+				t.Error(name, restart, got)
+			}
+		}
+	}
+}
+
+// Only what was written down is said recorded. The rest is refused, with
+// what was typed.
+func TestRefusedWhilePending(t *testing.T) {
+	media, ids := fourFilms(t)
+	run, _ := start(t, extension.Env{Media: media})
+	r := run.(*running)
+	const c3 = "00000000000000c3"
+	for _, id := range []string{c1, c2, c3} {
+		making(t, run, id, "Titre", ids["Bravo"])
+	}
+	delete(media, "Bravo (2001)/f.mp4")
+	post(t, run, "/reindex", nil)
+	unblock := block(t, r, c2+".json")
+	replace := func(id, revision, by string) (int, string, string) {
+		return submit(t, run, "/collections/"+id+"/retrouver", url.Values{"revision": {revision}, "film": {ids["Bravo"]}, "par": {ids[by]}})
+	}
+	code, body, _ := replace(c1, "2", "Alpha")
+	if code != 500 || !strings.Contains(body, "Votre choix est enregistré") {
+		t.Fatal(code, body)
+	}
+	refused := func(code int, body string) {
+		t.Helper()
+		if code != 409 || strings.Contains(body, "Votre choix est enregistré") || !strings.Contains(body, "votre demande n’est pas enregistrée") {
+			t.Fatal(code, body)
+		}
+	}
+	code, body, _ = replace(c2, "2", "Delta")
+	refused(code, body)
+	code, body, _ = submit(t, run, "/collections/"+c2+"/modifier", url.Values{"revision": {"2"}, "titre": {"Nouveau"}, "tri": {"Tri"}, "description": {"Texte"}, "titre-vu": {"Titre"}, "tri-vu": {""}, "description-vu": {""}})
+	refused(code, body)
+	contains(t, body, `value="Nouveau"`, `value="Tri"`, "Texte</textarea>", `name="revision" value="2"`)
+	unblock()
+	after := bare(t, r.env.Data)
+	for _, id := range []string{c1, c2, c3} {
+		if c, _ := after.manual.get(id); c.Title != "Titre" || c.Films[0].ID != ids["Alpha"] {
+			t.Error(id, c)
+		}
+	}
+}
+
+func TestManualFormUnreadable(t *testing.T) {
+	media, _ := fourFilms(t)
+	run, _ := start(t, extension.Env{Media: media})
+	making(t, run, c1, "Titre", idOf(t, media, "Alpha"))
+	for _, more := range []string{"&autre=%", "&%zz=1", "&a;b=1", "&autre=1", "&titre=Encore", "&description-vu=" + strings.Repeat("x", 70<<10)} {
+		req := httptest.NewRequest("POST", "/collections/"+c1+"/modifier", strings.NewReader("revision=2&titre=Autre&tri=&description="+more))
+		req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+		w := httptest.NewRecorder()
+		run.ServeHTTP(w, req)
+		if c, _ := run.(*running).manual.get(c1); w.Code != 400 || c.Title != "Titre" || c.Revision != 2 {
+			t.Errorf("%.20s: %d %v", more, w.Code, c)
+		}
 	}
 }
