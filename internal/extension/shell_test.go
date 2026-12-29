@@ -47,8 +47,7 @@ func TestShellMarksTheCurrentSection(t *testing.T) {
 		`<a href="/x/films/" data-icone="films" aria-current="page">Films</a>`,
 		`<a href="/x/films/recents" data-icone="films">Films récents</a>`,
 		`<a href="/" data-icone="accueil">Accueil</a>`,
-		`<p class="mosaune-barre-groupe">Réglages</p>`,
-		`<a href="/x/tmdb/" data-icone="reglages">TMDB</a>`,
+		`<a href="/parametres" data-icone="reglages">Paramètres</a>`,
 		`<main id="contenu" class="mosaune-contenu"><h1>Essai</h1>`,
 	} {
 		if !strings.Contains(body, want) {
@@ -75,7 +74,7 @@ func TestShellUsesTheRequestedAddress(t *testing.T) {
 	if err := page.Execute(&buf, NewShell(req, entries, "TMDB")); err != nil {
 		t.Fatal(err)
 	}
-	if !strings.Contains(buf.String(), `<a href="/x/tmdb/" data-icone="reglages" aria-current="page">TMDB</a>`) || strings.Contains(buf.String(), `data-icone="accueil" aria-current`) {
+	if !strings.Contains(buf.String(), `<a href="/parametres" data-icone="reglages" aria-current="page">Paramètres</a>`) || !strings.Contains(buf.String(), `<a href="/x/tmdb/" aria-current="page">TMDB</a>`) || strings.Contains(buf.String(), `data-icone="accueil" aria-current`) {
 		t.Fatal(buf.String())
 	}
 }
@@ -85,7 +84,7 @@ func TestShellWithoutServices(t *testing.T) {
 	if err := page.Execute(&buf, NewShell(nil, nil, "Seul", "/x/lecteur/lecteur.js")); err != nil {
 		t.Fatal(err)
 	}
-	if !strings.Contains(buf.String(), `<script type="module" src="/x/lecteur/lecteur.js"></script>`) || strings.Contains(buf.String(), "Réglages") {
+	if !strings.Contains(buf.String(), `<script type="module" src="/x/lecteur/lecteur.js"></script>`) || strings.Contains(buf.String(), "Rubriques des paramètres") {
 		t.Fatal(buf.String())
 	}
 }
@@ -182,6 +181,41 @@ func TestFold(t *testing.T) {
 	for in, want := range map[string]string{"Le Mépris": "le mepris", "  Tom & Jerry!": "tom jerry", "L’Été": "l ete", "2049": "2049", "!!": "", "Fast & Furious X": "fast furious x"} {
 		if got := Fold(in); got != want {
 			t.Errorf("%q: %q, want %q", in, got, want)
+		}
+	}
+}
+
+// The settings pages, of the kernel and of the extensions, are one list drawn
+// by the shell around each of them; a section may have a page of settings of
+// its own, which is then not a page of that section.
+func TestShellSettings(t *testing.T) {
+	list := append(nav{{Title: "Films", Href: "/x/films/reglages", Kind: SectionSettings, Scope: "inconnue"}, {Title: "Lecteur", Href: "/x/lecteur/", Kind: SectionSettings, Scope: ScopeBrowser}}, entries...)
+	show := func(target string) string {
+		var buf bytes.Buffer
+		if err := page.Execute(&buf, NewShell(httptest.NewRequest("GET", target, nil), list, "Essai")); err != nil {
+			t.Fatal(err)
+		}
+		return buf.String()
+	}
+	for target, current := range map[string]string{
+		"/parametres":            `<a href="/parametres" aria-current="page">Général</a>`,
+		"/parametres/apparence":  `<a href="/parametres/apparence" aria-current="page">Apparence <small>ce navigateur</small></a>`,
+		"/parametres/extensions": `<a href="/parametres/extensions" aria-current="page">Extensions</a>`,
+		"/x/tmdb/":               `<a href="/x/tmdb/" aria-current="page">TMDB</a>`,
+		"/x/films/reglages":      `<a href="/x/films/reglages" aria-current="page">Films</a>`,
+		"/x/lecteur/":            `<a href="/x/lecteur/" aria-current="page">Lecteur <small>ce navigateur</small></a>`,
+	} {
+		body := show(target)
+		if !strings.Contains(body, current) || strings.Count(body, `aria-current="page"`) != 2 || strings.Count(body, "<div") != strings.Count(body, "</div>") {
+			t.Fatal(target, body)
+		}
+		if i, j := strings.Index(body, ">Général<"), strings.Index(body, ">Extensions<"); i < 0 || j < strings.Index(body, ">TMDB</a>") {
+			t.Fatal("order", body)
+		}
+	}
+	for _, target := range []string{"/", "/x/films/", "/x/films/fiche/a", "/parametres/inconnu"} {
+		if body := show(target); strings.Contains(body, "mosaune-parametres-menu") {
+			t.Fatal(target, body)
 		}
 	}
 }

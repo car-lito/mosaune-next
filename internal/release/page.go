@@ -8,8 +8,8 @@ import (
 	"strings"
 )
 
-// PageState is what the kernel page says about the running version and its
-// data volume. The page marks each value with an id (version, created-with,
+// PageState is what the kernel says about the running version and its data
+// volume, on /parametres since 0.16.0 and on the home page before. It marks each value with an id (version, created-with,
 // previous-version, first-start); these ids are the contract read here.
 type PageState struct {
 	Version     string

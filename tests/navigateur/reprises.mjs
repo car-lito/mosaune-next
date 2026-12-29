@@ -201,7 +201,7 @@ try {
   }
   await page.eval(`(window.__reseau = {}, true)`);
   await page.cliquer(accueil);
-  await page.jusqua(`location.pathname === "/" && !!document.querySelector("#zone") && ${PRETE}`, "la navigation reprend");
+  await page.jusqua(`location.pathname === "/" && !!document.querySelector("#sections") && ${PRETE}`, "la navigation reprend");
   // Réglage en panne : annulé, « Réessayer » le reprend.
   await page.eval(`(history.go(-2), true)`);
   await page.jusqua(LISTE, "bibliothèque");

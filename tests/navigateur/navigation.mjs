@@ -83,7 +83,7 @@ try {
   await page.cliquer(`document.querySelector('.mosaune-pages a[href="bibliotheque"]')`);
   await arrive("/x/films/bibliotheque", `!!document.querySelector("#films")`);
   await barre("/");
-  await arrive("/", `!!document.querySelector("#zone")`);
+  await arrive("/", `!!document.querySelector("#sections")`);
   await barre("/x/films/");
   await arrive("/x/films/", `!!document.querySelector(".mosaune-rangee")`);
   await attendre(100);
@@ -162,7 +162,7 @@ try {
   await arrive("/x/films/", `!!document.querySelector(".mosaune-rangee")`);
   await page.jusqua(`window.__recues === 3`, "les trois réponses sont arrivées");
   await attendre(200);
-  page.verifier(await page.eval(`location.pathname === "/x/films/" && !!document.querySelector(".mosaune-rangee") && !document.querySelector("#zone, #fiche-en-ligne") && document.querySelectorAll("main").length === 1`), "réponses dans le désordre : la dernière page demandée reste");
+  page.verifier(await page.eval(`location.pathname === "/x/films/" && !!document.querySelector(".mosaune-rangee") && !document.querySelector("#sections, #fiche-en-ligne") && document.querySelectorAll("main").length === 1`), "réponses dans le désordre : la dernière page demandée reste");
   l = await propre("réponses dans le désordre");
   page.verifier(new Set(l.map((i) => i.titre)).size === 1, "réponses dans le désordre : aucune page abandonnée montrée", [...new Set(l.map((i) => i.titre))]);
 

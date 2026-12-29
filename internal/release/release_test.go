@@ -24,7 +24,7 @@ func kernelPage(t *testing.T, versions ...string) string {
 	}
 	s := &core.Server{Build: core.BuildInfo{Version: versions[len(versions)-1]}, Volume: volume, Started: time.Now()}
 	w := httptest.NewRecorder()
-	s.Handler().ServeHTTP(w, httptest.NewRequest(http.MethodGet, "/", nil))
+	s.Handler().ServeHTTP(w, httptest.NewRequest(http.MethodGet, "/parametres", nil))
 	return w.Body.String()
 }
 

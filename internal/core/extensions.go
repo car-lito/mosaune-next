@@ -63,7 +63,7 @@ type Extensions struct {
 	zone    extension.Zone // given to every extension
 }
 
-// ExtensionState is one line of the home page and of /api/extensions.
+// ExtensionState is one line of the settings page and of /api/extensions.
 type ExtensionState struct {
 	ID        string              `json:"id"`
 	Name      string              `json:"name"`
@@ -82,6 +82,9 @@ type ExtensionState struct {
 	// UsedBy names the installed extensions that need this one; it cannot
 	// be removed before them.
 	UsedBy []string `json:"usedBy,omitempty"`
+	// Leaving names the extensions installed only for this one, that would
+	// leave with it.
+	Leaving []string `json:"-"`
 }
 
 // OpenExtensions reads the installed list and starts every installed
@@ -460,22 +463,12 @@ func (e *Extensions) detach(id string) ([]leavingExtension, error) {
 		}
 		return nil, nil
 	}
-	leaving := map[string]bool{id: true}
 	if e.available[id] != nil {
-		if users := e.usedBy(id, leaving); users != nil {
+		if users := e.usedBy(id, map[string]bool{id: true}); users != nil {
 			return nil, fmt.Errorf("%w : %s sert à %s ; retirez d’abord %s", ErrStillNeeded, e.available[id].Manifest().Name, strings.Join(users, ", "), strings.Join(users, ", "))
 		}
 	}
-	// Extensions installed only for others leave once nobody needs them.
-	for changed := true; changed; {
-		changed = false
-		for _, entry := range e.installed {
-			if entry.Auto && !leaving[entry.ID] && e.available[entry.ID] != nil && !e.retiring[entry.ID] && e.usedBy(entry.ID, leaving) == nil {
-				leaving[entry.ID] = true
-				changed = true
-			}
-		}
-	}
+	leaving := e.leavingWith(id)
 	var next []installedEntry
 	var out []leavingExtension
 	for _, entry := range e.installed {
@@ -502,6 +495,22 @@ func (e *Extensions) detach(id string) ([]leavingExtension, error) {
 	return out, nil
 }
 
+// leavingWith is id and the extensions that leave with it: those installed
+// only for others, once nobody needs them. Called with the lock held.
+func (e *Extensions) leavingWith(id string) map[string]bool {
+	leaving := map[string]bool{id: true}
+	for changed := true; changed; {
+		changed = false
+		for _, entry := range e.installed {
+			if entry.Auto && !leaving[entry.ID] && e.available[entry.ID] != nil && !e.retiring[entry.ID] && e.usedBy(entry.ID, leaving) == nil {
+				leaving[entry.ID] = true
+				changed = true
+			}
+		}
+	}
+	return leaving
+}
+
 func (e *Extensions) save(list []installedEntry) error {
 	if list == nil {
 		list = []installedEntry{}
@@ -526,6 +535,12 @@ func (e *Extensions) States() []ExtensionState {
 			if entry.ID == id {
 				st.Auto = entry.Auto
 				st.UsedBy = e.usedBy(id, nil)
+				leaving := e.leavingWith(id)
+				for _, other := range e.order {
+					if other != id && leaving[other] {
+						st.Leaving = append(st.Leaving, e.available[other].Manifest().Name)
+					}
+				}
 			}
 		}
 		if in := e.running[id]; in != nil {
@@ -559,7 +574,7 @@ func (e *Extensions) Navigation() []extension.NavEntry {
 			continue
 		}
 		for _, sec := range in.run.Sections() {
-			out = append(out, extension.NavEntry{Title: sec.Title, Href: sectionHref(id, sec.Path), Icon: sec.Icon, Kind: sec.Kind, Lists: sec.Lists, Also: alsoListed(sec)})
+			out = append(out, extension.NavEntry{Title: sec.Title, Href: sectionHref(id, sec.Path), Icon: sec.Icon, Kind: sec.Kind, Scope: sec.Scope, Lists: sec.Lists, Also: alsoListed(sec)})
 		}
 	}
 	return out

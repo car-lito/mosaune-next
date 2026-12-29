@@ -32,7 +32,7 @@ node tests/navigateur/lecteur.mjs http://127.0.0.1:47841 <chemin de Chrome ou Br
 ## Architecture
 
 - **Noyau** (`internal/core`).
-  - Il sert la page d’accueil et garde, dans le volume, l’instance et la liste des extensions installées.
+  - Il sert la page d’accueil et les [paramètres](docs/parametres.md), et garde, dans le volume, l’instance et la liste des extensions installées.
   - Il donne à chaque extension un dossier de données privé et le dossier médias en lecture seule. Il monte ses pages sous `/x/<id>/` et affiche ses rubriques.
   - Il refuse les formulaires envoyés depuis un autre site, pour lui comme pour les extensions.
   - Il ne contient aucune règle propre aux films. Les responsabilités communes y entrent lorsqu’un parcours concret en a besoin.

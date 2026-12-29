@@ -3,7 +3,7 @@
 // Script classique chargé dans <head> : il pose data-mosaune-theme et
 // data-mosaune-mode sur <html> avant l'affichage, sans clignotement. Un nom
 // de thème inconnu laisse s'appliquer le thème par défaut. La zone #apparence
-// de l'accueil n'est montrée que si ce script fonctionne.
+// des paramètres n'est montrée que si ce script fonctionne.
 (() => {
   const CLE = "mosaune-apparence";
   const racine = document.documentElement;

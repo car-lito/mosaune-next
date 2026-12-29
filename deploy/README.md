@@ -40,7 +40,7 @@ La variable d’environnement `TZ` donne le fuseau du serveur : heures affichée
 
 - **CasaOS** : dans les réglages de l’application, rubrique des variables d’environnement, donner à `TZ` la valeur `Europe/Brussels`, puis enregistrer. Le conteneur redémarre.
 
-L’accueil affiche le fuseau utilisé. Sans `TZ`, c’est UTC. Un nom inconnu est signalé sur l’accueil et UTC est utilisé. Sans pays à déduire (UTC), TMDB propose la France. Un pays choisi dans les réglages de TMDB passe toujours avant. Les données enregistrées restent datées en UTC : changer `TZ` ne les modifie pas.
+Le fuseau utilisé est affiché dans Paramètres, Général (sur l’accueil avant la 0.16.0). Sans `TZ`, c’est UTC. Un nom inconnu est signalé sur l’accueil et UTC est utilisé. Sans pays à déduire (UTC), TMDB propose la France. Un pays choisi dans les réglages de TMDB passe toujours avant. Les données enregistrées restent datées en UTC : changer `TZ` ne les modifie pas.
 
 ## Changer de version
 

@@ -199,7 +199,7 @@ async function aller(page, chemin) {
 }
 
 async function parcours(page) {
-  await aller(page, "/");
+  await aller(page, "/parametres/extensions");
   verifier(await page.eval(`document.body.textContent.includes("Aucune extension installée")`), "noyau vide");
   await page.cliquer(`document.querySelector('form[action="/extensions/films/install"] button')`);
   await page.jusqua(`document.querySelector("#extension-films .state")?.textContent === "installée"`, "installation de Films", 10000, `location.href + " " + document.body.innerText.slice(0, 400)`);
@@ -268,6 +268,17 @@ async function parcours(page) {
   const t5 = await page.eval(`${V}.currentTime`);
   await page.jusqua(`!${V}.paused && ${V}.currentTime > ${t5} + 0.3`, "la vidéo continue dans le bandeau");
   await page.capture("3-bandeau");
+
+  // Par les paramètres, puis de nouveau la Bibliothèque.
+  await page.cliquer(`document.querySelector('.mosaune-barre a[href="/parametres"]')`);
+  await page.jusqua(`location.pathname === "/parametres" && document.getElementById("zone")`, "paramètres chargés sur place");
+  await page.cliquer(`document.querySelector('.mosaune-parametres-menu a[href="/parametres/extensions"]')`);
+  await page.jusqua(`location.pathname === "/parametres/extensions" && document.getElementById("extension-films")`, "extensions chargées sur place");
+  verifier(await page.eval(`!${V}.paused && window.__marque === "même document"`), "la vidéo continue dans les paramètres");
+  await page.cliquer(`document.querySelector('.mosaune-barre a[href="/x/films/"]')`);
+  await page.jusqua(`location.pathname === "/x/films/" && document.querySelector('.mosaune-pages')`, "Films, depuis les paramètres");
+  await page.cliquer(`document.querySelector('.mosaune-pages a[href="bibliotheque"]')`);
+  await page.jusqua(`location.pathname === "/x/films/bibliotheque" && document.querySelector("h1")?.textContent === "Films"`, "Bibliothèque, depuis les paramètres");
   await page.cliquer(`document.querySelector('.mosaune-barre a[href="/"][data-icone="accueil"]')`);
   await page.jusqua(`location.pathname === "/" && document.getElementById("version")`, "accueil chargé sur place");
   verifier(await page.eval(`!${V}.paused && window.__marque === "même document"`), "la vidéo continue sur l’accueil");

@@ -1,5 +1,14 @@
 # Historique
 
+## Non publié — 0.16.0, socle des paramètres
+
+Aucun format de données ne change. Retour arrière possible vers la 0.15.3.
+
+- **Paramètres** : une seule page, ouverte par l’engrenage de la barre latérale, réunit les réglages de Mosaune et ceux des extensions. L’état de l’instance (Général), l’apparence et les extensions quittent l’accueil. Les réglages de TMDB y sont listés et gardent leur adresse.
+- **Accueil** : les rubriques seules, et ce qui ne va pas (volume, fuseau horaire, dossier médias, extension) avec un lien vers la page qui l’explique.
+- **Retirer une extension** demande une confirmation. Elle dit que les données sont effacées et nomme les extensions qui partent avec elle.
+- **Contrat** : `Section.Scope` (`ScopeServer`, `ScopeBrowser`), adresse `SettingsPath`, classes `mosaune-parametres`. La classe `mosaune-barre-groupe` disparaît.
+
 ## Non publié — 0.16.0, lot 1 : filmographies
 
 Les pages de personnes enregistrées passent au format 3. Les anciennes restent lues et affichées, puis sont redemandées une fois à TMDB, à l’ouverture de la page. Retour arrière possible vers la 0.15.3 : elle ignore ces pages et les redemande ; les noms et portraits choisis ne changent pas.

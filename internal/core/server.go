@@ -35,6 +35,9 @@ type Server struct {
 func (s *Server) Handler() http.Handler {
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /{$}", s.page)
+	mux.HandleFunc("GET "+extension.SettingsPath, s.generalPage)
+	mux.HandleFunc("GET "+appearancePath, s.appearancePage)
+	mux.HandleFunc("GET "+extensionsPath, s.extensionsPage)
 	mux.HandleFunc("GET "+extension.SearchPath, s.searchPage)
 	mux.HandleFunc("GET /api/recherche", s.searchJSON)
 	mux.HandleFunc("GET /api/version", s.versionJSON)
@@ -45,8 +48,9 @@ func (s *Server) Handler() http.Handler {
 	})
 	mux.HandleFunc("POST /extensions/{id}/install", s.change(true))
 	mux.HandleFunc("POST /extensions/{id}/remove", s.change(false))
-	// A refusal is shown at the address of the form: reloading it goes home.
-	mux.HandleFunc("GET /extensions/{id}/{action}", func(w http.ResponseWriter, r *http.Request) { http.Redirect(w, r, "/", http.StatusSeeOther) })
+	// A refusal is shown at the address of the form: reloading it goes back to
+	// the list.
+	mux.HandleFunc("GET /extensions/{id}/{action}", func(w http.ResponseWriter, r *http.Request) { http.Redirect(w, r, extensionsPath, http.StatusSeeOther) })
 	mux.Handle("GET /noyau/", http.StripPrefix("/noyau/", extension.StaticFiles(webFiles)))
 	if s.Extensions != nil {
 		mux.Handle("/x/{id}/", s.Extensions)
@@ -63,7 +67,7 @@ var embedded embed.FS
 
 var webFiles, _ = fs.Sub(embedded, "web")
 
-// Theme is a theme offered on the home page. Its file web/themes/<id>.css
+// Theme is a theme offered in the settings. Its file web/themes/<id>.css
 // starts with "/* Thème : <name> */" and only sets tokens.
 type Theme struct {
 	ID   string
@@ -161,7 +165,7 @@ func (s *Server) change(install bool) http.HandlerFunc {
 			w.WriteHeader(http.StatusConflict)
 			_ = errorTemplate.Execute(w, err.Error())
 		default:
-			http.Redirect(w, r, "/", http.StatusSeeOther)
+			http.Redirect(w, r, extensionsPath, http.StatusSeeOther)
 		}
 	}
 }
@@ -199,19 +203,22 @@ var errorTemplate = template.Must(template.New("error").Parse(`<!doctype html>
 <head><meta charset="utf-8"><title>Mosaune : échec</title></head>
 <body>
 <p><strong>Échec :</strong> {{.}}</p>
-<p><a href="/">Retour</a></p>
+<p><a href="/parametres/extensions">Retour</a></p>
 </body>
 </html>
 `))
 
 // The home page. Its look comes only from the theme (docs/themes.md). The ids
 // are read by the release checks and the tests; they must stay.
-var pageTemplate = extension.Page("page", template.FuncMap{"join": func(s []string) string { return strings.Join(s, ", ") }}, `
+var pageTemplate = extension.Page("page", nil, `
 {{- template "debut" .Shell}}
 <header class="mosaune-entete">
 <h1>Bienvenue</h1>
 <p class="mosaune-discret">Mosaune <strong id="version">{{.Build.Version}}</strong></p>
 </header>
+{{- range .Problems}}
+<p class="mosaune-alerte mosaune-bloc"><strong>Problème :</strong> {{.Text}} <a href="{{.Href}}">Voir dans les paramètres</a></p>
+{{- end}}
 {{- with .Shell.Main}}
 <section class="mosaune-bloc" aria-labelledby="titre-rubriques">
 <h2 id="titre-rubriques">Rubriques</h2>
@@ -224,111 +231,45 @@ var pageTemplate = extension.Page("page", template.FuncMap{"join": func(s []stri
 {{- else}}
 <section class="mosaune-bloc mosaune-panneau">
 <h2>Pour commencer</h2>
-<p>Installez une rubrique, par exemple Films, dans la liste des extensions ci-dessous. Elle apparaîtra dans la barre de gauche.</p>
+<p>Installez une rubrique, par exemple Films, dans la liste des extensions. Elle apparaîtra dans la barre de gauche.</p>
+<p><a class="mosaune-bouton mosaune-bouton-principal" href="/parametres/extensions">Choisir une extension</a></p>
 </section>
 {{- end}}
-<section id="apparence" class="mosaune-bloc" aria-labelledby="titre-apparence" data-defaut="{{.DefaultTheme}}" hidden>
-<h2 id="titre-apparence">Apparence</h2>
-<p class="mosaune-discret">Choix propre à ce navigateur.</p>
-<div class="mosaune-choix" role="group" aria-label="Thème">
-{{- range .Themes}}
-<button type="button" class="mosaune-bouton" data-mosaune-theme-choix="{{.ID}}" aria-pressed="false"><span class="mosaune-pastille" data-mosaune-theme-apercu="{{.ID}}" aria-hidden="true"></span>{{.Name}}</button>
-{{- end}}
-</div>
-<div class="mosaune-choix" role="group" aria-label="Clair ou sombre">
-<button type="button" class="mosaune-bouton" data-mosaune-mode-choix="" aria-pressed="false">Comme l’appareil</button>
-<button type="button" class="mosaune-bouton" data-mosaune-mode-choix="clair" aria-pressed="false">Clair</button>
-<button type="button" class="mosaune-bouton" data-mosaune-mode-choix="sombre" aria-pressed="false">Sombre</button>
-</div>
-</section>
-<div class="mosaune-colonnes">
-<section class="mosaune-bloc mosaune-panneau" aria-labelledby="titre-extensions">
-<h2 id="titre-extensions">Extensions</h2>
-{{- with .ExtensionsProblem}}
-<p class="mosaune-alerte"><strong>Problème :</strong> {{.}}</p>
-{{- end}}
-{{- if not .Installed}}
-<p>Aucune extension installée.</p>
-{{- end}}
-{{- if .Extensions}}
-<ul id="extensions" class="mosaune-liste">
-{{- range .Extensions}}
-<li id="extension-{{.ID}}"><div><strong>{{.Name}}</strong>
-{{- if .Installed}} : <span class="state">installée</span>{{else}} : <span class="state">non installée</span>{{end}}
-{{- with .Summary}}<br><span class="mosaune-discret">{{.}}</span>{{end}}
-{{- with .Problem}}<br><strong>Problème :</strong> {{.}}{{end}}
-{{- if .UsedBy}}
-<br><span class="used-by mosaune-discret">Utilisée par {{join .UsedBy}}{{if .Auto}} : installée avec, elle partira en même temps{{else}} : retirer d’abord {{join .UsedBy}}{{end}}.</span>
-{{- end}}</div>
-{{- if not .UsedBy}}
-<form method="post" action="/extensions/{{.ID}}/{{if .Installed}}remove{{else}}install{{end}}">
-<button type="submit" class="mosaune-bouton{{if not .Installed}} mosaune-bouton-principal{{end}}">{{if .Installed}}Retirer{{else}}Installer{{end}}</button>
-</form>
-{{- end}}
-</li>
-{{- end}}
-</ul>
-{{- end}}
-</section>
-<section class="mosaune-bloc mosaune-panneau" aria-labelledby="titre-instance">
-<h2 id="titre-instance">Instance</h2>
-<dl class="mosaune-infos">
-{{- if .Build.Commit}}
-<dt>Révision</dt><dd><code>{{.Build.Commit}}</code></dd>
-{{- end}}
-{{- if .Build.Built}}
-<dt>Construite le</dt><dd>{{.Build.Built}}</dd>
-{{- end}}
-<dt>Démarrée le</dt><dd>{{.Started}}</dd>
-<dt>Fuseau horaire</dt><dd id="zone">{{if .ZoneProblem}}UTC{{else}}{{with .Zone.Name}}{{.}}{{else}}celui du système{{end}}{{end}}</dd>
-{{- with .Volume.Instance}}
-<dt>Instance créée le</dt><dd>{{$.Zone.Format .Created}} avec la version <span id="created-with">{{.CreatedWith}}</span></dd>
-<dt>Démarrage précédent</dt><dd>{{if .PreviousVersion}}version <span id="previous-version">{{.PreviousVersion}}</span>{{else}}<span id="first-start">aucun : premier démarrage de cette instance</span>{{end}}</dd>
-{{- end}}
-<dt>Dossier médias</dt><dd id="media">{{if .Media.FS}}disponible{{else}}absent{{end}}</dd>
-<dt>Monté en lecture seule</dt><dd id="media-read-only">{{.Media.ReadOnly}}</dd>
-</dl>
-{{- if not .Volume.Instance}}
-<p class="mosaune-alerte"><strong>Problème :</strong> {{.Volume.Problem}}</p>
-{{- end}}
-{{- with .ZoneProblem}}
-<p class="mosaune-alerte" id="zone-problem"><strong>Attention :</strong> {{.}}</p>
-{{- end}}
-{{- with .Media.Problem}}
-<p class="mosaune-alerte"><strong>Attention :</strong> {{.}}</p>
-{{- end}}
-<p class="mosaune-discret"><a href="/api/version">/api/version</a> · <a href="/api/extensions">/api/extensions</a></p>
-</section>
-</div>
 {{- template "fin" .Shell}}`)
 
-func (s *Server) page(w http.ResponseWriter, r *http.Request) {
-	var services extension.Services
-	if s.Extensions != nil {
-		services = s.Extensions
-	}
-	data := struct {
-		Shell             extension.Shell
-		Build             BuildInfo
-		Volume            VolumeState
-		Media             MediaState
-		Started           string
-		Themes            []Theme
-		DefaultTheme      string
-		Extensions        []ExtensionState
-		ExtensionsProblem string
-		Installed         bool
-		Zone              extension.Zone
-		ZoneProblem       string
-	}{Zone: s.Zone, ZoneProblem: s.ZoneProblem, Shell: extension.NewShell(r, services, "Mosaune "+s.Build.Version), Build: s.Build, Volume: s.Volume, Media: s.Media, Themes: Themes(), DefaultTheme: DefaultTheme,
-		Started: s.Zone.Format(s.Started)}
-	if s.Extensions != nil {
-		data.Extensions = s.Extensions.States()
-		data.ExtensionsProblem = s.Extensions.FileProblem()
-		for _, st := range data.Extensions {
-			data.Installed = data.Installed || st.Installed
+// A homeProblem is told on the home page, with the settings page that
+// explains it.
+type homeProblem struct{ Text, Href string }
+
+func (s *Server) problems() []homeProblem {
+	var out []homeProblem
+	add := func(text, href string) {
+		if text != "" {
+			out = append(out, homeProblem{text, href})
 		}
 	}
+	if s.Volume.Instance == nil {
+		add(s.Volume.Problem, extension.SettingsPath)
+	}
+	add(s.ZoneProblem, extension.SettingsPath)
+	add(s.Media.Problem, extension.SettingsPath)
+	if s.Extensions != nil {
+		add(s.Extensions.FileProblem(), extensionsPath)
+		for _, st := range s.Extensions.States() {
+			if st.Problem != "" {
+				add(st.Name+" : "+st.Problem, extensionsPath)
+			}
+		}
+	}
+	return out
+}
+
+func (s *Server) page(w http.ResponseWriter, r *http.Request) {
+	data := struct {
+		Shell    extension.Shell
+		Build    BuildInfo
+		Problems []homeProblem
+	}{s.shell(r, "Mosaune "+s.Build.Version), s.Build, s.problems()}
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
 	_ = pageTemplate.Execute(w, data)
 }

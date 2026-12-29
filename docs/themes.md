@@ -19,11 +19,11 @@ Les thèmes sont chargés dans la couche CSS `mosaune-themes`, après les valeur
 1. Copier un fichier de `themes/` sous un nouvel identifiant (minuscules, chiffres, tirets).
 2. Changer la première ligne (`/* Thème : … */`) et le sélecteur `:root[data-mosaune-theme="<id>"]`.
 3. Ajouter la ligne `@import url("themes/<id>.css") layer(mosaune-themes);` en tête de `theme.css`.
-4. Facultatif : la règle `[data-mosaune-theme-apercu="<id>"] { background: … }` dessine la pastille du choix sur l’accueil.
+4. Facultatif : la règle `[data-mosaune-theme-apercu="<id>"] { background: … }` dessine la pastille du choix dans les paramètres.
 
 Le test `TestThemesOnlySetTokens` refuse un thème qui n’est pas importé, qui n’a pas de nom ou qui déclare autre chose que des jetons.
 
-Chaque couleur peut être donnée pour les deux modes avec `light-dark(clair, sombre)`. Le mode suit l’appareil, sauf choix « Clair » ou « Sombre » sur l’accueil (`data-mosaune-mode` sur `<html>`).
+Chaque couleur peut être donnée pour les deux modes avec `light-dark(clair, sombre)`. Le mode suit l’appareil, sauf choix « Clair » ou « Sombre » dans les paramètres (`data-mosaune-mode` sur `<html>`).
 
 ## Jetons
 
@@ -46,6 +46,7 @@ Une icône est une image utilisée comme masque : elle prend la couleur du texte
 Les extensions composent leurs pages avec la coquille (`extension.Page`, `extension.NewShell`) et ces classes. Elles ne fixent aucune couleur.
 
 - Coquille : `mosaune-barre`, `mosaune-barre-bascule`, `mosaune-contenu`, `mosaune-entete`, `mosaune-fil` (lien de retour). Le bouton en haut de la barre la réduit aux icônes (`data-mosaune-barre="reduite"` sur `<html>`, choix gardé par le navigateur) ; sur petit écran, la barre reste en haut et le bouton est caché.
+- Paramètres : `mosaune-parametres` (`-titre`, `-menu`, `-page`), posées par la coquille autour de toute page de réglages, celles des extensions comprises ([parametres.md](parametres.md)) ; `mosaune-barre-parametres` dans la barre.
 - Recherche : `mosaune-recherche-bouton` (dans la barre), panneau `mosaune-recherche` (`popover`) avec `mosaune-recherche-forme`, `mosaune-recherche-champ`, `mosaune-recherche-filtre` ; menu `mosaune-menu` (`mosaune-menu-titre`, `mosaune-menu-groupe`, `mosaune-menu-choix`, `mosaune-menu-annees`) ; résultats `mosaune-recherche-resultats` (barre de défilement masquée), une seule liste `mosaune-resultats-liste`, `mosaune-resultat` (`aria-selected` pour celui choisi au clavier, `data-present` pour un élément de la bibliothèque), `mosaune-resultat-vignette`, `-texte`, `-titre`, `-nom`, `-details`, `mosaune-resultats-tout` ; coche `mosaune-present` près du titre d’un élément de la bibliothèque (icône `present`, aussi dans les cartes de la page `/recherche`). Voir [recherche.md](recherche.md).
 - Notifications : `mosaune-notifications` (pile), `mosaune-notification` (`data-type="info|erreur"`), `-texte`, `-contenu`, `-copie`, `-fermer`, `-duree` (barre du temps restant).
 - Fenêtres : `mosaune-fenetre` sur un élément `popover` (ouvert par un bouton `popovertarget`, sans script), `mosaune-fenetre-tete`, `mosaune-fermer`, `mosaune-formulaire`, `mosaune-fenetre-pied`, `mosaune-champs-ligne` (champs côte à côte). Grande fenêtre : `mosaune-fenetre-large`.
@@ -66,7 +67,7 @@ Les extensions composent leurs pages avec la coquille (`extension.Page`, `extens
 - Accessibilité : `mosaune-invisible` (texte lu mais non affiché).
 - Icônes : attribut `data-icone="<nom>"` sur un lien ou un bouton.
 
-Une rubrique déclare son icône et son groupe dans `extension.Section` : `Icon` (nom d’icône du thème), `Kind` (`SectionSettings` pour un réglage, listé à part) et `Lists` (type d’élément de l’index qu’elle montre : la recherche lancée depuis ses pages s’y limite).
+Une rubrique déclare son icône et son groupe dans `extension.Section` : `Icon` (nom d’icône du thème), `Kind` (`SectionSettings` pour un réglage, listé dans les [paramètres](parametres.md)) et `Lists` (type d’élément de l’index qu’elle montre : la recherche lancée depuis ses pages s’y limite).
 
 ## Navigation et écran de chargement
 

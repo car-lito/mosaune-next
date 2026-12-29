@@ -231,8 +231,14 @@ type Section struct {
 	// replace every icon (see docs/themes.md).
 	Icon string `json:",omitempty"`
 	// Kind is SectionMain (default) for a section of the library, or
-	// SectionSettings for a settings page, listed apart.
+	// SectionSettings for a settings page, listed with the kernel's in
+	// Paramètres (SettingsPath). The extension keeps its page, its forms and
+	// its data; the shell draws the list beside it.
 	Kind string `json:",omitempty"`
+	// Scope says whom a settings page is for: ScopeServer (default) or
+	// ScopeBrowser. Any other value counts as ScopeServer, the narrower one
+	// once there are accounts.
+	Scope string `json:",omitempty"`
 	// Lists is the kind of item of the index this section shows (KindFilm…):
 	// a search started from its pages is limited to it, and the search
 	// filters name that kind after the section.
@@ -253,12 +259,19 @@ const (
 	SectionSettings = "reglages"
 )
 
+// Scopes of a settings page.
+const (
+	ScopeServer  = ""           // for everyone who uses this server
+	ScopeBrowser = "navigateur" // kept by this browser only
+)
+
 // NavEntry is a section as listed in the side bar, with its full address.
 type NavEntry struct {
 	Title string
 	Href  string // "/x/<id>/<path>"
 	Icon  string
 	Kind  string
+	Scope string
 	Lists string
 	Also  []Listed
 }

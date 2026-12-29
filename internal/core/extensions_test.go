@@ -97,7 +97,7 @@ func TestInstallRemoveAndRestart(t *testing.T) {
 	ext := fake{id: "essai", started: &started, closed: &closed}
 
 	h := newServer(t, dir, ext)
-	body := get(t, h, "/").Body.String()
+	body := homeAndList(t, h)
 	if !strings.Contains(body, "Aucune extension installée") || strings.Contains(body, `id="sections"`) || !strings.Contains(body, `action="/extensions/essai/install"`) {
 		t.Fatal("empty kernel", body)
 	}
@@ -106,10 +106,10 @@ func TestInstallRemoveAndRestart(t *testing.T) {
 	}
 
 	w := post(t, h, "/extensions/essai/install", map[string]string{"Origin": "http://example.com", "Sec-Fetch-Site": "same-origin"})
-	if w.Code != http.StatusSeeOther || w.Header().Get("Location") != "/" || started != 1 {
+	if w.Code != http.StatusSeeOther || w.Header().Get("Location") != "/parametres/extensions" || started != 1 {
 		t.Fatal("install", w.Code, w.Body.String(), started)
 	}
-	body = get(t, h, "/").Body.String()
+	body = homeAndList(t, h)
 	if !strings.Contains(body, `<a class="mosaune-tuile" href="/x/essai/liste" data-icone="">Rubrique essai</a>`) || strings.Contains(body, "Aucune extension installée") || !strings.Contains(body, `action="/extensions/essai/remove"`) {
 		t.Fatal("section", body)
 	}
@@ -122,7 +122,7 @@ func TestInstallRemoveAndRestart(t *testing.T) {
 
 	// Restart: the installed list is read back and the extension restarted.
 	h = newServer(t, dir, ext)
-	if started != 2 || !strings.Contains(get(t, h, "/").Body.String(), "Rubrique essai") {
+	if started != 2 || !strings.Contains(homeAndList(t, h), "Rubrique essai") {
 		t.Fatal("restart", started)
 	}
 
@@ -138,7 +138,7 @@ func TestInstallRemoveAndRestart(t *testing.T) {
 
 	// Restart after removal: plain kernel page, nothing started.
 	h = newServer(t, dir, ext)
-	if w = get(t, h, "/"); w.Code != 200 || !strings.Contains(w.Body.String(), "Aucune extension installée") || started != 2 {
+	if w = get(t, h, "/"); w.Code != 200 || !strings.Contains(homeAndList(t, h), "Aucune extension installée") || started != 2 {
 		t.Fatal("kernel after removal", w.Code, started)
 	}
 	var list installedList
@@ -189,7 +189,7 @@ func TestUnknownAndFailingExtensions(t *testing.T) {
 	if w := post(t, h, "/extensions/casse/install", nil); w.Code != http.StatusConflict || !strings.Contains(w.Body.String(), "échec voulu") {
 		t.Fatal("failing start", w.Code, w.Body.String())
 	}
-	if body := get(t, h, "/").Body.String(); !strings.Contains(body, "Démarrage impossible : échec voulu") {
+	if body := homeAndList(t, h); !strings.Contains(body, "Démarrage impossible : échec voulu") {
 		t.Fatal("problem shown", body)
 	}
 	// It can still be removed.
@@ -204,7 +204,7 @@ func TestUnknownAndFailingExtensions(t *testing.T) {
 		t.Fatal(err)
 	}
 	h = newServer(t, dir, fake{id: "essai"})
-	body := get(t, h, "/").Body.String()
+	body := homeAndList(t, h)
 	if !strings.Contains(body, "absente de cette version") || !strings.Contains(body, "Rubrique essai") {
 		t.Fatal("missing extension", body)
 	}
@@ -223,7 +223,7 @@ func TestUnreadableListIsNeverOverwritten(t *testing.T) {
 		t.Fatal(err)
 	}
 	h := newServer(t, dir, fake{id: "essai"})
-	if body := get(t, h, "/").Body.String(); !strings.Contains(body, "extensions.json du volume est illisible") {
+	if body := homeAndList(t, h); !strings.Contains(body, "extensions.json du volume est illisible") {
 		t.Fatal(body)
 	}
 	if w := post(t, h, "/extensions/essai/install", nil); w.Code != http.StatusConflict {
@@ -286,7 +286,7 @@ func TestCapabilities(t *testing.T) {
 	if got := installed(); len(got) != 2 || got["films"] || !got["lecteur"] {
 		t.Fatal("player installed with Films, marked automatic:", got)
 	}
-	body := get(t, h, "/").Body.String()
+	body := homeAndList(t, h)
 	if !strings.Contains(body, "Utilisée par Essai films : installée avec, elle partira en même temps.") || strings.Contains(body, `action="/extensions/lecteur/remove"`) {
 		t.Fatal("player shown as removable", body)
 	}
@@ -307,7 +307,7 @@ func TestCapabilities(t *testing.T) {
 	if w := get(t, h, "/x/lecteur/x"); w.Code != 404 {
 		t.Fatal("player still served", w.Code)
 	}
-	if !strings.Contains(get(t, h, "/").Body.String(), "Aucune extension installée") {
+	if !strings.Contains(homeAndList(t, h), "Aucune extension installée") {
 		t.Fatal("kernel alone")
 	}
 	if _, err := os.Stat(filepath.Join(dir, "extensions", "lecteur")); !errors.Is(err, os.ErrNotExist) {
@@ -600,4 +600,10 @@ func TestOpenMedia(t *testing.T) {
 	if entries, _ := os.ReadDir(dir); len(entries) != 0 {
 		t.Fatal("OpenMedia wrote to the media folder")
 	}
+}
+
+// homeAndList is the home page followed by the list of the extensions.
+func homeAndList(t *testing.T, h http.Handler) string {
+	t.Helper()
+	return get(t, h, "/").Body.String() + get(t, h, "/parametres/extensions").Body.String()
 }

@@ -43,7 +43,7 @@ try {
   const MONTREE = `!document.querySelector("main[data-mosaune-preparation], main[data-mosaune-arrive]")`;
   const ARRIVE = `!!document.querySelector("main[data-mosaune-arrive]")`;
   const ECRAN = `!!document.querySelector("main[data-mosaune-preparation]:not([data-mosaune-arrive])")`;
-  const ACCUEIL = `location.pathname === "/" && !!document.querySelector("#zone") && ${MONTREE}`;
+  const ACCUEIL = `location.pathname === "/" && !!document.querySelector("#sections") && ${MONTREE}`;
   const LISTE = `location.pathname === "/x/films/bibliotheque" && !!document.querySelector("#films") && ${MONTREE}`;
   const vues = () => page.eval(`[...window.__vues]`);
   const lib = `${base}/x/films/bibliotheque?tri=titre&ordre=croissant&taille=normale`;

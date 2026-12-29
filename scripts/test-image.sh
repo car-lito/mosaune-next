@@ -51,15 +51,23 @@ for pair in "$@"; do
   fi
   # Version, creation version and previous start, each checked on its own
   # (an empty previous means "first start" is expected).
+  # Since 0.16.0 they are in the settings; before, on the home page.
+  state="http://127.0.0.1:$port/parametres"
+  answer=$(curl -s -o /dev/null -w '%{http_code}' "$state")
+  case $answer in
+    200) ;;
+    404) state="http://127.0.0.1:$port/" ;;
+    *) echo "Paramètres : réponse $answer" >&2; exit 1 ;;
+  esac
   if [ -z "$previous" ]; then
-    "$release" check-page "http://127.0.0.1:$port/" "$expected" "$first"
+    "$release" check-page "$state" "$expected" "$first"
   else
-    "$release" check-page "http://127.0.0.1:$port/" "$expected" "$first" "$previous"
+    "$release" check-page "$state" "$expected" "$first" "$previous"
   fi
 
   # The image has no time zone file: the names come with the program. The
   # versions before 0.15.3 do not show the zone.
-  page=$(curl -fsS "http://127.0.0.1:$port/")
+  page=$(curl -fsS "$state")
   if grep -q 'id="zone"' <<<"$page" && ! grep -q '<dd id="zone">Europe/Brussels</dd>' <<<"$page"; then
     echo "Fuseau horaire non reconnu dans l'image" >&2
     exit 1

@@ -77,16 +77,16 @@ func TestThemeFilesAreServed(t *testing.T) {
 	}
 }
 
-// The home page offers the themes only through the script: without it, the
+// The settings offer the themes only through the script: without it, the
 // buttons would do nothing.
-func TestHomeOffersThemes(t *testing.T) {
-	body := get(t, (&Server{}).Handler(), "/").Body.String()
+func TestSettingsOfferThemes(t *testing.T) {
+	body := get(t, (&Server{}).Handler(), "/parametres/apparence").Body.String()
 	for _, want := range []string{
-		`<section id="apparence" class="mosaune-bloc" aria-labelledby="titre-apparence" data-defaut="terre" hidden>`,
+		`<section id="apparence" class="mosaune-panneau" aria-label="Apparence" data-defaut="terre" hidden>`,
 		`data-mosaune-theme-choix="sapin"`,
 		`data-mosaune-mode-choix="sombre"`,
 		`<script src="/noyau/apparence.js"></script>`,
-		`<a href="/" data-icone="accueil" aria-current="page">Accueil</a>`,
+		`<a href="/parametres" data-icone="reglages" aria-current="page">Paramètres</a>`,
 		// The side bar button works only with apparence.js, which shows it.
 		`<button type="button" class="mosaune-barre-bascule" data-icone="barre-reduire" data-mosaune-barre-bascule data-mosaune-garder aria-label="Réduire la barre latérale" title="Réduire la barre latérale" hidden></button>`,
 	} {

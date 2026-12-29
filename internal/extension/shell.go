@@ -53,6 +53,19 @@ type SearchState struct {
 // SearchPath is the address of the kernel's search page.
 const SearchPath = "/recherche"
 
+// SettingsPath is the address of the kernel's settings. Every section of the
+// kind SectionSettings is shown there, at its own address.
+const SettingsPath = "/parametres"
+
+// The kernel's own settings, before and after those of the extensions.
+var (
+	firstSettings = []NavEntry{
+		{Title: "Général", Href: SettingsPath, Kind: SectionSettings},
+		{Title: "Apparence", Href: SettingsPath + "/apparence", Kind: SectionSettings, Scope: ScopeBrowser},
+	}
+	lastSettings = []NavEntry{{Title: "Extensions", Href: SettingsPath + "/extensions", Kind: SectionSettings}}
+)
+
 // Scope is the kind of item a search from this page looks for, with the
 // title of the section that lists it, and the other kinds it shows.
 type Scope struct {
@@ -198,9 +211,34 @@ func NewShell(req *http.Request, services Services, title string, scripts ...str
 // Home reports whether the page is the home page.
 func (s Shell) Home() bool { return s.path == "/" }
 
-// Main lists the library sections, Settings the settings pages.
-func (s Shell) Main() []NavItem     { return s.items(SectionMain) }
-func (s Shell) Settings() []NavItem { return s.items(SectionSettings) }
+// Main lists the library sections.
+func (s Shell) Main() []NavItem { return s.items(SectionMain) }
+
+// Settings lists the settings pages: the kernel's, and between them those of
+// the running extensions.
+func (s Shell) Settings() []NavItem {
+	own := func(list []NavEntry) (out []NavItem) {
+		for _, e := range list {
+			out = append(out, NavItem{NavEntry: e, Current: s.path == e.Href})
+		}
+		return out
+	}
+	return append(append(own(firstSettings), s.items(SectionSettings)...), own(lastSettings)...)
+}
+
+// InSettings reports whether the page is a settings page: the shell then
+// draws the list of all of them beside it.
+func (s Shell) InSettings() bool {
+	for _, it := range s.Settings() {
+		if it.Current {
+			return true
+		}
+	}
+	return false
+}
+
+// OfBrowser: these settings are kept by this browser only.
+func (it NavItem) OfBrowser() bool { return it.Scope == ScopeBrowser }
 
 // NavItem is an entry of the side bar, marked when it holds the page.
 type NavItem struct {
@@ -275,14 +313,9 @@ var shell = template.Must(template.New("shell").Parse(`
 <li><a href="{{.Href}}" data-icone="{{.Icon}}"{{if .Current}} aria-current="page"{{end}}>{{.Title}}</a></li>
 {{- end}}
 </ul>
-{{- with .Settings}}
-<p class="mosaune-barre-groupe">Réglages</p>
-<ul class="mosaune-barre-liens">
-{{- range .}}
-<li><a href="{{.Href}}" data-icone="{{.Icon}}"{{if .Current}} aria-current="page"{{end}}>{{.Title}}</a></li>
-{{- end}}
+<ul class="mosaune-barre-liens mosaune-barre-parametres">
+<li><a href="/parametres" data-icone="reglages"{{if .InSettings}} aria-current="page"{{end}}>Paramètres</a></li>
 </ul>
-{{- end}}
 </nav>
 <div id="mosaune-recherche" class="mosaune-recherche" popover aria-label="Recherche">
 <form class="mosaune-recherche-forme" role="search" method="get" action="/recherche">
@@ -314,8 +347,22 @@ var shell = template.Must(template.New("shell").Parse(`
 </form>
 <div id="mosaune-recherche-resultats" class="mosaune-recherche-resultats" data-mosaune-garder role="listbox" aria-label="Résultats de la recherche"></div>
 </div><main id="contenu" class="mosaune-contenu"{{with .View}} data-mosaune-vue="{{.}}"{{end}}{{if .Waits}} data-mosaune-preparation{{end}}>
+{{- if .InSettings}}
+<div class="mosaune-parametres">
+<p class="mosaune-parametres-titre">Paramètres</p>
+<nav class="mosaune-parametres-menu" aria-label="Rubriques des paramètres" data-mosaune-commun="parametres"><ul>
+{{- range .Settings}}
+<li><a href="{{.Href}}"{{if .Current}} aria-current="page"{{end}}>{{.Title}}{{if .OfBrowser}} <small>ce navigateur</small>{{end}}</a></li>
+{{- end}}
+</ul></nav>
+<div class="mosaune-parametres-page">
+{{- end}}
 {{- end}}
 {{- define "fin"}}
+{{- if .InSettings}}
+</div>
+</div>
+{{- end}}
 </main>
 </body>
 </html>

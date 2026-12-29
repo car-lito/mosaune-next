@@ -65,10 +65,12 @@ hasnt() { ! grep -qF -- "$2" <<<"$1" || fail "$3 (inattendu : $2)"; }
 echo "== Noyau vide"
 start
 home=$(page /)
-has "$home" "Aucune extension installée" "accueil vide"
+has "$home" 'href="/parametres/extensions"' "accueil vide : lien vers les extensions"
+list=$(page /parametres/extensions)
+has "$list" "Aucune extension installée" "aucune extension"
 hasnt "$home" 'id="sections"' "aucune rubrique avant installation"
-has "$home" 'action="/extensions/films/install"' "Films proposée à l'installation"
-has "$home" '<dd id="media-read-only">oui</dd>' "médias montés en lecture seule"
+has "$list" 'action="/extensions/films/install"' "Films proposée à l'installation"
+has "$(page /parametres)" '<dd id="media-read-only">oui</dd>' "médias montés en lecture seule"
 [ "$(code /x/films/)" = 404 ] || fail "Films répond avant installation"
 # With no-referrer, browsers post our own forms with "Origin: null" (#5).
 curl -fsSI "$base/" | tr -d '\r' | grep -qix 'referrer-policy: same-origin' || fail "Referrer-Policy same-origin"
@@ -83,7 +85,9 @@ has "$home" '<a class="mosaune-tuile" href="/x/films/" data-icone="films">Films<
 has "$home" '<a href="/x/films/" data-icone="films">Films</a>' "rubrique Films dans la barre"
 [ "$(code /noyau/icones/films.svg)" = 200 ] || fail "icônes du thème servies"
 [ "$(code /noyau/themes/sapin.css)" = 200 ] || fail "thèmes servis"
-has "$home" "Utilisée par Films : installée avec" "lecteur vidéo installé avec Films"
+list=$(page /parametres/extensions)
+has "$list" 'id="retirer-films"' "retrait de Films confirmé"
+has "$list" "Utilisée par Films : installée avec" "lecteur vidéo installé avec Films"
 [ "$(code /x/lecteur/lecteur.js)" = 200 ] || fail "lecteur vidéo servi"
 [ "$(post /extensions/lecteur/remove)" = 409 ] || fail "lecteur retiré alors que Films en a besoin"
 films=$(page /x/films/bibliotheque)
@@ -110,7 +114,8 @@ docker rm "$cid" >/dev/null
 [ "$(grep -c "BEGIN CERTIFICATE" <<<"$certs")" -gt 50 ] || fail "certificats racine absents de l'image"
 [ "$(post /extensions/tmdb/install)" = 303 ] || fail "installation de TMDB"
 has "$(page /x/tmdb/)" "Clé enregistrée : <strong>non</strong>" "réglages TMDB"
-has "$(page /)" '<a href="/x/tmdb/" data-icone="reglages">TMDB</a>' "TMDB dans les réglages de la barre"
+has "$(page /parametres)" '<a href="/x/tmdb/">TMDB</a>' "TMDB dans les paramètres"
+has "$(page /x/tmdb/)" '<a href="/x/tmdb/" aria-current="page">TMDB</a>' "page TMDB parmi les paramètres"
 detail=$(page "/x/films/$fiche")
 has "$detail" '<script type="module" src="/x/tmdb/fiche.js"></script>' "fiche : script TMDB"
 film_id=${fiche#fiche/}
@@ -138,13 +143,13 @@ echo "== Retirer Films"
 [ "$(code /x/films/)" = 404 ] || fail "Films répond encore après retrait"
 sudo test ! -e "$data/extensions/films" || fail "données de Films restées dans le volume"
 [ "$(code /x/lecteur/lecteur.js)" = 404 ] || fail "le lecteur installé avec Films est parti avec lui"
-has "$(page /)" "Aucune extension installée" "accueil vide après retrait"
+has "$(page /parametres/extensions)" "Aucune extension installée" "aucune extension après retrait"
 
 echo "== Redémarrer : le noyau seul"
 docker stop -t 20 "$name" >/dev/null
 start
 home=$(page /)
-has "$home" "Aucune extension installée" "accueil après retrait"
+has "$(page /parametres/extensions)" "Aucune extension installée" "aucune extension après redémarrage"
 hasnt "$home" 'id="sections"' "aucune rubrique après retrait"
 has "$home" '<strong id="version">' "page du noyau"
 [ "$(code /x/films/)" = 404 ] || fail "Films répond après redémarrage"

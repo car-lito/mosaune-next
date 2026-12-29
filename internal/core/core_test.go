@@ -27,6 +27,10 @@ func TestPageShowsTheRunningVersion(t *testing.T) {
 
 	w := get(t, h, "/")
 	body := w.Body.String()
+	if !strings.Contains(body, "Pour commencer") || !strings.Contains(body, `href="/parametres/extensions"`) {
+		t.Fatal("empty kernel", body)
+	}
+	body += get(t, h, "/parametres").Body.String() + get(t, h, "/parametres/extensions").Body.String()
 	if w.Code != 200 || !strings.Contains(body, `<strong id="version">0.1.0</strong>`) || !strings.Contains(body, "abc1234") {
 		t.Fatal("page", w.Code, body)
 	}
@@ -64,7 +68,7 @@ func TestPageShowsTheRunningVersion(t *testing.T) {
 
 func TestPageEscapesBuildValues(t *testing.T) {
 	s := &Server{Build: BuildInfo{Version: `<script>x</script>`}, Volume: VolumeState{Problem: "<b>"}}
-	body := get(t, s.Handler(), "/").Body.String()
+	body := get(t, s.Handler(), "/").Body.String() + get(t, s.Handler(), "/parametres").Body.String()
 	if strings.Contains(body, "<script>") || strings.Contains(body, "<b>") {
 		t.Fatal("unescaped value", body)
 	}

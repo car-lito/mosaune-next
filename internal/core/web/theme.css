@@ -205,13 +205,8 @@ body.mosaune {
   background: var(--mosaune-barre-actif);
   color: var(--mosaune-barre-actif-texte);
 }
-.mosaune-barre-groupe {
-  margin: 1.75rem 0.75rem 0.4rem;
-  font-size: 0.8rem;
-  letter-spacing: 0.08em;
-  text-transform: uppercase;
-  opacity: 0.7;
-}
+/* Paramètres : à part, sous les rubriques. */
+.mosaune-barre-parametres { margin-top: 1.25rem; }
 
 .mosaune-contenu {
   min-width: 0;
@@ -487,14 +482,6 @@ html[data-mosaune-script] .mosaune-contenu[data-mosaune-preparation]:not([data-m
   :root[data-mosaune-barre="reduite"] .mosaune-barre-liens a::before,
   :root[data-mosaune-barre="reduite"] .mosaune-recherche-bouton::before { width: 1.4rem; height: 1.4rem; }
   :root[data-mosaune-barre="reduite"] .mosaune-recherche-bouton kbd { display: none; }
-  :root[data-mosaune-barre="reduite"] .mosaune-barre-groupe {
-    height: 1px;
-    margin: 1.25rem 0.5rem;
-    overflow: hidden;
-    font-size: 0;
-    background: currentColor;
-    opacity: 0.25;
-  }
 }
 @media (prefers-reduced-motion: reduce) {
   body.mosaune { transition: none; }
@@ -520,17 +507,17 @@ html[data-mosaune-script] .mosaune-contenu[data-mosaune-preparation]:not([data-m
   .mosaune-logo { margin: 0 0.5rem 0 0; font-size: 1.15rem; }
   .mosaune-barre-liens { display: flex; }
   .mosaune-barre-liens a { padding: 0.45rem 0.65rem; white-space: nowrap; }
-  .mosaune-barre-groupe { display: none; }
   .mosaune .mosaune-barre-bascule { display: none; }
   /* Les liens défilent seuls. */
   .mosaune-barre { flex-wrap: wrap; overflow-x: visible; }
   .mosaune-logo { gap: 0; font-size: 0; } /* la marque seule : place aux liens */
   .mosaune-barre-liens { flex: 1; min-width: 0; overflow-x: auto; scrollbar-width: none; }
   .mosaune-barre-liens::-webkit-scrollbar { display: none; }
-  /* Réglages : l'icône seule, l'intitulé reste lu par les lecteurs d'écran. */
-  .mosaune-barre-groupe + .mosaune-barre-liens { flex: none; }
-  .mosaune-barre-groupe + .mosaune-barre-liens a { gap: 0; font-size: 0; }
-  .mosaune-barre-groupe + .mosaune-barre-liens a::before { width: 1.3rem; height: 1.3rem; }
+  /* Paramètres : l'icône seule, toujours entière au bout de la barre ;
+     l'intitulé reste lu par les lecteurs d'écran. */
+  .mosaune-barre-parametres { flex: none; margin-top: 0; }
+  .mosaune-barre-parametres a { gap: 0; font-size: 0; }
+  .mosaune-barre-parametres a::before { width: 1.3rem; height: 1.3rem; }
   .mosaune .mosaune-barre-liens .mosaune-recherche-bouton { padding: 0.45rem 0.65rem; font-size: 0; gap: 0; }
   .mosaune-recherche-bouton::before { width: 1.25rem; height: 1.25rem; }
   .mosaune-recherche-bouton kbd { display: none; }
@@ -938,6 +925,51 @@ html:not([data-mosaune-pointeur="tactile"]) [data-mosaune-infobulle]:hover::afte
 .mosaune .mosaune-pages a:hover { color: var(--mosaune-texte); }
 .mosaune .mosaune-pages a[aria-current="page"] { border-color: var(--mosaune-accent); color: var(--mosaune-texte); }
 .mosaune-pages a:focus-visible { outline-offset: -2px; }
+
+/* Paramètres : la liste des rubriques à côté de la page de chacune, au-dessus
+   sur un écran étroit, où elle passe à la ligne au lieu de défiler. */
+.mosaune-parametres {
+  display: grid;
+  grid-template-columns: minmax(10rem, 13rem) minmax(0, 1fr);
+  gap: 1.75rem clamp(1.5rem, 3vw, 2.75rem);
+  align-items: start;
+}
+.mosaune-parametres-titre {
+  grid-column: 1 / -1;
+  margin: 0;
+  font-family: var(--mosaune-police-titres);
+  font-weight: var(--mosaune-titres-graisse);
+  text-transform: var(--mosaune-titres-casse);
+  font-size: clamp(1.7rem, 3vw, 2.5rem);
+  line-height: 1.15;
+}
+.mosaune-parametres-menu ul { display: grid; gap: 0.2rem; margin: 0; padding: 0; list-style: none; }
+.mosaune .mosaune-parametres-menu a {
+  display: block;
+  padding: 0.55rem 0.85rem;
+  border-radius: var(--mosaune-rayon);
+  color: var(--mosaune-texte-doux);
+  font-weight: 600;
+  text-decoration: none;
+}
+.mosaune .mosaune-parametres-menu a:hover { color: var(--mosaune-texte); }
+.mosaune .mosaune-parametres-menu a[aria-current="page"] {
+  background: var(--mosaune-surface);
+  box-shadow: inset 3px 0 0 var(--mosaune-accent);
+  color: var(--mosaune-texte);
+}
+.mosaune-parametres-menu small { display: block; font-weight: 400; }
+.mosaune-parametres-page { min-width: 0; }
+.mosaune-parametres-page > .mosaune-entete { margin-bottom: 1rem; }
+.mosaune .mosaune-parametres-page > .mosaune-entete h1 { font-size: 1.5rem; }
+.mosaune-parametres-page > .mosaune-panneau > :first-child { margin-top: 0; }
+@media (max-width: 47.5rem) {
+  .mosaune-parametres { grid-template-columns: minmax(0, 1fr); gap: 1.1rem; }
+  .mosaune-parametres-menu ul { display: flex; flex-wrap: wrap; }
+  .mosaune .mosaune-parametres-menu a { padding: 0.45rem 0.7rem; }
+  .mosaune .mosaune-parametres-menu a[aria-current="page"] { box-shadow: inset 0 -3px 0 var(--mosaune-accent); }
+  .mosaune-parametres-menu small { display: none; }
+}
 
 /* Affichage et filtres d'une liste. */
 .mosaune-filtres { margin: 0 0 1.5rem; }
