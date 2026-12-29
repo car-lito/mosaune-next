@@ -406,3 +406,62 @@ func TestFilmographyDamagedCache(t *testing.T) {
 		t.Fatal("oversized page read")
 	}
 }
+
+// The date the saved details know decides before the titles are compared: a
+// file of the same title and another year is not that film, on the whole list
+// as well as in the choice of the films kept.
+func TestFilmographyDateBeforeMatch(t *testing.T) {
+	for _, memory := range []bool{true, false} { // details read already, or only saved
+		run, p, _ := startPeople(t)
+		lib := run.env.Services.(*services)
+		lib.mu.Lock()
+		lib.entries = lib.entries[1:] // film 101 is no longer in the library
+		lib.mu.Unlock()
+		if !memory {
+			run.credits.mu.Lock()
+			delete(run.credits.facts, 101)
+			run.credits.mu.Unlock()
+		}
+		short := `{"id":501,"name":"Alex Martin","movie_credits":{"cast":[{"id":101,"title":"Premier","character":"Le juge"}]}}`
+		p.persons = map[string]string{"/3/person/501": short}
+		for _, c := range []struct {
+			year int
+			want string
+		}{{2011, "2001-01-01|Premier|/x/films/externe/101"}, {2001, "2001-01-01|Premier|/x/films/fiche/z"}, {0, "2001-01-01|Premier|/x/films/fiche/z"}} {
+			lib.add("z", "Premier", c.year)
+			_, body := personPage(t, run, "reference=501&en-ligne=1")
+			if got := lines(body); len(got) != 1 || got[0] != c.want {
+				t.Fatal(memory, c, got)
+			}
+		}
+		// Of 601 films, the undated and least known one is kept only for a
+		// file of its year.
+		var cast []string
+		for i := range 600 {
+			cast = append(cast, fmt.Sprintf(`{"id":%d,"title":"Autre %d","popularity":9}`, 10000+i, i))
+		}
+		long := `"movie_credits":{"cast":[` + strings.Join(cast, ",") + `,{"id":101,"title":"Premier","popularity":1}]}}`
+		p.persons = map[string]string{"/3/person/888": `{"id":888,"name":"Un",` + long, "/3/person/889": `{"id":889,"name":"Deux",` + long}
+		for _, c := range []struct {
+			id, year int
+			kept     bool
+		}{{888, 2011, false}, {889, 2001, true}} {
+			lib.add("z", "Premier", c.year)
+			if _, body := personPage(t, run, fmt.Sprint("reference=", c.id)); strings.Contains(body, "|Premier|") || strings.Contains(strings.Join(lines(body), "\n"), "|Premier|") != c.kept {
+				t.Fatal(memory, c)
+			}
+		}
+	}
+}
+
+// The same character with other capitals is told once, in the first
+// spelling, from TMDB as from the saved page.
+func TestFilmographyCharacterOnce(t *testing.T) {
+	run, p, _ := startPeople(t)
+	p.persons = map[string]string{"/3/person/800": `{"id":800,"name":"Essai","movie_credits":{"cast":[{"id":1,"title":"Un","character":"La voix"},{"id":1,"title":"Un","character":"la voix"},{"id":1,"title":"Un","character":"LE JUGE"}]}}`}
+	for range 2 {
+		if _, body := personPage(t, run, "reference=800"); !strings.Contains(body, `role">La voix / LE JUGE</span>`) {
+			t.Fatal(body)
+		}
+	}
+}

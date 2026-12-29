@@ -52,15 +52,22 @@ type participation struct {
 func (p *participation) add(o participation) {
 	p.Cast = p.Cast || o.Cast
 	for _, c := range o.Characters {
-		if !slices.ContainsFunc(p.Characters, func(k string) bool { return strings.EqualFold(k, c) }) {
-			p.Characters = append(p.Characters, c)
-		}
+		p.Characters = addCharacter(p.Characters, c)
 	}
 	for _, j := range o.Jobs {
 		if !contains(p.Jobs, j) {
 			p.Jobs = append(p.Jobs, j)
 		}
 	}
+}
+
+// addCharacter adds a character once, whatever its capitals: the first
+// spelling stays.
+func addCharacter(list []string, name string) []string {
+	if name == "" || slices.ContainsFunc(list, func(k string) bool { return strings.EqualFold(k, name) }) {
+		return list
+	}
+	return append(list, name)
 }
 
 // groups are the kinds of participation, in the order of roleGroups.
@@ -164,9 +171,7 @@ func gatherFilms(cast, crew []PersonFilm) []PersonCredit {
 	for _, f := range cast {
 		if c := film(f); c != nil {
 			c.Cast = true
-			if role := strings.TrimSpace(f.Character); role != "" && !contains(c.Characters, role) {
-				c.Characters = append(c.Characters, role)
-			}
+			c.Characters = addCharacter(c.Characters, strings.TrimSpace(f.Character))
 		}
 	}
 	for _, f := range crew {
@@ -224,17 +229,32 @@ const unknownTotal = -1
 // complete: every film TMDB knows for p is listed.
 func (p *Person) complete() bool { return p.FilmsTotal == len(p.Films) }
 
+// releaseOf is the date of a film: the one of the credits, or else the one
+// of its saved details; "" when neither knows it. Never asked to TMDB.
+func (r *running) releaseOf(f PersonCredit) string {
+	if f.Released != "" {
+		return f.Released
+	}
+	released := r.credits.released(f.ID)
+	if released == "" {
+		if saved, ok := r.readCache(detailsName(f.ID)); ok && saved.Details != nil {
+			released = saved.Details.ReleaseDate
+		}
+	}
+	return releaseDate(released)
+}
+
 // place finds the films of p that are in the library: confirmed matches,
 // then a single film of the same title and year. In an incomplete list, a
 // film may look single only because its homonym was left out: there, only
 // the confirmed matches count.
-func (p *Person) place(byID map[int]extension.Entry, loose []extension.Entry) map[int]extension.Entry {
+func (r *running) place(p *Person, byID map[int]extension.Entry, loose []extension.Entry) map[int]extension.Entry {
 	if !p.complete() {
 		loose = nil
 	}
 	films := make([]tmdbFilm, len(p.Films))
 	for i, f := range p.Films {
-		films[i] = tmdbFilm{ID: f.ID, Title: f.Title, Original: f.Original, Year: yearOf(f.Released)}
+		films[i] = tmdbFilm{ID: f.ID, Title: f.Title, Original: f.Original, Year: yearOf(r.releaseOf(f))}
 	}
 	return placeAll(byID, loose, films)
 }
@@ -305,15 +325,11 @@ type filmLine struct {
 // the most recent first. What the user chose for a film of the library, its
 // title, year and poster, goes before what TMDB says.
 func (r *running) filmographyOf(ctx context.Context, p *Person, lib []libraryFilm, byID map[int]extension.Entry, loose []extension.Entry) *filmography {
-	placed := p.place(byID, loose)
+	placed := r.place(p, byID, loose)
 	today := r.env.Zone.Now().Format(time.DateOnly)
 	o := &filmography{Total: p.FilmsTotal, Limit: p.FilmsTotal > len(p.Films), Partial: p.FilmsTotal == unknownTotal}
 	count := map[string]int{}
 	add := func(l filmLine, date string, e *extension.Entry, part participation) {
-		if date == "" {
-			// The saved details of the same film may know it.
-			date = releaseDate(r.credits.released(l.ID))
-		}
 		if e != nil {
 			l.Title, l.Href, l.Tint = e.Title, e.Href, teinte(e.ID)
 			if image := r.Image(ctx, *e); image != "" {
@@ -359,14 +375,14 @@ func (r *running) filmographyOf(ctx context.Context, p *Person, lib []libraryFil
 		}
 		part := f.part()
 		part.add(local[f.ID])
-		add(l, f.Released, in, part)
+		add(l, r.releaseOf(f), in, part)
 	}
 	// A film of the library TMDB does not list for this person, or left out
 	// of a page saved earlier.
 	for _, f := range lib {
 		if !listed[f.Entry.Ref] {
 			present++
-			add(filmLine{ID: f.TMDB}, "", &f.Entry, f.participation)
+			add(filmLine{ID: f.TMDB}, r.releaseOf(PersonCredit{ID: f.TMDB}), &f.Entry, f.participation)
 		}
 	}
 	o.Mixed = present > 0 && present < len(o.Films)

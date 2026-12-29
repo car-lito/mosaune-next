@@ -442,7 +442,8 @@ func (r *running) loadPersonFrom(ctx context.Context, id int, saved cachedPerson
 	if err == nil {
 		answered()
 		if len(fetched.Films) > maxPersonFilms {
-			owned := fetched.place(r.library())
+			byID, loose := r.library()
+			owned := r.place(&fetched, byID, loose)
 			fetched.limitFilms(maxPersonFilms, func(id int) bool { _, ok := owned[id]; return ok })
 		}
 		accepted := false
