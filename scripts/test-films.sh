@@ -2,9 +2,10 @@
 # Milestone 2 path on a real image, as in production:
 #   empty kernel → install Films (the video player comes with it) → its
 #   section and a film from a read-only test folder, served by ranges →
-#   restart (still installed) → remove Films (the player leaves with it) →
-#   restart → the kernel page still opens, Films answers 404 and its data
-#   is gone. The player itself is tried in a browser by test-lecteur.sh.
+#   restart (still installed) → remove Films (the player leaves with it, the
+#   data stay) → restart → install again (the data are found) → remove with
+#   the data → restart → the kernel page still opens, Films answers 404 and
+#   its data are gone. The player itself is tried in a browser by test-lecteur.sh.
 # The media folder must be left exactly as it was.
 #
 #   scripts/test-films.sh <platform> <image>
@@ -57,6 +58,15 @@ page() { curl -fsS "$base$1"; }
 code() { curl -s -o /dev/null -w '%{http_code}' "$base$1"; }
 # Like a browser posting a form of the page itself (issue #5).
 post() { curl -s -o /dev/null -w '%{http_code}' -X POST -H "Origin: $base" -H 'Sec-Fetch-Site: same-origin' "$base$1"; }
+# remove <id> [effacer] : as its confirmation does, from the page as it is now.
+confirmation() {
+  page /parametres/extensions | sed -n "/action=\"\/extensions\/$1\/$2\"/,/<\/form>/s/.*name=\"confirmation\" value=\"\([0-9a-f]*\)\".*/\1/p"
+}
+remove() {
+  local fields=(--data-urlencode "confirmation=$(confirmation "$1" remove)")
+  [ $# -lt 2 ] || fields+=(--data-urlencode "donnees=$2")
+  curl -s -o /dev/null -w '%{http_code}' -X POST -H "Origin: $base" -H 'Sec-Fetch-Site: same-origin' "${fields[@]}" "$base/extensions/$1/remove"
+}
 # An opaque or foreign origin is refused before any change.
 post_from() { curl -s -o /dev/null -w '%{http_code}' -X POST -H "Origin: $2" "$base$1"; }
 has() { grep -qF -- "$2" <<<"$1" || fail "$3 (attendu : $2 ; lignes media : $(grep -o 'id="media[^<]*' <<<"$1" | tr '\n' ' '))"; }
@@ -129,7 +139,18 @@ has "$(page "/api/recherche?q=essai")" "\"href\":\"/x/films/$fiche\"" "recherche
 [ "$(code /x/tmdb/fiche.js)" = 200 ] || fail "script TMDB servi"
 [ "$(post /x/tmdb/cle)" = 400 ] || fail "formulaire de clé vide refusé"
 sudo test ! -e "$data/extensions/tmdb/cle.json" || fail "clé écrite sans saisie"
-[ "$(post /extensions/tmdb/remove)" = 303 ] || fail "retrait de TMDB"
+# Synthetic files: a secret, and something else.
+sudo sh -c 'echo secret > "$1/cle.json"; echo choix > "$1/temoin.json"' _ "$data/extensions/tmdb"
+old=$(confirmation tmdb remove)
+[ "$(post /extensions/tmdb/remove)" = 409 ] || fail "retrait de TMDB sans confirmation refusé"
+[ "$(remove tmdb)" = 303 ] || fail "retrait de TMDB"
+sudo test ! -e "$data/extensions/tmdb/cle.json" || fail "clé de TMDB restée dans le volume"
+sudo test -s "$data/extensions/tmdb/temoin.json" || fail "données de TMDB conservées"
+has "$(page /parametres/extensions)" "Données conservées" "données conservées annoncées"
+[ "$(post /extensions/tmdb/install)" = 303 ] || fail "réinstallation de TMDB"
+[ "$(curl -s -o /dev/null -w '%{http_code}' -X POST -H "Origin: $base" --data-urlencode "confirmation=$old" --data-urlencode donnees=effacer "$base/extensions/tmdb/remove")" = 409 ] || fail "ancienne confirmation refusée"
+sudo test -s "$data/extensions/tmdb/temoin.json" || fail "données effacées par une ancienne confirmation"
+[ "$(remove tmdb effacer)" = 303 ] || fail "retrait de TMDB avec ses données"
 sudo test ! -e "$data/extensions/tmdb" || fail "données de TMDB restées dans le volume"
 hasnt "$(page "/x/films/$fiche")" "data-mosaune-fiche-film" "fiche locale seule après retrait de TMDB"
 
@@ -138,8 +159,19 @@ docker stop -t 20 "$name" >/dev/null
 start
 has "$(page /x/films/)" '<span class="mosaune-carte-titre">Film d&#39;essai</span>' "film après redémarrage"
 
-echo "== Retirer Films"
-[ "$(post /extensions/films/remove)" = 303 ] || fail "retrait"
+echo "== Retirer Films en gardant ses données, redémarrer, réinstaller"
+added=$(sudo sha256sum "$data/extensions/films/ajouts.json")
+[ "$(remove films)" = 303 ] || fail "retrait"
+[ "$(code /x/films/)" = 404 ] || fail "Films répond encore après retrait"
+docker stop -t 20 "$name" >/dev/null
+start
+[ "$(sudo sha256sum "$data/extensions/films/ajouts.json")" = "$added" ] || fail "données de Films conservées"
+[ "$(post /extensions/films/install)" = 303 ] || fail "réinstallation"
+has "$(page "/x/films/$fiche")" '<dd id="year">2026</dd>' "même fiche après réinstallation"
+[ "$(sudo sha256sum "$data/extensions/films/ajouts.json")" = "$added" ] || fail "dates d'ajout retrouvées"
+
+echo "== Retirer Films et ses données"
+[ "$(remove films effacer)" = 303 ] || fail "retrait avec les données"
 [ "$(code /x/films/)" = 404 ] || fail "Films répond encore après retrait"
 sudo test ! -e "$data/extensions/films" || fail "données de Films restées dans le volume"
 [ "$(code /x/lecteur/lecteur.js)" = 404 ] || fail "le lecteur installé avec Films est parti avec lui"

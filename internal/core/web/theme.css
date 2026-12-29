@@ -1417,6 +1417,9 @@ button.mosaune-rond-lecture:hover { transform: scale(1.06); }
 .mosaune-formulaire label { display: block; margin-bottom: 0.3rem; font-weight: 600; }
 .mosaune-formulaire input[type="text"] { width: 100%; }
 .mosaune-formulaire small { display: block; margin-top: 0.25rem; }
+/* Une case à cocher et son explication. */
+.mosaune-case { display: flex; align-items: flex-start; gap: 0.6rem; cursor: pointer; }
+.mosaune-case input { flex: none; width: 1.15rem; height: 1.15rem; margin: 0.2rem 0 0; accent-color: var(--mosaune-accent); }
 .mosaune-fenetre-pied { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 0.5rem; }
 .mosaune-fenetre-tete h2[data-icone] { display: flex; align-items: center; gap: 0.6rem; min-width: 0; }
 .mosaune-fenetre-tete h2[data-icone]::before { width: 1.2rem; height: 1.2rem; }

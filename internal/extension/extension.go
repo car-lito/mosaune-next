@@ -7,8 +7,9 @@
 // extensions.
 //
 // Extensions are, for now, approved Go code built into the image. Installing
-// one from the home page activates it on this instance; removing it stops it
-// and deletes its private data. Media are never modified.
+// one from the settings activates it on this instance; removing it stops it
+// and deletes its secrets, and its other private data only when asked to.
+// Media are never modified.
 package extension
 
 import (
@@ -50,7 +51,24 @@ type Manifest struct {
 	// installs a provider from this image when none is installed; a provider
 	// still needed cannot be removed.
 	Needs []string
+	// Secrets lists the files of its data folder that hold a key or a
+	// password. The kernel never reads them: it deletes them when the
+	// extension is removed, even if its other data are kept.
+	Secrets []Secret
 }
+
+// Secret is a file directly in the data folder (Env.Data), and what it holds
+// as said in a confirmation: "clé TMDB". A temporary copy made to replace it
+// is named .<File>-*.tmp, so that one left by an interruption is deleted too.
+type Secret struct {
+	File string `json:"file"`
+	Name string `json:"name"`
+}
+
+var secretFile = regexp.MustCompile(`^[a-z0-9][a-z0-9._-]{0,63}$`)
+
+// Valid reports whether the secret names a plain file and what it is.
+func (s Secret) Valid() bool { return secretFile.MatchString(s.File) && s.Name != "" }
 
 // VideoPlayer is the capability of the video player. Its provider serves
 // lecteur.js under its prefix. A page that loads that module script gets a

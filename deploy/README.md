@@ -48,6 +48,8 @@ Le fuseau utilisé est affiché dans Paramètres, Général (sur l’accueil ava
 2. Enregistrer ou relancer (`docker compose up -d`). L’image est téléchargée et le conteneur repart avec le même dossier de données.
 3. Recharger la page. « Instance créée le … avec la version … » ne change pas ; « Démarrage précédent » donne la version d’avant.
 
+**Retour de la 0.16.0 à la 0.15.3.** Les données conservées d’une extension retirée restent en place. Mais ne pas retirer d’extension depuis la 0.15.3 : elle efface alors toutes ses données, sans confirmation. Voir [Retirer une extension](../docs/parametres.md#retirer-une-extension).
+
 Le fichier `instance.json` reste lisible par toutes les versions. Plus tard, quand Mosaune aura une vraie base de données, le retour arrière devra être vérifié séparément pour chaque changement de format.
 
 ## Version 0.15.3 : navigation continue et fuseau horaire
@@ -310,7 +312,7 @@ Parcours :
 4. **Retirer Films.** Le lien Films disparaît ; `…/x/films/` répond « 404 page not found ».
 5. **Redémarrer** le conteneur : la page du noyau s’ouvre, sans rubrique.
 
-Retirer Films efface son index (dans le dossier de données), jamais les médias. Retour arrière vers `0.1.1` possible : elle ignore la liste des extensions et l’index de Films, et garde l’instance.
+Retirer Films efface son index (dans le dossier de données) ; depuis la 0.16.0, seulement si on le demande. Les médias ne sont jamais touchés. Retour arrière vers `0.1.1` possible : elle ignore la liste des extensions et l’index de Films, et garde l’instance.
 
 ## Jalon 1 : mise à jour et retour arrière (validé)
 

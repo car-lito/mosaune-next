@@ -26,6 +26,8 @@ const extensionsFile = "extensions.json"
 type installedList struct {
 	Format    int              `json:"format"`
 	Installed []installedEntry `json:"installed"`
+	// Pending: ignored by the versions before 0.16.0.
+	Pending []pendingRemoval `json:"pending,omitempty"`
 }
 
 type installedEntry struct {
@@ -34,6 +36,8 @@ type installedEntry struct {
 	// Auto marks an extension installed only because another one needed
 	// it. It is removed with the last extension that needs it.
 	Auto bool `json:"auto,omitempty"`
+	// Secrets it declares, for an image that no longer has it.
+	Secrets []extension.Secret `json:"secrets,omitempty"`
 }
 
 // Extensions installs, starts, serves and removes the extensions built into
@@ -48,10 +52,15 @@ type Extensions struct {
 	mu        sync.RWMutex
 	installed []installedEntry
 	running   map[string]*instance
-	// retiring holds the extensions being removed: their requests are
-	// finishing and their data folder is not yet deleted. They cannot be
+	// retiring holds the extensions being removed or erased: their requests
+	// are finishing, or their files are being deleted. They cannot be
 	// installed again until then.
 	retiring map[string]bool
+	// pending: what is left to delete of extensions already removed.
+	pending []pendingRemoval
+	// boot and serial identify an installation (see confirmation).
+	boot     string
+	serial   map[string]uint64
 	problems map[string]string
 	// fileProblem is set when extensions.json cannot be read: the file is
 	// then never rewritten, and install and removal are refused.
@@ -83,8 +92,14 @@ type ExtensionState struct {
 	// be removed before them.
 	UsedBy []string `json:"usedBy,omitempty"`
 	// Leaving names the extensions installed only for this one, that would
-	// leave with it.
+	// leave with it; Secrets, what would be deleted in any case.
 	Leaving []string `json:"-"`
+	Secrets []string `json:"-"`
+	// Kept: not installed, but its data are still there (StatesWithKept).
+	Kept bool `json:"-"`
+	// Confirmation identifies what the confirmation of its removal, or of
+	// the deletion of its kept data, shows.
+	Confirmation string `json:"-"`
 }
 
 // OpenExtensions reads the installed list and starts every installed
@@ -104,6 +119,8 @@ func OpenExtensionsIn(zone extension.Zone, dataDir string, media fs.FS, availabl
 		running:   map[string]*instance{},
 		retiring:  map[string]bool{},
 		problems:  map[string]string{},
+		boot:      newBoot(),
+		serial:    map[string]uint64{},
 		catalog:   newCatalog(),
 	}
 	for _, ext := range available {
@@ -115,6 +132,11 @@ func OpenExtensionsIn(zone extension.Zone, dataDir string, media fs.FS, availabl
 		for _, c := range append(append([]string(nil), m.Provides...), m.Needs...) {
 			if !extension.ValidCapability(c) {
 				panic("extension " + id + " : capacité invalide : " + c)
+			}
+		}
+		for _, s := range m.Secrets {
+			if !s.Valid() {
+				panic("extension " + id + " : secret invalide : " + s.File)
 			}
 		}
 		e.available[id] = ext
@@ -137,6 +159,17 @@ func OpenExtensionsIn(zone extension.Zone, dataDir string, media fs.FS, availabl
 				e.installed = append(e.installed, entry)
 			}
 		}
+		for _, p := range list.Pending {
+			if extension.ValidID(p.ID) && !e.isInstalled(p.ID) {
+				e.pending = append(withoutPending(e.pending, p.ID), p)
+			}
+		}
+		if e.recordSecrets() {
+			if err := e.save(e.installed, e.pending); err != nil {
+				log.Printf("extensions.json : %v", err)
+			}
+		}
+		e.settleAll()
 	}
 
 	e.completeNeeds(time.Now())
@@ -176,7 +209,7 @@ func (e *Extensions) completeNeeds(now time.Time) {
 		}
 		for _, p := range plan {
 			if !e.isInstalled(p) {
-				added = append(added, installedEntry{ID: p, Installed: now.UTC(), Auto: true})
+				added = append(added, e.entry(p, now, true))
 			}
 		}
 	}
@@ -184,13 +217,26 @@ func (e *Extensions) completeNeeds(now time.Time) {
 		return
 	}
 	next := append(append([]installedEntry(nil), e.installed...), added...)
-	if err := e.save(next); err != nil {
+	ids := make([]string, len(added))
+	for i, a := range added {
+		ids[i] = a.ID
+	}
+	pending, err := e.settleBefore(ids)
+	if err == nil {
+		err = e.save(next, pending)
+	}
+	if err != nil {
 		for _, a := range added {
 			e.problems[a.ID] = "Nécessaire à une extension installée, mais " + err.Error() + "."
 		}
 		return
 	}
-	e.installed = next
+	e.installed, e.pending = next, pending
+}
+
+// entry is a new installation of an extension of this image.
+func (e *Extensions) entry(id string, now time.Time, auto bool) installedEntry {
+	return installedEntry{ID: id, Installed: now.UTC(), Auto: auto, Secrets: e.available[id].Manifest().Secrets}
 }
 
 func (e *Extensions) isInstalled(id string) bool {
@@ -259,7 +305,8 @@ var ErrUnknownExtension = errors.New("extension inconnue")
 var ErrRemovalInProgress = errors.New("le retrait de cette extension est en cours ; réessayez dans un instant")
 
 // Install activates an extension built into this image and records it,
-// with a provider for each capability it needs when none is installed.
+// with a provider for each capability it needs when none is installed. Data
+// kept from an earlier installation are found again.
 func (e *Extensions) Install(id string, now time.Time) error {
 	e.mu.Lock()
 	defer e.mu.Unlock()
@@ -281,7 +328,7 @@ func (e *Extensions) Install(id string, now time.Time) error {
 			}
 			// Asked for explicitly now: it stays when its users go.
 			next[i].Auto = false
-			if err := e.save(next); err != nil {
+			if err := e.save(next, e.pending); err != nil {
 				return err
 			}
 			e.installed = next
@@ -293,12 +340,22 @@ func (e *Extensions) Install(id string, now time.Time) error {
 		return err
 	}
 	for _, p := range plan {
-		next = append(next, installedEntry{ID: p, Installed: now.UTC(), Auto: p != id})
+		next = append(next, e.entry(p, now, p != id))
 	}
-	if err := e.save(next); err != nil {
+	// What an interrupted removal left to delete goes first: neither a half
+	// deleted folder nor an old secret comes back.
+	pending, err := e.settleBefore(plan)
+	if err != nil {
 		return err
 	}
-	e.installed = next
+	if err := e.save(next, pending); err != nil {
+		return err
+	}
+	e.installed, e.pending = next, pending
+	for _, p := range plan {
+		e.serial[p]++
+		delete(e.problems, p)
+	}
 	var first error
 	for _, p := range plan {
 		if err := e.start(e.available[p]); err != nil {
@@ -402,99 +459,6 @@ func (e *Extensions) Provider(capability string) (string, bool) {
 	return "", false
 }
 
-// Remove stops an extension, forgets it and deletes its private data. Its
-// pages answer 404 from the moment it is forgotten. Its requests still in
-// progress are cancelled and awaited before its data is deleted, without
-// holding the lock, so the other extensions keep working meanwhile.
-//
-// The extensions installed only for it and needed by no other one leave
-// with it.
-func (e *Extensions) Remove(id string) error {
-	leaving, err := e.detach(id)
-	if err != nil {
-		return err
-	}
-	var failed []string
-	for _, l := range leaving {
-		if l.in != nil {
-			l.in.stop(l.id)
-		}
-		if err := os.RemoveAll(e.dataFor(l.id)); err != nil {
-			failed = append(failed, fmt.Sprintf("%s (%s)", l.id, describe(err)))
-		}
-	}
-	e.mu.Lock()
-	for _, l := range leaving {
-		delete(e.retiring, l.id)
-	}
-	e.mu.Unlock()
-	if failed != nil {
-		return fmt.Errorf("extension retirée, mais des données n’ont pas pu être effacées : %s", strings.Join(failed, ", "))
-	}
-	return nil
-}
-
-// ErrStillNeeded is returned when removing an extension others need.
-var ErrStillNeeded = errors.New("extension encore utilisée")
-
-type leavingExtension struct {
-	id string
-	in *instance // nil if it was not running
-}
-
-// detach records the removal and takes the extensions out of service. The
-// caller then owns the returned instances and must clear their retiring
-// marks once their data is deleted. Nothing to do returns nil.
-func (e *Extensions) detach(id string) ([]leavingExtension, error) {
-	e.mu.Lock()
-	defer e.mu.Unlock()
-	if !extension.ValidID(id) {
-		return nil, ErrUnknownExtension
-	}
-	if e.fileProblem != "" {
-		return nil, errors.New(e.fileProblem)
-	}
-	if e.retiring[id] {
-		return nil, ErrRemovalInProgress
-	}
-	if !e.isInstalled(id) {
-		if e.available[id] == nil {
-			return nil, ErrUnknownExtension
-		}
-		return nil, nil
-	}
-	if e.available[id] != nil {
-		if users := e.usedBy(id, map[string]bool{id: true}); users != nil {
-			return nil, fmt.Errorf("%w : %s sert à %s ; retirez d’abord %s", ErrStillNeeded, e.available[id].Manifest().Name, strings.Join(users, ", "), strings.Join(users, ", "))
-		}
-	}
-	leaving := e.leavingWith(id)
-	var next []installedEntry
-	var out []leavingExtension
-	for _, entry := range e.installed {
-		if !leaving[entry.ID] {
-			next = append(next, entry)
-			continue
-		}
-		out = append(out, leavingExtension{id: entry.ID})
-	}
-	if err := e.save(next); err != nil {
-		return nil, err
-	}
-	e.installed = next
-	for i := range out {
-		out[i].in = e.running[out[i].id]
-		if out[i].in != nil {
-			// Its items leave the index now, with its pages.
-			e.catalog.withdraw(out[i].in.pub)
-		}
-		delete(e.running, out[i].id)
-		delete(e.problems, out[i].id)
-		e.retiring[out[i].id] = true
-	}
-	return out, nil
-}
-
 // leavingWith is id and the extensions that leave with it: those installed
 // only for others, once nobody needs them. Called with the lock held.
 func (e *Extensions) leavingWith(id string) map[string]bool {
@@ -511,11 +475,11 @@ func (e *Extensions) leavingWith(id string) map[string]bool {
 	return leaving
 }
 
-func (e *Extensions) save(list []installedEntry) error {
+func (e *Extensions) save(list []installedEntry, pending []pendingRemoval) error {
 	if list == nil {
 		list = []installedEntry{}
 	}
-	if err := writeAtomically(e.dataDir, filepath.Join(e.dataDir, extensionsFile), installedList{Format: 1, Installed: list}); err != nil {
+	if err := writeAtomically(e.dataDir, filepath.Join(e.dataDir, extensionsFile), installedList{Format: 1, Installed: list, Pending: pending}); err != nil {
 		return fmt.Errorf("le volume de données n’accepte pas l’écriture (%s)", describe(err))
 	}
 	return nil
@@ -526,6 +490,10 @@ func (e *Extensions) save(list []installedEntry) error {
 func (e *Extensions) States() []ExtensionState {
 	e.mu.RLock()
 	defer e.mu.RUnlock()
+	return e.states()
+}
+
+func (e *Extensions) states() []ExtensionState {
 	var out []ExtensionState
 	for _, id := range e.order {
 		m := e.available[id].Manifest()
@@ -535,12 +503,7 @@ func (e *Extensions) States() []ExtensionState {
 			if entry.ID == id {
 				st.Auto = entry.Auto
 				st.UsedBy = e.usedBy(id, nil)
-				leaving := e.leavingWith(id)
-				for _, other := range e.order {
-					if other != id && leaving[other] {
-						st.Leaving = append(st.Leaving, e.available[other].Manifest().Name)
-					}
-				}
+				e.describeRemoval(&st)
 			}
 		}
 		if in := e.running[id]; in != nil {
@@ -557,7 +520,9 @@ func (e *Extensions) States() []ExtensionState {
 	}
 	sort.Strings(missing)
 	for _, id := range missing {
-		out = append(out, ExtensionState{ID: id, Name: id, Installed: true, Problem: e.problems[id]})
+		st := ExtensionState{ID: id, Name: id, Installed: true, Problem: e.problems[id]}
+		e.describeRemoval(&st)
+		out = append(out, st)
 	}
 	return out
 }

@@ -15,6 +15,7 @@ import (
 	"path/filepath"
 	"regexp"
 	"runtime"
+	"strconv"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -389,7 +390,7 @@ func TestKeyForm(t *testing.T) {
 	}
 	raw, _ := os.ReadFile(filepath.Join(data, keyFile))
 	var saved savedKey
-	if json.Unmarshal(raw, &saved) != nil || saved.Key == nil || saved.Key.Value != goodToken || saved.Revision != 1 {
+	if json.Unmarshal(raw, &saved) != nil || saved.Key == nil || saved.Key.Value != goodToken || saved.Revision <= 1 {
 		t.Fatalf("saved %s", raw)
 	}
 	if runtime.GOOS != "windows" {
@@ -412,7 +413,7 @@ func TestKeyForm(t *testing.T) {
 	// A restart reads the saved key.
 	run = start(t, f, data)
 	rev = currentRevision(t, run)
-	if rev != "1" {
+	if rev != strconv.Itoa(saved.Revision) {
 		t.Fatal(rev)
 	}
 	code, _, h = do(t, run, "POST", "/cle/retirer", url.Values{"revision": {rev}})
@@ -1424,5 +1425,33 @@ func TestCandidatesRevisionTakenBefore(t *testing.T) {
 	}
 	if st, _ := run.state("films/a"); st.Manual || st.Poster != "/affiche-2.jpg" {
 		t.Fatal(st)
+	}
+}
+
+// Removed and installed again, the extension has lost its key file only
+// (Manifest.Secrets): a form shown before does not reach the new key.
+func TestKeyAfterReinstallation(t *testing.T) {
+	f := newFake(t)
+	data := t.TempDir()
+	save := func(run *running) {
+		if code, _, _ := do(t, run, "POST", "/cle", url.Values{"revision": {currentRevision(t, run)}, "cle": {goodToken}}); code != 303 {
+			t.Fatal(code)
+		}
+	}
+	if s := New().Manifest().Secrets; len(s) != 1 || s[0].File != keyFile || !s[0].Valid() {
+		t.Fatal(s)
+	}
+	// A key of an earlier version: its first revision was 1.
+	if err := os.WriteFile(filepath.Join(data, keyFile), []byte(`{"format":1,"revision":1,"key":{"kind":"v4","value":"`+goodToken+`"}}`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	old := currentRevision(t, start(t, f, data))
+	if err := os.Remove(filepath.Join(data, keyFile)); err != nil {
+		t.Fatal(err)
+	}
+	run := start(t, f, data)
+	save(run)
+	if code, _, _ := do(t, run, "POST", "/cle/retirer", url.Values{"revision": {old}}); code != 409 {
+		t.Fatal("new key removed by an old form", code)
 	}
 }

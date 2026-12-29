@@ -7,7 +7,7 @@
 // À lancer depuis la racine du dépôt, avec Go.
 
 import { spawn, spawnSync } from "node:child_process";
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { createServer } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -87,18 +87,73 @@ try {
 
   // Retrait : demandé, annulé, puis confirmé ; le lecteur part avec Films.
   await ecran(1280, 800);
-  await page.aller(`${base}/parametres/extensions`);
-  const FENETRE = `document.querySelector("#retirer-films")`;
-  await page.cliquer(`document.querySelector('[popovertarget="retirer-films"]')`);
-  await page.jusqua(`${FENETRE}.matches(":popover-open")`, "confirmation ouverte");
-  page.verifier(await page.eval(`${FENETRE}.textContent.includes("Lecteur vidéo") && ${FENETRE}.textContent.includes("effacées")`), "la confirmation dit ce qui part");
+  const F = '#retirer-films', FENETRE = `document.querySelector("${F}")`, CASE = `${FENETRE}.querySelector('input[name="donnees"]')`;
+  const ouvrirRetrait = async (id) => {
+    await page.cliquer(`document.querySelector('[popovertarget="${id}"]')`);
+    await page.jusqua(`document.querySelector("#${id}").matches(":popover-open")`, `confirmation ${id} ouverte`);
+  };
+  const liste = () => page.aller(`${base}/parametres/extensions`);
+  const etat = (id, voulu) => page.jusqua(`document.querySelector("#extension-${id} .state")?.textContent === "${voulu}" && ${MONTREE}`, `${id} ${voulu}`);
+  // Une autre session, qui confirme ce qu’elle voit.
+  const ailleurs = async (id, action) => {
+    const corps = new URLSearchParams();
+    if (action !== "install") corps.set("confirmation", (await (await fetch(`${base}/parametres/extensions`)).text()).split(`action="/extensions/${id}/${action}"`)[1].match(/name="confirmation" value="([0-9a-f]+)"/)[1]);
+    page.verifier((await fetch(`${base}/extensions/${id}/${action}`, { method: "POST", body: corps, redirect: "manual" })).status === 303, `autre session : ${action} ${id}`);
+  };
+  const donnees = (id, ...suite) => join(dossier, "donnees", "extensions", id, ...suite);
+  await liste();
+  await ouvrirRetrait("retirer-films");
+  page.verifier(await page.eval(`${FENETRE}.textContent.includes("Lecteur vidéo") && !${CASE}.checked && ${FENETRE}.textContent.includes("Ses données restent")`), "la confirmation dit ce qui part, la case n’est pas cochée");
   await page.cliquer(`[...${FENETRE}.querySelectorAll("button")].find((b) => b.textContent === "Annuler")`);
   await page.jusqua(`!${FENETRE}.matches(":popover-open")`, "annulé");
   page.verifier((await fetch(`${base}/x/films/`)).status === 200, "annuler ne retire rien");
-  await page.cliquer(`document.querySelector('[popovertarget="retirer-films"]')`);
+
+  // Confirmation périmée : une autre session a retiré puis réinstallé Films.
+  await page.eval(`(window.__doc = 1, true)`);
+  await ouvrirRetrait("retirer-films");
+  await ailleurs("films", "remove");
+  await ailleurs("films", "install");
+  writeFileSync(donnees("films", "temoin.txt"), "essai");
+  await page.cliquer(CASE);
   await page.cliquer(`${FENETRE}.querySelector('button[type="submit"]')`);
-  await page.jusqua(`document.querySelector("#extension-films .state")?.textContent === "non installée" && document.querySelector("#extension-lecteur .state").textContent === "non installée" && ${MONTREE}`, "Films et son lecteur retirés");
-  page.verifier((await fetch(`${base}/x/films/`)).status === 404 && (await page.eval(`!!${lien("/x/tmdb/")}`)), "Films ne répond plus ; TMDB reste");
+  await page.jusqua(`document.querySelector("#echec")?.textContent.includes("confirmez de nouveau") && ${MONTREE}`, "confirmation périmée refusée, sur place");
+  page.verifier(existsSync(donnees("films", "temoin.txt")) && (await fetch(`${base}/x/films/`)).status === 200, "la nouvelle installation et ses données sont intactes");
+  page.verifier(await page.eval(`window.__doc === 1 && !!document.querySelector(".mosaune-parametres-menu") && !${CASE}.checked`), "même document, liste des rubriques, case de nouveau décochée");
+
+  // La page de réponse porte une confirmation à jour.
+  await ouvrirRetrait("retirer-films");
+  await page.cliquer(`${FENETRE}.querySelector('button[type="submit"]')`);
+  await etat("films", "non installée");
+  page.verifier((await fetch(`${base}/x/films/`)).status === 404 && existsSync(donnees("films", "temoin.txt")) && !existsSync(donnees("lecteur")), "Films retirée, données conservées, aucun dossier vide");
+  page.verifier(await page.eval(`!!${lien("/x/tmdb/")} && document.querySelector("#extension-films .kept") !== null`), "TMDB reste ; données conservées annoncées");
+  await page.cliquer(`document.querySelector('form[action="/extensions/films/install"] button')`);
+  await etat("films", "installée");
+  page.verifier(existsSync(donnees("films", "temoin.txt")), "réinstallation : données retrouvées");
+
+  // TMDB : la clé part toujours, le reste non. Fichiers synthétiques.
+  writeFileSync(donnees("tmdb", "cle.json"), "secret");
+  writeFileSync(donnees("tmdb", "temoin.txt"), "essai");
+  await ouvrirRetrait("retirer-tmdb");
+  page.verifier(await page.eval(`document.querySelector("#retirer-tmdb").textContent.includes("clé TMDB")`), "la perte de la clé est annoncée");
+  await page.cliquer(`document.querySelector('#retirer-tmdb button[type="submit"]')`);
+  await etat("tmdb", "non installée");
+  page.verifier(!existsSync(donnees("tmdb", "cle.json")) && existsSync(donnees("tmdb", "temoin.txt")), "clé effacée, données gardées");
+  await ouvrirRetrait("effacer-tmdb");
+  await page.cliquer(`document.querySelector('#effacer-tmdb button[type="submit"]')`);
+  await page.jusqua(`!document.querySelector("#effacer-tmdb") && ${MONTREE}`, "données de TMDB effacées à la demande");
+  page.verifier(!existsSync(donnees("tmdb")), "plus rien de TMDB");
+
+  // Case cochée au clavier, petit écran.
+  await ecran(400, 800);
+  await liste();
+  await ouvrirRetrait("retirer-films");
+  page.verifier(await page.eval(`(() => { const r = ${FENETRE}.getBoundingClientRect(); return r.left >= 0 && r.right <= innerWidth && ${FENETRE}.scrollWidth <= ${FENETRE}.clientWidth; })()`), "400 px : confirmation entière");
+  await page.eval(`(${CASE}.focus(), true)`);
+  await page.touche(" ");
+  page.verifier(await page.eval(`${CASE}.checked`), "case cochée au clavier");
+  await page.cliquer(`${FENETRE}.querySelector('button[type="submit"]')`);
+  await etat("films", "non installée");
+  page.verifier(!existsSync(donnees("films")) && existsSync(join(media, "Essai (2020)", "Essai (2020).mp4")), "données de Films effacées, média intact");
   console.log("Parcours des paramètres réussi.");
 } finally {
   await fermer();

@@ -5,6 +5,8 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"mosaune/internal/extension"
 )
 
 // The removal is confirmed, and says which extensions leave as well.
@@ -36,6 +38,23 @@ func TestRemovalIsConfirmed(t *testing.T) {
 	body = get(t, h, "/parametres/extensions").Body.String()
 	if w := window("films"); strings.Contains(w, "Partent aussi") {
 		t.Fatal(w)
+	}
+}
+
+// The confirmation tells what stays, what does not, and keeps by default.
+func TestConfirmationTellsWhatStays(t *testing.T) {
+	secret := []extension.Secret{{File: "cle.json", Name: "clé Essai"}}
+	h := newServer(t, t.TempDir(), fake{id: "tmdb", secrets: secret})
+	post(t, h, "/extensions/tmdb/install", nil)
+	body := get(t, h, "/parametres/extensions").Body.String()
+	for _, want := range []string{`Effacé dans tous les cas : <strong>clé Essai</strong>`, `<input type="checkbox" name="donnees" value="effacer">`, "Ses données restent dans Mosaune"} {
+		if !strings.Contains(body, want) {
+			t.Fatal(want, body)
+		}
+	}
+	removeShown(t, h, "tmdb", false)
+	if body = get(t, h, "/parametres/extensions").Body.String(); !strings.Contains(body, "Données conservées : l’installer les retrouve") || !strings.Contains(body, `action="/extensions/tmdb/erase"`) {
+		t.Fatal(body)
 	}
 }
 

@@ -14,7 +14,7 @@ L’extension `tmdb` (`extensions/tmdb`) complète la fiche locale d’un film a
 - Chaque propriétaire utilise **sa propre clé**, gratuite, créée dans les réglages d’un compte TMDB (rubrique API). Mosaune accepte la clé API (v3, 32 caractères hexadécimaux) ou le jeton d’accès en lecture (v4).
 - Seuls les espaces autour du texte collé sont retirés ; la clé n’est pas autrement modifiée.
 - La clé est vérifiée auprès de TMDB avant d’être enregistrée. Une clé refusée, ou une vérification impossible, n’est pas enregistrée.
-- Elle est stockée dans le dossier de données de l’extension (`cle.json`, lisible par le seul processus), n’est jamais réaffichée ni écrite dans le journal, et disparaît quand on retire l’extension.
+- Elle est stockée dans le dossier de données de l’extension (`cle.json`, lisible par le seul processus), n’est jamais réaffichée ni écrite dans le journal, et disparaît quand on retire l’extension, même si ses autres données sont conservées ([parametres.md](parametres.md#retirer-une-extension)).
 - Formulaires : champs attendus seulement, un champ vide ne retire pas la clé (bouton « Retirer la clé » à part), et chaque page porte un numéro de révision. Une page affichée avant un changement de clé est refusée (« La clé a changé… »).
 - Il n’y a pas encore de comptes : toute personne qui atteint le port peut remplacer ou retirer la clé, comme elle peut installer une extension.
 

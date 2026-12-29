@@ -17,7 +17,7 @@ Un onglet n’apparaît qu’avec son contenu.
 2. **0.15.1** : menus déroulants de Mosaune, quatre modes d’affichage dont la liste, Découvrir sans liens « Tout voir ».
 3. **0.15.2** : Découvrir enrichi (cinéma, saisons, redécouverte), [règles](decouvrir-enrichi.md).
 4. **0.15.3** : navigation continue, écran de chargement, fuseau horaire.
-5. **0.16.0**, par lots : [filmographies](tmdb.md#filmographie) (fait) ; [paramètres](parametres.md) (fait, à relire) ; collections automatiques (saga par identifiant, affiche, fond, description, films manquants, collections masquées) ; collections manuelles ; Catégories (genres, décennies, années, acteurs, réalisateurs, pays, studios), qui ouvrent la Bibliothèque filtrée. Pays, studios et identifiant de collection sont déjà dans `Facts` (0.15.2). À prévoir : un appel TMDB par collection, gardé en cache.
+5. **0.16.0**, par lots : [filmographies](tmdb.md#filmographie) (fait) ; [paramètres](parametres.md) (fait) ; [données gardées au retrait](parametres.md#retirer-une-extension) (fait, à relire) ; collections automatiques (saga par identifiant, affiche, fond, description, films manquants, collections masquées) ; collections manuelles ; Catégories (genres, décennies, années, acteurs, réalisateurs, pays, studios), qui ouvrent la Bibliothèque filtrée. Pays, studios et identifiant de collection sont déjà dans `Facts` (0.15.2). À prévoir : un appel TMDB par collection, gardé en cache.
 5. **0.17.0** : rangées à afficher, masquer et ordonner, disposition initiale, recommandations plus riches. À prévoir : un fichier de préférences avec révision. Chaque rangée a déjà un nom stable (`rowKinds`).
 
 ## Découvrir

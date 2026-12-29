@@ -26,6 +26,26 @@ La page commence par `mosaune-entete` avec un seul `h1`, le nom de la rubrique, 
 
 Une valeur inconnue compte comme `ScopeServer`. D’autres portées (utilisateur, bibliothèque) viendront avec les comptes. Il n’y a pas encore de comptes : toute personne qui atteint le port peut changer les réglages.
 
+## Retirer une extension
+
+| | Extension nommée | Extensions qui partent avec elle |
+|---|---|---|
+| Pages | arrêtées aussitôt | arrêtées aussitôt |
+| Secrets (clé, mot de passe) | **toujours effacés** | **toujours effacés** |
+| Autres données | conservées, ou effacées si la case est cochée | toujours conservées |
+
+Les fichiers médias ne sont jamais touchés. Une mise à jour ou un redémarrage n’efface rien.
+
+**Données conservées.** Elles restent à leur place, `extensions/<id>` dans le volume ; réinstaller l’extension les retrouve. La liste des extensions les annonce et permet de les effacer, même si cette version de Mosaune n’a plus l’extension. Leur taille n’est pas calculée. Un dossier vide n’est pas gardé.
+
+**Confirmation.** Le formulaire porte une empreinte des installations montrées. Le serveur la vérifie sous le même verrou que le retrait. Une extension réinstallée, une autre liste de départs ou un redémarrage la rendent périmée : rien n’est fait (409) et la page revient avec des confirmations à jour. Champs acceptés : `confirmation` et `donnees=effacer` ; tout autre champ ou valeur est refusé (400).
+
+**Interruption.** Ce qui reste à effacer est écrit dans `extensions.json` (`pending`) en même temps que le retrait, avant tout effacement. Après une coupure ou une erreur du disque, Mosaune termine au démarrage suivant, ou avant de réinstaller l’extension ; s’il ne peut pas, il refuse l’installation et le dit.
+
+**Secrets.** Une extension déclare ses fichiers secrets dans `Manifest.Secrets` : nom du fichier, et nom à montrer. Le noyau ne les lit jamais. Il efface aussi une copie temporaire `.<fichier>-*.tmp` laissée par une écriture interrompue. Les noms sont gardés dans `extensions.json`, pour une image qui n’aurait plus l’extension.
+
+**Retour à la 0.15.3.** Elle laisse les données conservées en place et les retrouve à la réinstallation. Mais un retrait fait depuis la 0.15.3 efface **toutes** les données de l’extension, sans confirmation. Elle ignore aussi `pending` : un effacement interrompu n’y est pas repris.
+
 ## Accueil
 
 Il montre les rubriques et ce qui ne va pas, avec un lien vers la page des paramètres qui l’explique.

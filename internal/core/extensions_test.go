@@ -27,10 +27,11 @@ type fake struct {
 	sawMedia *fs.FS
 	provides []string
 	needs    []string
+	secrets  []extension.Secret
 }
 
 func (f fake) Manifest() extension.Manifest {
-	return extension.Manifest{ID: f.id, Name: "Essai " + f.id, Summary: "Extension d’essai.", Provides: f.provides, Needs: f.needs}
+	return extension.Manifest{ID: f.id, Name: "Essai " + f.id, Summary: "Extension d’essai.", Provides: f.provides, Needs: f.needs, Secrets: f.secrets}
 }
 
 func (f fake) Start(env extension.Env) (extension.Running, error) {
@@ -126,14 +127,14 @@ func TestInstallRemoveAndRestart(t *testing.T) {
 		t.Fatal("restart", started)
 	}
 
-	if w = post(t, h, "/extensions/essai/remove", nil); w.Code != http.StatusSeeOther || closed != 1 {
+	if w = removeShown(t, h, "essai", false); w.Code != http.StatusSeeOther || closed != 1 {
 		t.Fatal("remove", w.Code, w.Body.String(), closed)
 	}
 	if w = get(t, h, "/x/essai/liste"); w.Code != 404 {
 		t.Fatal("calls must stop after removal", w.Code)
 	}
-	if _, err := os.Stat(filepath.Join(dir, "extensions", "essai")); !errors.Is(err, os.ErrNotExist) {
-		t.Fatal("extension data left", err)
+	if _, err := os.Stat(filepath.Join(dir, "extensions", "essai", "état")); err != nil {
+		t.Fatal("extension data not kept", err)
 	}
 
 	// Restart after removal: plain kernel page, nothing started.
@@ -193,7 +194,7 @@ func TestUnknownAndFailingExtensions(t *testing.T) {
 		t.Fatal("problem shown", body)
 	}
 	// It can still be removed.
-	if w := post(t, h, "/extensions/casse/remove", nil); w.Code != http.StatusSeeOther {
+	if w := removeShown(t, h, "casse", false); w.Code != http.StatusSeeOther {
 		t.Fatal(w.Code)
 	}
 
@@ -208,7 +209,7 @@ func TestUnknownAndFailingExtensions(t *testing.T) {
 	if !strings.Contains(body, "absente de cette version") || !strings.Contains(body, "Rubrique essai") {
 		t.Fatal("missing extension", body)
 	}
-	if w := post(t, h, "/extensions/essai/remove", nil); w.Code != http.StatusSeeOther {
+	if w := removeShown(t, h, "essai", false); w.Code != http.StatusSeeOther {
 		t.Fatal(w.Code)
 	}
 	if got, _ := os.ReadFile(filepath.Join(dir, extensionsFile)); !strings.Contains(string(got), `"series"`) {
@@ -298,7 +299,7 @@ func TestCapabilities(t *testing.T) {
 	}
 
 	// Removing Films takes the automatic player with it.
-	if w := post(t, h, "/extensions/films/remove", nil); w.Code != http.StatusSeeOther {
+	if w := removeShown(t, h, "films", false); w.Code != http.StatusSeeOther {
 		t.Fatal(w.Code, w.Body.String())
 	}
 	if got := installed(); len(got) != 0 {
@@ -310,8 +311,8 @@ func TestCapabilities(t *testing.T) {
 	if !strings.Contains(homeAndList(t, h), "Aucune extension installée") {
 		t.Fatal("kernel alone")
 	}
-	if _, err := os.Stat(filepath.Join(dir, "extensions", "lecteur")); !errors.Is(err, os.ErrNotExist) {
-		t.Fatal("player data left", err)
+	if _, err := os.Stat(filepath.Join(dir, "extensions", "lecteur", "état")); err != nil {
+		t.Fatal("player data not kept", err)
 	}
 
 	// Installed on purpose, it stays; Films brings no second one.
@@ -319,15 +320,15 @@ func TestCapabilities(t *testing.T) {
 		t.Fatal(w.Code)
 	}
 	post(t, h, "/extensions/films/install", nil)
-	post(t, h, "/extensions/films/remove", nil)
+	removeShown(t, h, "films", false)
 	if got := installed(); len(got) != 1 || got["lecteur"] {
 		t.Fatal("player installed on purpose must stay:", got)
 	}
 	// Installing explicitly a player brought automatically keeps it too.
-	post(t, h, "/extensions/lecteur/remove", nil)
+	removeShown(t, h, "lecteur", false)
 	post(t, h, "/extensions/films/install", nil)
 	post(t, h, "/extensions/lecteur/install", nil)
-	post(t, h, "/extensions/films/remove", nil)
+	removeShown(t, h, "films", false)
 	if got := installed(); len(got) != 1 || got["lecteur"] {
 		t.Fatal("explicit install of an automatic player:", got)
 	}
@@ -485,7 +486,7 @@ func TestRemovalWaitsForRequestsInProgress(t *testing.T) {
 	<-ext.entered // the reindex is now suspended
 
 	removeDone := make(chan error, 1)
-	go func() { removeDone <- e.Remove("lent") }()
+	go func() { removeDone <- e.remove("lent", nil, true) }()
 	for e.States()[0].Installed { // until the removal is recorded
 		runtime.Gosched()
 	}

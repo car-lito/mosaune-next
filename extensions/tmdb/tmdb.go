@@ -50,6 +50,7 @@ func (tmdb) Manifest() extension.Manifest {
 		Name:     "TMDB",
 		Summary:  "Fiches de films complétées par TMDB (résumé, affiche, distribution, films suggérés), avec votre propre clé. Les films restent consultables sans elle.",
 		Provides: []string{extension.FilmDetails},
+		Secrets:  []extension.Secret{{File: keyFile, Name: "clé TMDB"}},
 	}
 }
 
@@ -206,6 +207,12 @@ func (r *running) writeKey(revision int, key *Key) error {
 		return errChanged
 	}
 	next := savedKey{Format: 1, Revision: revision + 1, Key: key}
+	if revision == 0 {
+		// No file yet, or no longer: the extension may have been removed and
+		// installed again. The first revision is then new as well, so that a
+		// form shown before does not match this key.
+		next.Revision = int(time.Now().Unix())
+	}
 	raw, err := json.Marshal(next)
 	if err != nil {
 		return err
@@ -436,7 +443,7 @@ var settingsTemplate = extension.Page("settings", template.FuncMap{
 <section>
 <p>TMDB complète la fiche de chaque film : résumé, affiche, genres, réalisation, distribution. Il faut une clé personnelle, gratuite, créée dans les réglages d’un compte TMDB (« API »). Mosaune accepte la clé API ou le jeton d’accès en lecture.</p>
 <p>Avec une clé, Mosaune cherche peu à peu, en arrière-plan, la fiche TMDB de chaque film de la bibliothèque : les films suggérés savent ainsi lesquels sont déjà là. Une fois par jour, il demande aussi les films au cinéma, les prochaines sorties du pays choisi et les films populaires, pour la page Découvrir.</p>
-<p>La clé reste dans le volume de Mosaune, n’est jamais réaffichée et part avec l’extension si on la retire. Seuls api.themoviedb.org et image.tmdb.org sont appelés.</p>
+<p>La clé reste dans le volume de Mosaune et n’est jamais réaffichée. Retirer l’extension l’efface toujours, même si ses autres données sont conservées. Seuls api.themoviedb.org et image.tmdb.org sont appelés.</p>
 <p>La clé gratuite de TMDB n’autorise qu’un usage non commercial, avec mention de TMDB comme source. Un usage commercial demande une licence auprès de TMDB.</p>
 </section>
 </div>

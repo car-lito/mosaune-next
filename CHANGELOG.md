@@ -1,12 +1,21 @@
 # Historique
 
-## Non publié — 0.16.0, socle des paramètres
+## Non publié — 0.16.0, retrait des extensions
 
-Aucun format de données ne change. Retour arrière possible vers la 0.15.3.
+**Avant de revenir à la 0.15.3** : elle ignore les données conservées et les laisse en place. Mais retirer une extension **depuis la 0.15.3** efface toutes ses données, sans confirmation, y compris celles que la 0.16.0 avait conservées si l’extension a été réinstallée entre-temps.
+
+- **Retirer une extension garde ses données** : la réinstaller retrouve réglages, personnalisations et caches. Une case, décochée par défaut, les efface aussi. Les extensions qui partent avec elle gardent toujours les leurs.
+- **Clé TMDB** : effacée à chaque retrait de TMDB, même si le reste est conservé ; la confirmation le dit. Une mise à jour, un redémarrage ou le retrait de Films n’y touchent pas.
+- **Données conservées** : annoncées dans la liste des extensions et effaçables à la demande, y compris celles d’une extension que cette version n’a pas.
+- **Confirmation périmée** : si les extensions concernées ont changé depuis son affichage, même réinstallées à l’identique, rien n’est fait et Mosaune redemande confirmation.
+- **Interruption ou erreur du disque** : ce qui reste à effacer est noté avant de commencer, puis terminé au démarrage suivant ou avant une réinstallation.
+- **Contrat** : `Manifest.Secrets` (fichiers effacés à chaque retrait). `extensions.json` reste au format 1 et gagne `secrets` et `pending`, ignorés par la 0.15.3.
+
+## Non publié — 0.16.0, socle des paramètres
 
 - **Paramètres** : une seule page, ouverte par l’engrenage de la barre latérale, réunit les réglages de Mosaune et ceux des extensions. L’état de l’instance (Général), l’apparence et les extensions quittent l’accueil. Les réglages de TMDB y sont listés et gardent leur adresse.
 - **Accueil** : les rubriques seules, et ce qui ne va pas (volume, fuseau horaire, dossier médias, extension) avec un lien vers la page qui l’explique.
-- **Retirer une extension** demande une confirmation. Elle dit que les données sont effacées et nomme les extensions qui partent avec elle.
+- **Retirer une extension** demande une confirmation, qui nomme les extensions qui partent avec elle.
 - **Contrat** : `Section.Scope` (`ScopeServer`, `ScopeBrowser`), adresse `SettingsPath`, classes `mosaune-parametres`. La classe `mosaune-barre-groupe` disparaît.
 
 ## Non publié — 0.16.0, lot 1 : filmographies

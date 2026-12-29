@@ -4,7 +4,6 @@ import (
 	"embed"
 	"encoding/json"
 	"errors"
-	"html/template"
 	"io/fs"
 	"log"
 	"net/http"
@@ -46,8 +45,9 @@ func (s *Server) Handler() http.Handler {
 		w.Header().Set("Content-Type", "text/plain; charset=utf-8")
 		_, _ = w.Write([]byte("ok\n"))
 	})
-	mux.HandleFunc("POST /extensions/{id}/install", s.change(true))
-	mux.HandleFunc("POST /extensions/{id}/remove", s.change(false))
+	mux.HandleFunc("POST /extensions/{id}/install", s.change(s.install))
+	mux.HandleFunc("POST /extensions/{id}/remove", s.change(s.remove))
+	mux.HandleFunc("POST /extensions/{id}/erase", s.change(s.erase))
 	// A refusal is shown at the address of the form: reloading it goes back to
 	// the list.
 	mux.HandleFunc("GET /extensions/{id}/{action}", func(w http.ResponseWriter, r *http.Request) { http.Redirect(w, r, extensionsPath, http.StatusSeeOther) })
@@ -139,7 +139,32 @@ func sameOrigin(r *http.Request) bool {
 	return true
 }
 
-func (s *Server) change(install bool) http.HandlerFunc {
+// errForm is returned for a form this version does not send.
+var errForm = errors.New("rien n’a été changé : ce formulaire n’est pas celui de cette version de Mosaune")
+
+func (s *Server) install(_ http.ResponseWriter, r *http.Request) error {
+	return s.Extensions.Install(r.PathValue("id"), s.now())
+}
+
+// remove keeps the data unless the box says otherwise: absent means keep.
+func (s *Server) remove(w http.ResponseWriter, r *http.Request) error {
+	form, ok := removalForm(w, r, "confirmation", "donnees")
+	data, chosen := form["donnees"]
+	if !ok || chosen && data != "effacer" {
+		return errForm
+	}
+	return s.Extensions.RemoveConfirmed(r.PathValue("id"), form["confirmation"], chosen)
+}
+
+func (s *Server) erase(w http.ResponseWriter, r *http.Request) error {
+	form, ok := removalForm(w, r, "confirmation")
+	if !ok {
+		return errForm
+	}
+	return s.Extensions.EraseKept(r.PathValue("id"), form["confirmation"])
+}
+
+func (s *Server) change(do func(http.ResponseWriter, *http.Request) error) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		if !sameOrigin(r) {
 			http.Error(w, "Demande refusée : elle ne vient pas de cette page.", http.StatusForbidden)
@@ -149,21 +174,17 @@ func (s *Server) change(install bool) http.HandlerFunc {
 			http.NotFound(w, r)
 			return
 		}
-		id := r.PathValue("id")
-		var err error
-		if install {
-			err = s.Extensions.Install(id, s.now())
-		} else {
-			err = s.Extensions.Remove(id)
-		}
-		switch {
+		switch err := do(w, r); {
 		case errors.Is(err, ErrUnknownExtension):
 			http.NotFound(w, r)
 		case err != nil:
-			log.Printf("%s : %v", id, err)
-			w.Header().Set("Content-Type", "text/html; charset=utf-8")
-			w.WriteHeader(http.StatusConflict)
-			_ = errorTemplate.Execute(w, err.Error())
+			log.Printf("%s : %v", r.PathValue("id"), err)
+			code := http.StatusConflict
+			if errors.Is(err, errForm) {
+				code = http.StatusBadRequest
+			}
+			// The list as it is now, with confirmations up to date.
+			s.showExtensions(w, r, code, err.Error())
 		default:
 			http.Redirect(w, r, extensionsPath, http.StatusSeeOther)
 		}
@@ -197,16 +218,6 @@ func (s *Server) extensionsJSON(w http.ResponseWriter, _ *http.Request) {
 	w.Header().Set("Content-Type", "application/json; charset=utf-8")
 	_ = json.NewEncoder(w).Encode(out)
 }
-
-var errorTemplate = template.Must(template.New("error").Parse(`<!doctype html>
-<html lang="fr">
-<head><meta charset="utf-8"><title>Mosaune : échec</title></head>
-<body>
-<p><strong>Échec :</strong> {{.}}</p>
-<p><a href="/parametres/extensions">Retour</a></p>
-</body>
-</html>
-`))
 
 // The home page. Its look comes only from the theme (docs/themes.md). The ids
 // are read by the release checks and the tests; they must stay.
