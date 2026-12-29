@@ -123,6 +123,10 @@ var dimensions = []dimension{
 		if e.Facts.Collection == "" {
 			return nil
 		}
+		// By identifier: two sagas may have the same name.
+		if id := e.Facts.CollectionID; id != "" {
+			return []extension.Named{{ID: id, Name: e.Facts.Collection}}
+		}
 		return plain(e.Facts.Collection)
 	}},
 }
@@ -257,10 +261,34 @@ func valueName(all []entry, d dimension, want string) string {
 			}
 		}
 	}
+	if d.Name == "collection" && collectionRef.MatchString(want) {
+		return "masquée ou inconnue"
+	}
 	if d.limit > 0 {
 		return "personne absente de la bibliothèque"
 	}
 	return want
+}
+
+// namedCollection understands the addresses kept from the versions that
+// filtered by the name of the collection.
+func namedCollection(all []entry, filters map[string]string) {
+	want := filters["collection"]
+	if want == "" {
+		return
+	}
+	found := ""
+	for _, e := range all {
+		if e.Facts.CollectionID == want {
+			return
+		}
+		if found == "" && e.Facts.Collection == want {
+			found = e.Facts.CollectionID
+		}
+	}
+	if found != "" {
+		filters["collection"] = found
+	}
 }
 
 func address(filters map[string]string, d display) string {
@@ -304,6 +332,7 @@ func (r *running) library(w http.ResponseWriter, req *http.Request) {
 		return
 	}
 	all := r.entries(req.Context())
+	namedCollection(all, filters)
 	kept, views := applyFilters(all, filters)
 	sortEntries(kept, shows.Sort, shows.Order)
 
@@ -342,7 +371,7 @@ func (r *running) library(w http.ResponseWriter, req *http.Request) {
 		Before   string // ranking of the films already shown, when only the next ones are sent
 		Ranking  string // ranking up to the last film sent
 	}{
-		Shell: extension.NewShell(req, r.env.Services, "Bibliothèque · Films"), Tabs: tabs("Bibliothèque"),
+		Shell: extension.NewShell(req, r.env.Services, "Bibliothèque · Films"), Tabs: tabs("Bibliothèque", anyCollection(all)),
 		Scanned: scanned, Problem: problem, Total: len(all), Count: len(kept),
 		Display: shows, Sorts: sorts, Filters: views, Reversed: shows.Order == descending,
 		Reset: address(nil, shows), Cards: r.cards(req.Context(), kept[from:until]),

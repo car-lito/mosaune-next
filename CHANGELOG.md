@@ -1,5 +1,18 @@
 # Historique
 
+## Non publié — 0.16.0, collections automatiques
+
+Nouveaux fichiers seulement : `collections-auto.json` (Films) et `collections/` (TMDB). La 0.15.3 les ignore et les laisse en place ; ses filtres nomment de nouveau les collections masquées.
+
+- **Collections** : un onglet de Films réunit les films d’une même saga, dès qu’une est connue. « Vos sagas » (deux films ou plus), puis « Un seul film ». « 4 films sur 6 » ne compte que les films sortis.
+- **Page d’une saga** : fond, affiche, description et films dans l’ordre de sortie. Films présents, absents, à venir et incertains (un fichier porte ce titre sans être encore associé) sont distingués. Titres, années et affiches choisis sont gardés.
+- **Masquer une collection** depuis sa page : elle quitte l’onglet, les filtres et les fiches de ses films, et le reste après une réindexation, un ajout de films ou un changement de source. **Paramètres › Films** les liste et les réaffiche.
+- **Interrupteur général** dans Paramètres › Films. Les choix sont gardés.
+- **Sobriété** : une demande à TMDB par saga et par mois, en arrière-plan. Aucune pour une collection masquée, ni quand les collections automatiques sont désactivées. Aucune page n’attend TMDB.
+- **Bibliothèque** : le filtre Collection utilise l’identifiant, pour ne pas mélanger deux sagas de même nom. Les anciennes adresses restent comprises.
+- **Écran étroit** : à 320 px, les onglets d’une rubrique défilent au lieu d’élargir la page.
+- **Contrat** : `Collector`, `CollectionOwner`, capacité `pages-collection`, `Services.Collections`, `Collection` et `CollectionWanted`. Classes `mosaune-reglage`, `mosaune-interrupteur`, `mosaune-ligne-affiche`.
+
 ## Non publié — 0.16.0, retrait des extensions
 
 **Avant de revenir à la 0.15.3** : elle ignore les données conservées et les laisse en place. Mais retirer une extension **depuis la 0.15.3** efface toutes ses données, sans confirmation, y compris celles que la 0.16.0 avait conservées si l’extension a été réinstallée entre-temps. Si Mosaune a été coupé pendant un effacement, la 0.15.3 n’ouvre aucune extension et refuse d’en installer : redémarrer d’abord la 0.16.0, qui termine l’effacement.

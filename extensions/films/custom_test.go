@@ -276,7 +276,7 @@ func TestPersonPage(t *testing.T) {
 		t.Fatal(code, body)
 	}
 	// The section offers the actors in the search.
-	if s := run.Sections(); len(s) != 1 || len(s[0].Also) != 1 || s[0].Also[0] != (extension.Listed{Kind: extension.KindActor, Title: "Acteurs"}) {
+	if s := run.Sections(); len(s) != 2 || len(s[0].Also) != 1 || s[0].Also[0] != (extension.Listed{Kind: extension.KindActor, Title: "Acteurs"}) {
 		t.Fatal(s)
 	}
 }
@@ -301,7 +301,7 @@ func TestPostersAndNotifications(t *testing.T) {
 	if !strings.Contains(body, `data-mosaune-notification="erreur" data-mosaune-retirer="probleme">`) {
 		t.Fatal(body)
 	}
-	if m := New().Manifest(); len(m.Provides) != 2 || m.Provides[0] != extension.FilmPages || m.Provides[1] != extension.PersonPages {
+	if m := New().Manifest(); len(m.Provides) != 3 || m.Provides[0] != extension.FilmPages || m.Provides[1] != extension.PersonPages || m.Provides[2] != extension.CollectionPages {
 		t.Fatal(m)
 	}
 }

@@ -41,6 +41,9 @@ type fakeTMDB struct {
 	// Calls made with each credential (key checks aside).
 	byV3, byToken atomic.Int32
 	images        atomic.Int32
+	collections   atomic.Int32
+	// sagas are the answers to /3/collection/<id>; "" for a failure.
+	sagas map[string]string
 	// hold, when set, blocks the next call until it is closed.
 	mu   sync.Mutex
 	hold chan struct{}
@@ -57,7 +60,7 @@ func newFake(t *testing.T) *fakeTMDB {
 const film42 = `{"id":42,"title":"Film d'essai","original_title":"Test Film","release_date":"2026-03-04","runtime":112,
 "overview":"Un résumé <script>alert(1)</script>","poster_path":"/affiche.jpg","backdrop_path":"/fond.jpg","vote_average":7.44,"vote_count":120,
 "genres":[{"name":"Drame"},{"name":"Comédie"},{"name":"Policier"},{"name":"Histoire"}],
-"production_countries":[{"name":"France"}],"production_companies":[{"name":"Studio fictif"}],"belongs_to_collection":{"name":"Saga d'essai"},
+"production_countries":[{"name":"France"}],"production_companies":[{"name":"Studio fictif"}],"belongs_to_collection":{"id":12,"name":"Saga d'essai"},
 "credits":{"cast":[{"name":"Actrice Un","character":"Rôle","profile_path":"/portrait.jpg"},{"name":"Acteur Deux","character":"","profile_path":"/../cle.json"}],
 "crew":[{"name":"Réalisatrice","job":"Director"},{"name":"Monteur","job":"Editor"},{"name":"Scénariste","job":"Screenplay"},{"name":"Productrice","job":"Producer"}]},
 "recommendations":{"results":[{"id":44,"title":"Sans affiche","original_title":"Sans affiche","poster_path":"/../cle.json"},
@@ -136,6 +139,21 @@ func (f *fakeTMDB) serve(w http.ResponseWriter, r *http.Request) {
 			_, _ = w.Write([]byte(film43))
 		}
 	default:
+		if id, ok := strings.CutPrefix(r.URL.Path, "/3/collection/"); ok {
+			f.collections.Add(1)
+			f.mu.Lock()
+			body, known := f.sagas[id]
+			f.mu.Unlock()
+			switch {
+			case !known:
+				http.NotFound(w, r)
+			case body == "":
+				http.Error(w, "panne", http.StatusInternalServerError)
+			default:
+				_, _ = w.Write([]byte(body))
+			}
+			return
+		}
 		http.NotFound(w, r)
 	}
 }
@@ -144,13 +162,14 @@ func (f *fakeTMDB) serve(w http.ResponseWriter, r *http.Request) {
 type services struct {
 	mu      sync.Mutex
 	entries []extension.Entry
+	hidden  map[string]bool // collections not wanted; "*" for all
 }
 
 func (*services) Provider(c string) (string, bool) {
 	switch c {
 	case extension.FilmDetails:
 		return "/x/tmdb/", true
-	case extension.FilmPages, extension.PersonPages:
+	case extension.FilmPages, extension.PersonPages, extension.CollectionPages:
 		return "/x/films/", true
 	}
 	return "", false
@@ -161,6 +180,26 @@ func (*services) Image(context.Context, string) string                     { ret
 func (*services) Facts(context.Context, string) map[string]extension.Facts { return nil }
 func (*services) Lists(context.Context, string) []extension.List           { return nil }
 func (*services) Suggest(context.Context, string, int) []extension.Result  { return nil }
+
+func (*services) Collections(context.Context, string, []string) map[string]extension.Collection {
+	return nil
+}
+func (*services) Collection(context.Context, string, string) (extension.Collection, bool) {
+	return extension.Collection{}, false
+}
+func (s *services) CollectionWanted(kind, id string) bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return kind == extension.KindFilm && !s.hidden["*"] && !s.hidden[id]
+}
+func (s *services) hide(id string, hidden bool) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.hidden == nil {
+		s.hidden = map[string]bool{}
+	}
+	s.hidden[id] = hidden
+}
 
 // CommitEntry runs commit while the entry is at version, the index locked.
 func (s *services) CommitEntry(ref, version string, commit func() error) error {

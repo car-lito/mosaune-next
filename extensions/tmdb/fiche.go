@@ -315,7 +315,9 @@ type view struct {
 	Logo          string
 	Suggestions   []suggested
 	Tags          []tagGroup
-	ImageTabs     []imageTab
+	// Collection of a film of the library, with the address of its page.
+	Collection, CollectionHref string
+	ImageTabs                  []imageTab
 }
 
 // person is one entry of the cast row, or a director. ID is the TMDB
@@ -401,8 +403,14 @@ func (r *running) fill(v *view, d *Details, st filmState) {
 	add("Production", groups["Production"])
 	add("Pays", names(d.Countries))
 	add("Studios", names(d.Companies))
-	if d.Collection != nil && d.Collection.Name != "" {
-		add("Collection", []string{d.Collection.Name})
+	// A collection hidden, or turned off, is named nowhere.
+	if c := d.Collection; c != nil && c.ID > 0 && r.env.Services.CollectionWanted(extension.KindFilm, qualify(c.ID)) {
+		if _, name := r.sagaOf(d.ID, factsOf(d)); name != "" {
+			add("Collection", []string{name})
+			if pages, ok := r.env.Services.Provider(extension.CollectionPages); ok && v.Element != "" {
+				v.Collection, v.CollectionHref = name, pages+"collections/auto/"+qualify(c.ID)
+			}
+		}
 	}
 	for _, p := range d.Credits.Cast {
 		// The name and portrait the user chose for this person go first.
@@ -778,6 +786,9 @@ var fragmentTemplate = template.Must(template.New("fragment").Funcs(fragmentFunc
 {{- else}}
 <p class="mosaune-bibliotheque" data-absent>Pas dans la bibliothèque.</p>
 {{- end}}
+{{- end}}
+{{- with .CollectionHref}}
+<p id="tmdb-collection" class="mosaune-bibliotheque" data-icone="films"><span>Collection : <a href="{{.}}">{{$.Collection}}</a></span></p>
 {{- end}}
 {{- with .Overview}}
 <p id="tmdb-resume" class="mosaune-resume">{{.}}</p>

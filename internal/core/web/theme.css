@@ -909,7 +909,7 @@ html:not([data-mosaune-pointeur="tactile"]) [data-mosaune-infobulle]:hover::afte
 .mosaune-pied-liste p { margin: 0; }
 
 /* Pages d'une rubrique : une ligne de liens sous son titre. */
-.mosaune-entete:has(> .mosaune-pages) { flex-direction: column; align-items: stretch; gap: 0.9rem; margin-bottom: 1.75rem; }
+.mosaune-entete:has(> .mosaune-pages) { flex-flow: column nowrap; align-items: stretch; gap: 0.9rem; margin-bottom: 1.75rem; }
 .mosaune-pages { border-bottom: 1px solid var(--mosaune-bordure); }
 .mosaune-pages ul { display: flex; gap: 0.25rem 1.5rem; margin: 0; padding: 0; list-style: none; overflow-x: auto; scrollbar-width: none; }
 .mosaune-pages ul::-webkit-scrollbar { display: none; }
@@ -978,7 +978,7 @@ html:not([data-mosaune-pointeur="tactile"]) [data-mosaune-infobulle]:hover::afte
 .mosaune-filtres-ligne > p .mosaune-discret { font-weight: 400; }
 .mosaune-filtres-ligne > label { display: inline-flex; align-items: center; gap: 0.5rem; }
 .mosaune-filtres-ligne > label > span, .mosaune-filtres-champs > label > span { color: var(--mosaune-texte-doux); font-size: 0.9rem; }
-.mosaune .mosaune-filtres .mosaune-bouton { color: var(--mosaune-texte); text-decoration: none; }
+.mosaune :is(.mosaune-filtres, .mosaune-fiche) a.mosaune-bouton { color: var(--mosaune-texte); text-decoration: none; }
 .mosaune-filtres-choix { margin-top: 0.9rem; }
 .mosaune-filtres-choix > summary {
   display: inline-flex;
@@ -1274,6 +1274,7 @@ button.mosaune-rond-lecture:hover { transform: scale(1.06); }
 .mosaune-fiche-suite { margin-top: 2.5rem; }
 .mosaune-fiche-suite:empty { display: none; }
 .mosaune-section > h2 { margin-bottom: 1rem; }
+.mosaune-section > h2 > small { font-family: var(--mosaune-police); font-size: 0.95rem; font-weight: 400; }
 /* Titre d'une rangée et lien vers la liste entière. */
 
 /* Rangée défilante (distribution, et plus tard d'autres listes). */
@@ -1417,6 +1418,48 @@ button.mosaune-rond-lecture:hover { transform: scale(1.06); }
 .mosaune-formulaire label { display: block; margin-bottom: 0.3rem; font-weight: 600; }
 .mosaune-formulaire input[type="text"] { width: 100%; }
 .mosaune-formulaire small { display: block; margin-top: 0.25rem; }
+/* Un réglage et sa commande, côte à côte. */
+.mosaune-reglage { display: flex; align-items: flex-start; justify-content: space-between; gap: 1rem 1.5rem; }
+.mosaune-reglage h2 { margin: 0 0 0.35rem; }
+.mosaune-reglage p { max-width: 62ch; margin: 0; }
+.mosaune-reglage form { flex: none; margin: 0; }
+/* Interrupteur : un bouton role="switch", son état dans aria-checked. */
+.mosaune .mosaune-interrupteur {
+  position: relative;
+  flex: none;
+  width: 3rem;
+  height: 1.7rem;
+  min-height: 0;
+  padding: 0;
+  border: 1px solid var(--mosaune-bordure);
+  border-radius: 1rem;
+  background: var(--mosaune-surface-2);
+}
+.mosaune .mosaune-interrupteur::before {
+  content: "";
+  position: absolute;
+  top: 50%;
+  left: 0.2rem;
+  width: 1.2rem;
+  height: 1.2rem;
+  border-radius: 50%;
+  background: var(--mosaune-texte-doux);
+  transform: translateY(-50%);
+  transition: left 0.15s ease;
+}
+.mosaune .mosaune-interrupteur[aria-checked="true"] { border-color: var(--mosaune-accent); background: var(--mosaune-accent); }
+.mosaune .mosaune-interrupteur[aria-checked="true"]::before { left: calc(100% - 1.4rem); background: var(--mosaune-sur-accent); }
+@media (forced-colors: active) {
+  .mosaune .mosaune-interrupteur::before { background: ButtonText; }
+  .mosaune .mosaune-interrupteur[aria-checked="true"]::before { background: Highlight; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .mosaune .mosaune-interrupteur::before { transition: none; }
+}
+/* Une ligne de liste avec une petite affiche. */
+.mosaune-ligne-affiche { display: flex; align-items: center; gap: 1rem; min-width: 0; }
+.mosaune-ligne-affiche .mosaune-jaquette { flex: none; width: 2.4rem; border-radius: calc(var(--mosaune-rayon-affiche) * 0.35); font-size: 0; }
+.mosaune-ligne-affiche small { display: block; }
 /* Une case à cocher et son explication. */
 .mosaune-case { display: flex; align-items: flex-start; gap: 0.6rem; cursor: pointer; }
 .mosaune-case input { flex: none; width: 1.15rem; height: 1.15rem; margin: 0.2rem 0 0; accent-color: var(--mosaune-accent); }

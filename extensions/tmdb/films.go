@@ -207,6 +207,10 @@ func (r *running) resolve(ctx context.Context, every time.Duration) {
 		case <-r.wake:
 			// Another key or region: what failed before may work now.
 			failures = 0
+		case <-r.soon:
+			// The pass to come keeps its time.
+			r.sagasPass(ctx, false)
+			continue
 		}
 		r.failed.Store(false)
 		// The actors known from the saved details, even without a key.
@@ -219,6 +223,9 @@ func (r *running) resolve(ctx context.Context, every time.Duration) {
 		}
 		r.publishPeople()
 		r.saveSummary()
+		if pause == 0 && !r.failed.Load() && ctx.Err() == nil {
+			r.sagasPass(ctx, false) // the details say which sagas there are
+		}
 		if r.failed.Load() {
 			failures++
 		} else {
@@ -280,6 +287,7 @@ func (r *running) resolvePass(ctx context.Context) time.Duration {
 		if st.valid(e, time.Now()) {
 			continue
 		}
+		r.attend(ctx)
 		found, err := r.client.match(c, *s.key, e.Title, e.Year)
 		switch {
 		case c.Err() != nil:
@@ -344,6 +352,7 @@ func (r *running) prefetch(c context.Context) time.Duration {
 			r.credits.markCurrent(id)
 			continue
 		}
+		r.attend(c)
 		d, note, _, err := r.fetchDetails(c, id, true)
 		switch {
 		case c.Err() != nil:

@@ -78,10 +78,12 @@ type running struct {
 	broken  bool         // reglages.json unreadable: kept as it is
 
 	lists listStore // lists of films in cinemas (lists.go)
+	sagas sagaStore // sagas of the library (collections.go)
 
 	// failed: the pass in progress could not have what it asked of TMDB.
 	failed atomic.Bool
 	wake   chan struct{}
+	soon   chan struct{} // a saga shown is not known yet
 
 	// fmu protects the state of the films of the library (films.json).
 	fmu   sync.RWMutex
@@ -109,7 +111,7 @@ type running struct {
 }
 
 func (t tmdb) Start(env extension.Env) (extension.Running, error) {
-	r := &running{env: env, client: t.newClient(), mux: http.NewServeMux(), wake: make(chan struct{}, 1)}
+	r := &running{env: env, client: t.newClient(), mux: http.NewServeMux(), wake: make(chan struct{}, 1), soon: make(chan struct{}, 1)}
 	saved, err := r.loadKey()
 	if err != nil {
 		return nil, err
@@ -228,6 +230,7 @@ func (r *running) writeKey(revision int, key *Key) error {
 	r.newKeySession()
 	r.searches.clear()
 	r.dropLists()
+	r.sagas.retry()
 	r.poke()
 	return nil
 }
@@ -445,7 +448,7 @@ var settingsTemplate = extension.Page("settings", template.FuncMap{
 </section>
 <section>
 <p>TMDB complète la fiche de chaque film : résumé, affiche, genres, réalisation, distribution. Il faut une clé personnelle, gratuite, créée dans les réglages d’un compte TMDB (« API »). Mosaune accepte la clé API ou le jeton d’accès en lecture.</p>
-<p>Avec une clé, Mosaune cherche peu à peu, en arrière-plan, la fiche TMDB de chaque film de la bibliothèque : les films suggérés savent ainsi lesquels sont déjà là. Une fois par jour, il demande aussi les films au cinéma, les prochaines sorties du pays choisi et les films populaires, pour la page Découvrir.</p>
+<p>Avec une clé, Mosaune cherche peu à peu, en arrière-plan, la fiche TMDB de chaque film de la bibliothèque : les films suggérés savent ainsi lesquels sont déjà là. Une fois par jour, il demande aussi les films au cinéma, les prochaines sorties du pays choisi et les films populaires, pour la page Découvrir. Chaque saga de la bibliothèque est demandée une fois par mois, sauf si elle est masquée ou si les collections automatiques sont désactivées dans Paramètres › Films.</p>
 <p>La clé reste dans le volume de Mosaune et n’est jamais réaffichée. Retirer l’extension l’efface toujours, même si ses autres données sont conservées. Seuls api.themoviedb.org et image.tmdb.org sont appelés.</p>
 <p>La clé gratuite de TMDB n’autorise qu’un usage non commercial, avec mention de TMDB comme source. Un usage commercial demande une licence auprès de TMDB.</p>
 </section>

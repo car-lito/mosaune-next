@@ -1,0 +1,742 @@
+package films
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"net/http"
+	"net/url"
+	"sort"
+	"strconv"
+	"time"
+
+	"mosaune/internal/extension"
+)
+
+// Collections: the sagas of the films of the library, as the details source
+// knows them (extension.Collector). The pages never wait for it: before it
+// answered, a collection has a title and the films of the library only.
+
+// collection is what the pages show, whatever made it. Kind tells it apart
+// from those the user will make.
+type collection struct {
+	Ref, Kind        string
+	Title, SortTitle string
+	Overview         string
+	Image, Backdrop  string
+	Members          []member
+	Total            int // films released, 0 when not known
+}
+
+const kindAuto = "auto"
+
+// member is a film of a collection.
+type member struct {
+	where    place
+	film     entry            // inLibrary only
+	item     extension.Result // the others
+	date     string           // for the order: a day, a year or ""
+	upcoming bool             // not in the library, and released later
+}
+
+func (c collection) owned() int {
+	n := 0
+	for _, m := range c.Members {
+		if m.where == inLibrary {
+			n++
+		}
+	}
+	return n
+}
+
+func plural(n int, one, many string) string {
+	if n < 2 {
+		return fmt.Sprintf("%d %s", n, one)
+	}
+	return fmt.Sprintf("%d %s", n, many)
+}
+
+// Count is « 4 films sur 6 », or « 4 films » without a total.
+func (c collection) Count() string {
+	s := plural(c.owned(), "film", "films")
+	if c.Total > 0 {
+		s += fmt.Sprintf(" sur %d", c.Total)
+	}
+	return s
+}
+
+// groupCollections gives the films of each collection, by ID.
+func groupCollections(all []entry) map[string][]entry {
+	out := map[string][]entry{}
+	for _, e := range all {
+		if id := e.Facts.CollectionID; id != "" {
+			out[id] = append(out[id], e)
+		}
+	}
+	return out
+}
+
+// makeAuto builds a collection from what the source says (known) and the
+// films of the library it gives to it (mine). f finds the films of the
+// library; the user's titles, years and posters are kept.
+func makeAuto(f *finder, ref string, c extension.Collection, known bool, mine []entry, today string) collection {
+	out := collection{Ref: ref, Kind: kindAuto, Title: c.Title, Overview: c.Overview, Image: c.Image, Backdrop: c.Backdrop}
+	if !known && len(mine) > 0 {
+		out.Title = mine[0].Facts.Collection
+	}
+	out.SortTitle = out.Title
+	here := map[string]bool{} // films by ID, and by ID of the source: two files count once
+	add := func(e entry) {
+		if here[e.ID] || (e.Facts.ID != "" && here[e.Facts.ID]) {
+			return
+		}
+		here[e.ID], here[e.Facts.ID] = true, e.Facts.ID != ""
+		out.Members = append(out.Members, member{where: inLibrary, film: e, date: e.released()})
+	}
+	for _, it := range c.Items {
+		e, where := f.local(listed{it.Result, false})
+		if where == inLibrary {
+			add(e)
+			continue
+		}
+		if it.ID != "" && here[it.ID] {
+			continue
+		}
+		here[it.ID] = it.ID != ""
+		if where == outside && it.Unsure {
+			where = unsure
+		}
+		m := member{where: where, item: it.Result, date: it.Released}
+		if m.date == "" && it.Year > 0 {
+			m.date = strconv.Itoa(it.Year)
+		}
+		// A year alone says "later" only from the next one.
+		m.upcoming = m.date != "" && m.date > today[:len(m.date)]
+		out.Members = append(out.Members, m)
+	}
+	// Those the source does not list, though their details name it.
+	for _, e := range mine {
+		add(e)
+	}
+	sort.SliceStable(out.Members, func(i, j int) bool {
+		a, b := out.Members[i].date, out.Members[j].date
+		if (a == "") != (b == "") {
+			return a != ""
+		}
+		return a < b
+	})
+	if known && c.Complete {
+		for _, m := range out.Members {
+			if m.where == inLibrary || (m.date != "" && !m.upcoming) {
+				out.Total++
+			}
+		}
+	}
+	return out
+}
+
+func (r *running) today() string { return r.env.Zone.Now().Format(time.DateOnly) }
+
+// autoCollections builds those of the library, by title. all is given by
+// entries: the hidden ones are not in it.
+func (r *running) autoCollections(ctx context.Context, all []entry) []collection {
+	groups := groupCollections(all)
+	if len(groups) == 0 || r.env.Services == nil {
+		return nil
+	}
+	ids := make([]string, 0, len(groups))
+	for id := range groups {
+		ids = append(ids, id)
+	}
+	sort.Strings(ids)
+	known := r.env.Services.Collections(ctx, extension.KindFilm, ids)
+	f, today := &finder{h: &home{all: all}}, r.today()
+	out := make([]collection, len(ids))
+	keys := make(map[string]string, len(ids))
+	for i, id := range ids {
+		c, ok := known[id]
+		out[i] = makeAuto(f, id, c, ok, groups[id], today)
+		keys[id] = SortKey(out[i].SortTitle)
+	}
+	sort.SliceStable(out, func(i, j int) bool { return keys[out[i].Ref] < keys[out[j].Ref] })
+	return out
+}
+
+// picture is the image of the collection, or that of its first film here.
+func (r *running) picture(ctx context.Context, c collection) string {
+	if c.Image != "" || r.env.Services == nil {
+		return c.Image
+	}
+	for _, m := range c.Members {
+		if m.where == inLibrary {
+			if img := r.env.Services.Image(ctx, extID+"/"+m.film.ID); img != "" {
+				return img
+			}
+		}
+	}
+	return ""
+}
+
+// ——— Onglet Collections ———
+
+type collectionGroup struct {
+	ID, Title string
+	Cards     []card
+}
+
+func (r *running) collections(w http.ResponseWriter, req *http.Request) {
+	all := r.entries(req.Context())
+	groups := []collectionGroup{{ID: "sagas", Title: "Vos sagas"}, {ID: "seuls", Title: "Un seul film"}}
+	for _, c := range r.autoCollections(req.Context(), all) {
+		g := &groups[0]
+		if c.owned() < 2 {
+			g = &groups[1]
+		}
+		g.Cards = append(g.Cards, card{Title: c.Title, Href: "collections/auto/" + c.Ref, Image: r.picture(req.Context(), c), Date: c.Count(), Tint: teinte(c.Ref)})
+	}
+	shown := groups[:0]
+	for _, g := range groups {
+		if g.Cards != nil {
+			shown = append(shown, g)
+		}
+	}
+	choices, ok := r.auto.choices()
+	data := struct {
+		Shell            extension.Shell
+		Tabs             []extension.Tab
+		Problem, Message string
+		Groups           []collectionGroup
+		Off              bool
+	}{Shell: extension.NewShell(req, r.env.Services, "Collections · Films"), Tabs: tabs("Collections", true), Groups: shown, Off: !*choices.Enabled}
+	if !ok {
+		data.Problem = errAutoBroken.Error()
+	}
+	if req.URL.Query().Get("etat") == "masquee" {
+		data.Message = "Collection masquée. Vous pouvez l’afficher de nouveau dans Paramètres › Films."
+	}
+	w.Header().Set("Content-Type", "text/html; charset=utf-8")
+	_ = collectionsTemplate.Execute(w, data)
+}
+
+// ——— Page d’une collection ———
+
+// states of the page of a collection that is not shown.
+const (
+	stateOff     = "desactivees"
+	stateHidden  = "masquee"
+	stateBroken  = "illisible"
+	stateUnknown = "inconnue"
+)
+
+func (r *running) autoCollection(w http.ResponseWriter, req *http.Request) {
+	message := ""
+	if req.URL.Query().Get("etat") == "affichee" {
+		message = "Collection affichée de nouveau."
+	}
+	r.renderAuto(w, req, http.StatusOK, message, "")
+}
+
+func (r *running) renderAuto(w http.ResponseWriter, req *http.Request, code int, message, problem string) {
+	ref := req.PathValue("ref")
+	if !collectionRef.MatchString(ref) {
+		http.NotFound(w, req)
+		return
+	}
+	data := struct {
+		Shell            extension.Shell
+		Message, Problem string
+		Up               string // from the page to the section
+		Ref, State       string
+		Revision, Tint   int
+		C                collection
+		Image            string
+		Facts            []string
+		Cards            []card
+		Filter           string
+	}{Message: message, Problem: problem, Up: "../../", Ref: ref, Tint: teinte(ref)}
+	// Also shown at the address of its forms, after a refusal.
+	if req.Method == http.MethodPost {
+		data.Up = "../../../"
+	}
+	choices, ok := r.auto.choices()
+	data.Revision = choices.revisionOf(ref)
+	hidden, isHidden := choices.Hidden[ref]
+	switch {
+	case !ok:
+		data.State = stateBroken
+	case isHidden:
+		data.State, data.C.Title = stateHidden, hidden.Name
+	case !*choices.Enabled:
+		data.State = stateOff
+	default:
+		c, found := r.findAuto(req.Context(), ref)
+		if !found {
+			data.State = stateUnknown
+			if code == http.StatusOK {
+				code = http.StatusNotFound
+			}
+			break
+		}
+		data.C, data.Image = c, r.picture(req.Context(), c)
+		data.Facts, data.Cards = c.facts(), r.memberCards(req.Context(), c, data.Up)
+		if c.owned() > 0 {
+			data.Filter = data.Up + "bibliotheque?" + url.Values{"collection": {ref}}.Encode()
+		}
+	}
+	title := data.C.Title
+	if title == "" {
+		title = "Collection"
+	}
+	data.Shell = extension.NewShell(req, r.env.Services, title+" · Films")
+	w.Header().Set("Content-Type", "text/html; charset=utf-8")
+	w.WriteHeader(code)
+	_ = collectionTemplate.Execute(w, data)
+}
+
+// findAuto builds one collection, false when neither the source nor the
+// films of the library know it.
+func (r *running) findAuto(ctx context.Context, ref string) (collection, bool) {
+	if r.env.Services == nil {
+		return collection{}, false
+	}
+	all := r.entries(ctx)
+	mine := groupCollections(all)[ref]
+	c, known := r.env.Services.Collection(ctx, extension.KindFilm, ref)
+	if !known && len(mine) == 0 {
+		return collection{}, false
+	}
+	return makeAuto(&finder{h: &home{all: all}}, ref, c, known, mine, r.today()), true
+}
+
+// facts are the short line under the title.
+func (c collection) facts() []string {
+	out := []string{c.Count()}
+	first, last := 0, 0
+	upcoming, unsures := 0, 0
+	for _, m := range c.Members {
+		if m.where == unsure {
+			unsures++
+		}
+		if m.upcoming {
+			upcoming++
+			continue
+		}
+		if y := yearOf(m.date); y > 0 {
+			if first == 0 {
+				first = y
+			}
+			last = y
+		}
+	}
+	switch {
+	case first == 0:
+	case first == last:
+		out = append(out, strconv.Itoa(first))
+	default:
+		out = append(out, fmt.Sprintf("%d – %d", first, last))
+	}
+	if upcoming > 0 {
+		out = append(out, plural(upcoming, "film à venir", "films à venir"))
+	}
+	if unsures > 0 {
+		out = append(out, plural(unsures, "film à vérifier", "films à vérifier"))
+	}
+	return out
+}
+
+// fullDay writes a date with its year, « 4 mars 2027 », or the year alone.
+func fullDay(date string) string {
+	if d := dayName(date); d != "" {
+		return d + " " + date[:4]
+	}
+	return date
+}
+
+func (r *running) memberCards(ctx context.Context, c collection, up string) []card {
+	out := make([]card, 0, len(c.Members))
+	for _, m := range c.Members {
+		if m.where == inLibrary {
+			k := r.cards(ctx, []entry{m.film})[0]
+			k.Href, k.State, k.Present = up+k.Href, "Bibliothèque", true
+			out = append(out, k)
+			continue
+		}
+		k := card{Title: m.item.Title, Href: m.item.Href, Image: m.item.Image, Year: m.item.Year, Tint: teinte(m.item.Href), Dim: true}
+		switch {
+		case m.where == unsure:
+			k.State, k.Dim = "À vérifier", false
+			k.Hint = "Un film de la bibliothèque porte ce titre, mais n’est pas encore associé à cette fiche."
+		case m.upcoming:
+			k.Date, k.State = fullDay(m.date), "À venir"
+		case m.date == "":
+			k.Date = "Date inconnue"
+		default:
+			k.State = "Absent"
+		}
+		out = append(out, k)
+	}
+	return out
+}
+
+// revisionField reads a revision sent by a form.
+func revisionField(s string) (int, bool) {
+	n, err := strconv.Atoi(s)
+	return n, err == nil && n >= 0
+}
+
+// autoCode is the status of a refusal; an error that is not one of ours is
+// logged and said without its details.
+func (r *running) autoCode(err error) (int, string) {
+	switch {
+	case errors.Is(err, errAutoOld), errors.Is(err, errAutoBroken):
+		return http.StatusConflict, err.Error()
+	case errors.Is(err, errForm):
+		return http.StatusBadRequest, err.Error()
+	}
+	r.env.Log.Printf("collections automatiques : %v", err)
+	return http.StatusInternalServerError, "Le choix n’a pas pu être enregistré dans le volume."
+}
+
+// hideAuto hides a collection (POST collections/auto/{ref}/masquer). Its
+// name is that of the server, never one sent by the form.
+func (r *running) hideAuto(w http.ResponseWriter, req *http.Request) {
+	ref := req.PathValue("ref")
+	if !collectionRef.MatchString(ref) {
+		http.NotFound(w, req)
+		return
+	}
+	values, ok := fields(w, req, "revision")
+	revision, number := revisionField(values["revision"])
+	if !ok || !number {
+		r.renderAuto(w, req, http.StatusBadRequest, "", errForm.Error())
+		return
+	}
+	var err error
+	if choices, readable := r.auto.choices(); !readable {
+		err = errAutoBroken
+	} else if !choices.wants(ref) {
+		err = errAutoOld
+	} else if c, found := r.findAuto(req.Context(), ref); !found {
+		r.renderAuto(w, req, http.StatusNotFound, "", "")
+		return
+	} else {
+		err = r.hideCollection(ref, c.Title, revision)
+	}
+	if err != nil {
+		code, text := r.autoCode(err)
+		r.renderAuto(w, req, code, "", text)
+		return
+	}
+	seeOther(w, "../../../collections?etat=masquee")
+}
+
+// showAuto shows it again, from its own page.
+func (r *running) showAuto(w http.ResponseWriter, req *http.Request) {
+	ref := req.PathValue("ref")
+	if !collectionRef.MatchString(ref) {
+		http.NotFound(w, req)
+		return
+	}
+	values, ok := fields(w, req, "revision")
+	revision, number := revisionField(values["revision"])
+	err := errForm
+	if ok && number {
+		err = r.showCollection(ref, revision)
+	}
+	if err != nil {
+		code, text := r.autoCode(err)
+		r.renderAuto(w, req, code, "", text)
+		return
+	}
+	seeOther(w, "../"+ref+"?etat=affichee")
+}
+
+func seeOther(w http.ResponseWriter, to string) {
+	w.Header().Set("Location", to)
+	w.WriteHeader(http.StatusSeeOther)
+}
+
+// ——— Paramètres › Films ———
+
+type hiddenRow struct {
+	Ref, Name, Image, Count string
+	Revision, Tint          int
+}
+
+var settingsMessages = map[string]string{
+	"activees":    "Collections automatiques activées.",
+	"desactivees": "Collections automatiques désactivées. Vos choix sont gardés.",
+	"affichee":    "Collection affichée de nouveau.",
+}
+
+func (r *running) settings(w http.ResponseWriter, req *http.Request) {
+	r.renderSettings(w, req, http.StatusOK, settingsMessages[req.URL.Query().Get("etat")], "")
+}
+
+func (r *running) renderSettings(w http.ResponseWriter, req *http.Request, code int, message, problem string) {
+	choices, readable := r.auto.choices()
+	data := struct {
+		Shell            extension.Shell
+		Message, Problem string
+		Broken           string
+		On               bool
+		Revision         int
+		Hidden           []hiddenRow
+		Base             string // address of the settings, from the page
+	}{Message: message, Problem: problem, On: *choices.Enabled, Revision: choices.Revision, Base: "reglages"}
+	if req.Method == http.MethodPost {
+		data.Base = "../reglages"
+	}
+	if !readable {
+		data.Broken, data.Problem = errAutoBroken.Error(), ""
+	} else {
+		data.Hidden = r.hiddenRows(req.Context(), choices)
+	}
+	data.Shell = extension.NewShell(req, r.env.Services, "Films · Paramètres")
+	w.Header().Set("Content-Type", "text/html; charset=utf-8")
+	w.WriteHeader(code)
+	_ = settingsTemplate.Execute(w, data)
+}
+
+// hiddenRows lists the hidden collections by name, with their films here.
+func (r *running) hiddenRows(ctx context.Context, s savedAuto) []hiddenRow {
+	if len(s.Hidden) == 0 {
+		return nil
+	}
+	ids := make([]string, 0, len(s.Hidden))
+	films := make(map[string]map[string]bool, len(s.Hidden))
+	first := map[string]string{}
+	for id := range s.Hidden {
+		ids = append(ids, id)
+		films[id] = map[string]bool{}
+	}
+	sort.Slice(ids, func(i, j int) bool {
+		a, b := SortKey(s.Hidden[ids[i]].Name), SortKey(s.Hidden[ids[j]].Name)
+		if a != b {
+			return a < b
+		}
+		return ids[i] < ids[j]
+	})
+	var known map[string]extension.Collection
+	if r.env.Services != nil {
+		known = r.env.Services.Collections(ctx, extension.KindFilm, ids)
+		for _, e := range r.entries(ctx) {
+			set := films[e.saga]
+			if set == nil {
+				continue
+			}
+			if first[e.saga] == "" {
+				first[e.saga] = e.ID
+			}
+			film := e.Facts.ID // two files of a film count once
+			if film == "" {
+				film = e.ID
+			}
+			set[film] = true
+		}
+	}
+	out := make([]hiddenRow, len(ids))
+	for i, id := range ids {
+		h := s.Hidden[id]
+		row := hiddenRow{Ref: id, Name: h.Name, Image: known[id].Image, Revision: h.Revision, Tint: teinte(id), Count: "Aucun film dans la bibliothèque"}
+		if n := len(films[id]); n > 0 {
+			row.Count = plural(n, "film", "films") + " dans la bibliothèque"
+			if row.Image == "" {
+				row.Image = r.env.Services.Image(ctx, extID+"/"+first[id])
+			}
+		}
+		if row.Name == "" {
+			row.Name = id
+		}
+		out[i] = row
+	}
+	return out
+}
+
+// switchAuto turns the automatic collections on or off (POST
+// reglages/collections). The state wanted is written in the form: a form
+// sent twice cannot turn it back.
+func (r *running) switchAuto(w http.ResponseWriter, req *http.Request) {
+	values, ok := fields(w, req, "revision", "etat")
+	revision, number := revisionField(values["revision"])
+	on := values["etat"] == "activees"
+	err := errForm
+	if ok && number && (on || values["etat"] == "desactivees") {
+		err = r.setAuto(revision, on)
+	}
+	r.afterSettings(w, req, err, values["etat"])
+}
+
+// showHidden shows a collection again, from the list (POST
+// reglages/afficher).
+func (r *running) showHidden(w http.ResponseWriter, req *http.Request) {
+	values, ok := fields(w, req, "revision", "collection")
+	revision, number := revisionField(values["revision"])
+	err := errForm
+	if ok && number && collectionRef.MatchString(values["collection"]) {
+		err = r.showCollection(values["collection"], revision)
+	}
+	r.afterSettings(w, req, err, "affichee")
+}
+
+func (r *running) afterSettings(w http.ResponseWriter, req *http.Request, err error, state string) {
+	if err != nil {
+		code, text := r.autoCode(err)
+		r.renderSettings(w, req, code, "", text)
+		return
+	}
+	seeOther(w, "../reglages?etat="+state)
+}
+
+const noticeTemplate = `{{define "avis"}}
+{{- with .Message}}
+<p id="message" class="mosaune-alerte mosaune-bloc" role="status" data-mosaune-notification="info" data-mosaune-retirer="etat">{{.}}</p>
+{{- end}}
+{{- with .Problem}}
+<p id="probleme" class="mosaune-alerte mosaune-bloc" role="alert" data-mosaune-notification="erreur" data-mosaune-retirer="probleme"><strong>Problème :</strong> {{.}}</p>
+{{- end}}
+{{- end}}`
+
+var collectionsTemplate = extension.Page("collections", funcs, cardTemplate+`
+{{- template "debut" .Shell}}
+{{- template "tete" .}}
+{{- with .Message}}
+<p id="message" class="mosaune-alerte mosaune-bloc" role="status" data-mosaune-notification="info" data-mosaune-retirer="etat">{{.}}</p>
+{{- end}}
+{{- range .Groups}}
+<section class="mosaune-section" aria-labelledby="titre-{{.ID}}">
+<h2 id="titre-{{.ID}}">{{.Title}} <small class="mosaune-discret">{{len .Cards}}</small></h2>
+<ul id="collections-{{.ID}}" class="mosaune-grille">
+{{- range .Cards}}
+<li>{{template "carte" .}}</li>
+{{- end}}
+</ul>
+</section>
+{{- else}}
+{{- if .Problem}}
+{{- else if .Off}}
+<p class="mosaune-panneau">Les collections automatiques sont désactivées. <a href="reglages">Ouvrir Paramètres › Films</a></p>
+{{- else}}
+<p class="mosaune-panneau">Aucune collection à afficher. Celles que vous avez masquées sont dans <a href="reglages">Paramètres › Films</a>.</p>
+{{- end}}
+{{- end}}
+{{- template "fin" .Shell}}`)
+
+var collectionTemplate = extension.Page("collection", funcs, cardTemplate+noticeTemplate+`
+{{- template "debut" .Shell}}
+{{- if .State}}
+<p class="mosaune-fil"><a href="{{.Up}}collections" data-icone="retour">Collections</a></p>
+<header class="mosaune-entete"><h1 id="title">{{with .C.Title}}{{.}}{{else}}Collection{{end}}</h1></header>
+{{- template "avis" .}}
+<div class="mosaune-panneau" id="collection-etat" data-etat="{{.State}}">
+{{- if eq .State "masquee"}}
+<p>Cette collection est masquée. Elle le reste, même si vous ajoutez d’autres films de la saga.</p>
+<form method="post" action="{{.Up}}collections/auto/{{.Ref}}/afficher">
+<input type="hidden" name="revision" value="{{.Revision}}">
+<p><button type="submit" class="mosaune-bouton mosaune-bouton-principal">Afficher de nouveau</button></p>
+</form>
+{{- else if eq .State "desactivees"}}
+<p>Les collections automatiques sont désactivées. <a href="{{.Up}}reglages">Ouvrir Paramètres › Films</a></p>
+{{- else if eq .State "illisible"}}
+<p>Les collections automatiques sont suspendues : vos choix n’ont pas pu être lus. <a href="{{.Up}}reglages">Ouvrir Paramètres › Films</a></p>
+{{- else}}
+<p>Cette collection n’est pas connue, ou aucun de ses films n’est dans la bibliothèque.</p>
+{{- end}}
+</div>
+{{- else}}
+<article class="mosaune-fiche">
+<div class="mosaune-fiche-fond" aria-hidden="true">{{with .C.Backdrop}}<img src="{{.}}" alt="">{{end}}</div>
+<p class="mosaune-fil"><a href="{{.Up}}collections" data-icone="retour" data-mosaune-retour>Collections</a></p>
+{{- with .Message}}
+<p id="message" class="mosaune-alerte mosaune-fiche-avis" role="status" data-mosaune-notification="info" data-mosaune-retirer="etat">{{.}}</p>
+{{- end}}
+{{- with .Problem}}
+<p id="probleme" class="mosaune-alerte mosaune-fiche-avis" role="alert" data-mosaune-notification="erreur" data-mosaune-retirer="probleme"><strong>Problème :</strong> {{.}}</p>
+{{- end}}
+<div class="mosaune-fiche-affiche">
+<span class="mosaune-jaquette" data-teinte="{{.Tint}}" aria-hidden="true">{{if .Image}}<img src="{{.Image}}" alt="" width="342" height="513">{{else}}{{.C.Title}}{{end}}</span>
+</div>
+<div class="mosaune-fiche-corps">
+<h1 id="title">{{.C.Title}}</h1>
+<ul class="mosaune-fiche-meta" id="collection-comptes">{{range .Facts}}<li>{{.}}</li>{{end}}</ul>
+{{- with .C.Overview}}
+<p id="collection-description" class="mosaune-resume">{{.}}</p>
+{{- end}}
+<div class="mosaune-actions">
+{{- with .Filter}}
+<a class="mosaune-bouton" id="voir-bibliotheque" href="{{.}}">Voir dans la Bibliothèque</a>
+{{- end}}
+<button type="button" class="mosaune-rond-action" data-icone="modifier" popovertarget="modifier" aria-label="Modifier la collection" title="Modifier"></button>
+</div>
+</div>
+</article>
+<section class="mosaune-section mosaune-fiche-suite" aria-labelledby="titre-films">
+<h2 id="titre-films">Dans l’ordre de sortie</h2>
+<ul id="collection-films" class="mosaune-grille">
+{{- range .Cards}}
+<li class="mosaune-suggestion"{{if .Present}} data-present{{else if .Dim}} data-absent{{end}}>{{template "carte" .}}</li>
+{{- end}}
+</ul>
+</section>
+<div id="modifier" class="mosaune-fenetre" popover aria-labelledby="modifier-titre">
+<div class="mosaune-fenetre-tete">
+<h2 id="modifier-titre" data-icone="modifier">Modifier la collection</h2>
+<button type="button" class="mosaune-fermer" data-icone="fermer" popovertarget="modifier" popovertargetaction="hide" aria-label="Fermer"></button>
+</div>
+<form method="post" action="{{.Up}}collections/auto/{{.Ref}}/masquer">
+<input type="hidden" name="revision" value="{{.Revision}}">
+<p>Masquée, elle disparaît de l’onglet Collections, des filtres et des fiches de ses films. Elle le reste, même si vous ajoutez d’autres films de la saga. Paramètres › Films permet de l’afficher de nouveau.</p>
+<p class="mosaune-fenetre-pied"><button type="submit" class="mosaune-bouton">Masquer cette collection</button></p>
+</form>
+</div>
+{{- end}}
+{{- template "fin" .Shell}}`)
+
+var settingsTemplate = extension.Page("reglages", funcs, noticeTemplate+`
+{{- template "debut" .Shell}}
+<header class="mosaune-entete"><h1>Films</h1></header>
+{{- template "avis" .}}
+{{- with .Broken}}
+<p id="illisible" class="mosaune-alerte mosaune-bloc" role="alert"><strong>Problème :</strong> {{.}}</p>
+{{- end}}
+<section class="mosaune-panneau mosaune-bloc" aria-labelledby="auto-titre">
+<div class="mosaune-reglage">
+<div>
+<h2 id="auto-titre">Collections automatiques</h2>
+<p id="auto-aide" class="mosaune-discret">Réunit les films d’une même saga d’après leurs fiches. Désactivé, plus aucune demande n’est faite pour les collections ; vos choix sont gardés.</p>
+</div>
+{{- if .Broken}}
+<p class="mosaune-discret">Suspendues</p>
+{{- else}}
+<form method="post" action="{{.Base}}/collections">
+<input type="hidden" name="revision" value="{{.Revision}}">
+<input type="hidden" name="etat" value="{{if .On}}desactivees{{else}}activees{{end}}">
+<button type="submit" id="auto" class="mosaune-interrupteur" role="switch" aria-checked="{{.On}}" aria-labelledby="auto-titre" aria-describedby="auto-aide"></button>
+</form>
+{{- end}}
+</div>
+</section>
+{{- if not .Broken}}
+<section class="mosaune-panneau mosaune-bloc" aria-labelledby="masquees-titre">
+<h2 id="masquees-titre">Collections masquées</h2>
+{{- if .Hidden}}
+<p class="mosaune-discret">Elles restent masquées, même si vous ajoutez d’autres films de la saga.</p>
+<ul id="masquees" class="mosaune-liste">
+{{- range .Hidden}}
+<li>
+<div class="mosaune-ligne-affiche"><span class="mosaune-jaquette" data-teinte="{{.Tint}}" aria-hidden="true">{{with .Image}}<img src="{{.}}" alt="" loading="lazy">{{end}}</span>
+<span><strong>{{.Name}}</strong><small class="mosaune-discret">{{.Count}}</small></span></div>
+<form method="post" action="{{$.Base}}/afficher">
+<input type="hidden" name="revision" value="{{.Revision}}">
+<input type="hidden" name="collection" value="{{.Ref}}">
+<button type="submit" class="mosaune-bouton">Afficher de nouveau<span class="mosaune-invisible"> {{.Name}}</span></button>
+</form>
+</li>
+{{- end}}
+</ul>
+{{- else}}
+<p id="aucune-masquee" class="mosaune-discret">Aucune. Une collection se masque depuis sa page, avec le bouton Modifier.</p>
+{{- end}}
+</section>
+{{- end}}
+{{- template "fin" .Shell}}`)

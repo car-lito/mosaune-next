@@ -45,9 +45,9 @@ func (films) Manifest() extension.Manifest {
 		Summary: "Rubrique Films : classement, indexation des fichiers vidéo du dossier médias, fiches et lecture.",
 		// The player is a separate extension, shared with Séries.
 		Needs: []string{extension.VideoPlayer},
-		// Pages of films not in the library and of people, filled by the
-		// details source.
-		Provides: []string{extension.FilmPages, extension.PersonPages},
+		// Pages of films not in the library, of people and of collections,
+		// filled by the details source.
+		Provides: []string{extension.FilmPages, extension.PersonPages, extension.CollectionPages},
 	}
 }
 
@@ -72,7 +72,8 @@ type running struct {
 	scanned time.Time
 	problem string
 
-	day dayLists // lists of the source shown today (cinema.go)
+	day  dayLists    // lists of the source shown today (cinema.go)
+	auto autoChoices // automatic collections off or hidden (hidden.go)
 
 	scan         sync.Mutex // one scan at a time
 	addedBroken  bool       // ajouts.json unreadable: kept as it is
@@ -93,6 +94,7 @@ func (f films) Start(env extension.Env) (extension.Running, error) {
 		env.Log.Printf("dates d’ajout : %v", err)
 	}
 	r.added = added
+	r.loadAuto()
 	r.mux.HandleFunc("GET /{$}", r.discover)
 	r.mux.HandleFunc("GET /bibliotheque", r.library)
 	r.mux.HandleFunc("GET /fiche/{id}", r.detail)
@@ -110,6 +112,21 @@ func (f films) Start(env extension.Env) (extension.Running, error) {
 	r.mux.HandleFunc("GET /externe/{ref}", r.external)
 	r.mux.HandleFunc("GET /personne/{ref}", r.person)
 	r.mux.HandleFunc("POST /reindex", r.reindex)
+	r.mux.HandleFunc("GET /collections", r.collections)
+	r.mux.HandleFunc("GET /collections/auto/{ref}", r.autoCollection)
+	r.mux.HandleFunc("POST /collections/auto/{ref}/masquer", r.hideAuto)
+	r.mux.HandleFunc("POST /collections/auto/{ref}/afficher", r.showAuto)
+	r.mux.HandleFunc("GET /reglages", r.settings)
+	r.mux.HandleFunc("POST /reglages/collections", r.switchAuto)
+	r.mux.HandleFunc("POST /reglages/afficher", r.showHidden)
+	up := func(w http.ResponseWriter, req *http.Request) {
+		seeOther(w, "../"+url.PathEscape(req.PathValue("ref")))
+	}
+	r.mux.HandleFunc("GET /collections/auto/{ref}/masquer", up)
+	r.mux.HandleFunc("GET /collections/auto/{ref}/afficher", up)
+	toSettings := func(w http.ResponseWriter, _ *http.Request) { seeOther(w, "../reglages") }
+	r.mux.HandleFunc("GET /reglages/collections", toSettings)
+	r.mux.HandleFunc("GET /reglages/afficher", toSettings)
 	r.index(context.Background())
 	return r, nil
 }
@@ -257,7 +274,8 @@ func writeFile(dir, name string, raw []byte) error {
 func (r *running) Sections() []extension.Section {
 	// The actors are published by the details source; their pages are here.
 	return []extension.Section{{Title: "Films", Path: "", Icon: "films", Lists: extension.KindFilm,
-		Also: []extension.Listed{{Kind: extension.KindActor, Title: "Acteurs"}}}}
+		Also: []extension.Listed{{Kind: extension.KindActor, Title: "Acteurs"}}},
+		{Title: "Films", Path: "reglages", Icon: "reglages", Kind: extension.SectionSettings}}
 }
 
 func (r *running) ServeHTTP(w http.ResponseWriter, req *http.Request) { r.mux.ServeHTTP(w, req) }

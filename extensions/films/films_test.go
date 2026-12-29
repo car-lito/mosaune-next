@@ -108,7 +108,7 @@ func get(t *testing.T, h http.Handler, path string) (int, string) {
 
 func TestPages(t *testing.T) {
 	run, data := start(t, extension.Env{Media: sampleMedia()})
-	if s := run.Sections(); len(s) != 1 || s[0].Title != "Films" {
+	if s := run.Sections(); len(s) != 2 || s[0].Title != "Films" || s[1].Path != "reglages" || s[1].Kind != extension.SectionSettings {
 		t.Fatal(s)
 	}
 	code, body := get(t, run, "/bibliotheque")
@@ -198,10 +198,27 @@ func (p player) Facts(context.Context, string) map[string]extension.Facts { retu
 func (p player) Suggest(context.Context, string, int) []extension.Result  { return testSuggested }
 func (p player) Lists(context.Context, string) []extension.List           { return testLists }
 
+func (p player) Collections(_ context.Context, _ string, ids []string) map[string]extension.Collection {
+	out := map[string]extension.Collection{}
+	for _, id := range ids {
+		if c, ok := testCollections[id]; ok {
+			c.Overview, c.Backdrop = "", ""
+			out[id] = c
+		}
+	}
+	return out
+}
+func (p player) Collection(_ context.Context, _, id string) (extension.Collection, bool) {
+	c, ok := testCollections[id]
+	return c, ok
+}
+func (player) CollectionWanted(string, string) bool { panic("asked by a source only") }
+
 var (
-	testLists     []extension.List
-	testFacts     map[string]extension.Facts
-	testSuggested []extension.Result
+	testCollections map[string]extension.Collection
+	testLists       []extension.List
+	testFacts       map[string]extension.Facts
+	testSuggested   []extension.Result
 )
 
 func (player) Image(_ context.Context, ref string) string {

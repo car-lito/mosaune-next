@@ -16,7 +16,9 @@ import (
 type entry struct {
 	shown
 	Added time.Time // zero when unknown (addedFilm)
+	// Facts name no collection the user hid; saga keeps its ID.
 	Facts extension.Facts
+	saga  string
 	key   string // sort key of the title
 }
 
@@ -30,9 +32,14 @@ func (r *running) entries(ctx context.Context) []entry {
 	if r.env.Services != nil {
 		facts = r.env.Services.Facts(ctx, extension.KindFilm)
 	}
+	choices, readable := r.auto.choices()
 	out := make([]entry, len(list))
 	for i, f := range list {
 		e := entry{shown: f, Added: added[f.ID].Added, Facts: facts[extID+"/"+f.ID], key: keys[i]}
+		e.saga = e.Facts.CollectionID
+		if !readable || !choices.wants(e.saga) {
+			e.Facts.Collection, e.Facts.CollectionID = "", ""
+		}
 		if e.Year == 0 && !e.Custom {
 			// The source knows the year the folder does not give.
 			e.Year = yearOf(e.Facts.Released)
@@ -159,6 +166,10 @@ type card struct {
 	Tint               int
 	Absent             bool // not in the library
 
+	// On the page of a collection.
+	State, Hint  string
+	Present, Dim bool
+
 	// Only in a list (details), "" when unknown.
 	Length, Genres, Rating string
 }
@@ -188,10 +199,23 @@ func (r *running) cards(ctx context.Context, list []entry) []card {
 	return out
 }
 
-// tabs are the pages of the section, each with its address. Collections and
-// Catégories join them with their content (docs/films.md).
-func tabs(current string) []extension.Tab {
+// anyCollection: the tab Collections comes with the first one.
+func anyCollection(all []entry) bool {
+	for _, e := range all {
+		if e.Facts.CollectionID != "" {
+			return true
+		}
+	}
+	return false
+}
+
+// tabs are the pages of the section, each with its address. Catégories joins
+// them with its content (docs/films.md).
+func tabs(current string, collections bool) []extension.Tab {
 	list := []extension.Tab{{Title: "Découvrir", Href: "./"}, {Title: "Bibliothèque", Href: "bibliotheque"}}
+	if collections {
+		list = append(list, extension.Tab{Title: "Collections", Href: "collections"})
+	}
 	for i := range list {
 		list[i].Current = list[i].Title == current
 	}

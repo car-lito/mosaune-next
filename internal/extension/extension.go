@@ -189,8 +189,9 @@ type Extension interface {
 
 // Env is what the kernel gives a running extension.
 type Env struct {
-	// Data is a folder only this extension writes to. It is deleted when the
-	// extension is removed.
+	// Data is a folder only this extension writes to. It stays when the
+	// extension is removed, without its secrets, unless the user asks for
+	// its deletion.
 	Data string
 	// Media is the media folder, read-only. Nil when no media folder is
 	// mounted.
@@ -239,6 +240,15 @@ type Services interface {
 	// the results of a search, one list of each ID. It must not be called
 	// from Start.
 	Lists(ctx context.Context, kind string) []List
+	// Collections gathers what the running Collectors hold of the collections
+	// asked, by ID, every field checked. It must not be called from Start.
+	Collections(ctx context.Context, kind string, ids []string) map[string]Collection
+	// Collection is Collections for one, with its Overview and Backdrop.
+	Collection(ctx context.Context, kind, id string) (Collection, bool)
+	// CollectionWanted asks the running CollectionOwners whether a collection
+	// is of use: a source checks it before each call it makes for one. False
+	// without an owner. It must not be called from Start.
+	CollectionWanted(kind, id string) bool
 	// Sources lists the running Searchers, for the search filters.
 	Sources() []Source
 }

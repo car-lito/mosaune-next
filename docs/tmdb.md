@@ -52,6 +52,13 @@ Films ajoute `<div data-mosaune-fiche-film data-element="films/…" data-externe
 - **Source en ligne** de la recherche du noyau (`extension.Searcher`) : les films trouvés par TMDB, ceux de la bibliothèque menant à leur fiche, les autres à leur page Mosaune (capacité `pages-film` de Films). TMDB déclare trouver des films et des acteurs (`extension.KindSearcher`, voir [Personnes](#personnes)) : il est coché dans la recherche de la rubrique Films, pas dans les autres rubriques. Un film de la bibliothèque trouvé par TMDB n’apparaît qu’une fois, sous le titre de la bibliothèque. Un résultat mène à un film de la bibliothèque par la correspondance enregistrée ; à défaut, par titre et année, seulement si le rapprochement est unique dans la réponse entière et parmi les fichiers non associés. Deux films TMDB homonymes de la même année restent donc séparés, chacun vers sa page, jusqu’à ce que la correspondance du fichier soit établie. Les suggestions de la fiche suivent la même règle. Les réponses sont gardées 10 minutes en mémoire : effacer et retaper ne rappelle pas TMDB. Sans clé, la source le signale.
 - **Affiches** (`extension.Illustrator`) : l’affiche choisie dans « Modifier », sinon celle de TMDB, pour les films associés. La liste des films et les résultats de recherche les montrent. Pour un acteur de l’index : son portrait, tiré de la distribution.
 
+## Sagas
+
+- La saga d’un film est dans sa fiche (`belongs_to_collection`). Ses autres films viennent de `/3/collection/<id>` : une demande par saga de la bibliothèque, après les fiches, espacée comme elles. La réponse est gardée 30 jours dans `collections/c<id>.json` (200 films au plus). Une saga inconnue de TMDB est gardée aussi, pour ne pas la redemander à chaque passage.
+- Avant chaque demande, TMDB vérifie que la saga est voulue (`Services.CollectionWanted`) : jamais pour une collection masquée ou désactivée, qui n’est pas non plus nommée dans la fiche du film. Une réponse déjà en route est gardée sans être montrée.
+- Une page n’attend jamais. Ouvrir une saga encore inconnue la fait passer en premier.
+- Une panne repousse l’essai suivant, de plus en plus loin. Une réponse incomplète (sans titre ou sans film) ne remplace rien et n’est redemandée que le lendemain. Une réponse obtenue avec une ancienne clé est ignorée.
+
 ## Personnes
 
 - **Adresse unique** : une personne a sa page dans Films, `/x/films/personne/<identifiant TMDB>` (capacité `pages-personne`). La distribution et la ligne « Réalisé par » d’une fiche y mènent, et l’index du noyau aussi : depuis la recherche, c’est la même adresse. L’identifiant TMDB sépare les homonymes ; une personne sans identifiant (fiche enregistrée avant cette version) n’a pas de lien.

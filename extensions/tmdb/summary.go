@@ -292,9 +292,10 @@ func (r *running) Facts(ctx context.Context, kind string) map[string]extension.F
 			continue
 		}
 		f := read[i].facts
-		facts := extension.Facts{ID: qualify(m.id), Released: f.Released, Minutes: f.Minutes, Rating: f.Rating, Votes: f.Votes, Genres: f.Genres, Themes: f.Themes, Collection: f.Collection}
-		if f.CollectionID > 0 {
-			facts.CollectionID = qualify(f.CollectionID)
+		facts := extension.Facts{ID: qualify(m.id), Released: f.Released, Minutes: f.Minutes, Rating: f.Rating, Votes: f.Votes, Genres: f.Genres, Themes: f.Themes}
+		saga, title := r.sagaOf(m.id, f)
+		if facts.Collection = title; saga > 0 {
+			facts.CollectionID = qualify(saga)
 		}
 		for _, c := range f.Countries {
 			facts.Countries = append(facts.Countries, extension.Named{ID: c.Code, Name: c.Name})
