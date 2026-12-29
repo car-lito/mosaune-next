@@ -429,10 +429,119 @@ func TestMountedBelow(t *testing.T) {
 	for point, want := range map[string]bool{
 		"/media": false, "/data/extensions/autre": false, "/data/extensions/films2": false, "/data/autre": false,
 		"/data/extensions": true, "/data/extensions/films": true, "/data/extensions/films/a\\040b": true,
+		"/data/extensions/films/a\u00a0b": true, "/data/extensions/Films/a": true,
 	} {
-		if got := mountedBelow(table(point), "/data/extensions", "/data/extensions/films"); got != want {
-			t.Error(point, got)
+		// The root of the mount may hold any space; ASCII ones are escaped.
+		for _, root := range []string{"/", "/a\\040b", "/a\u00a0b", "/a\u2003b\u0085c"} {
+			table := strings.Replace(table(point), "8:3 / ", "8:3 "+root+" ", 1)
+			if got := mountedBelow(table, "/data/extensions", "/data/extensions/films"); got != want || !mountsReadable(table) {
+				t.Errorf("%q %q %v", root, point, got)
+			}
 		}
+	}
+	for _, bad := range []string{"", "\n", "1 0 8:1 / /", table("/media") + "3 2 8:3", table("/media") + "\n" + table("/media")} {
+		if mountsReadable(bad) {
+			t.Errorf("%q", bad)
+		}
+	}
+	if ro, ok := readOnlyFromMountinfo("1 0 8:1 / / rw - ext4 a rw\n2 1 8:2 /a\u00a0b /media ro - ext4 b rw\n", "/media"); !ro || !ok {
+		t.Error("read-only mount missed")
+	}
+}
+
+// What cannot be checked, or a mount found, stops every deletion: a removal
+// changes nothing and what is pending stays so, until the check succeeds.
+func TestDeletionNeedsTheMountTable(t *testing.T) {
+	ext := fake{id: "essai", secrets: testSecret}
+	real := mountTable
+	t.Cleanup(func() { mountTable = real })
+	for name, c := range map[string]struct {
+		table func(dir string) (string, error)
+		says  string
+	}{
+		"unreadable": {func(string) (string, error) { return "", os.ErrPermission }, "pas pu vérifier"},
+		"empty":      {func(string) (string, error) { return "", nil }, "pas pu vérifier"},
+		"cut":        {func(string) (string, error) { return "1 0 8:1 / / rw - ext4 a rw\n2 1 8:2", nil }, "pas pu vérifier"},
+		"mounted": {func(dir string) (string, error) {
+			return "1 0 8:1 /a\u00a0b " + strings.ReplaceAll(filepath.ToSlash(dir), " ", "\\040") + "/extensions/essai/films rw - ext4 a rw\n", nil
+		}, "mène à un autre emplacement"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			dir, err := filepath.EvalSymlinks(t.TempDir())
+			if err != nil {
+				t.Fatal(err)
+			}
+			if name == "mounted" && !strings.HasPrefix(dir, "/") {
+				t.Skip("a mount point starts with /")
+			}
+			broken := func() (string, error) { return c.table(dir) }
+			mountTable = real
+			h := newServer(t, dir, ext)
+			post(t, h, "/extensions/essai/install", nil)
+			write(t, "x", dir, "extensions", "essai", "cle.json")
+			mountTable = broken
+			for _, erase := range []bool{false, true} {
+				if w := removeShown(t, h, "essai", erase); w.Code != http.StatusConflict || !strings.Contains(w.Body.String(), c.says) {
+					t.Fatal(w.Code, w.Body.String())
+				}
+			}
+			if !exists(t, dir, "extensions", "essai", "cle.json") || len(readList(t, dir).Installed) != 1 {
+				t.Fatal("changed")
+			}
+
+			write(t, `{"format":2,"installed":[],"pending":[{"id":"essai","secrets":["cle.json"]}]}`, dir, extensionsFile)
+			h = newServer(t, dir, ext)
+			if w := post(t, h, "/extensions/essai/install", nil); w.Code != http.StatusConflict {
+				t.Fatal(w.Code)
+			}
+			if l := readList(t, dir); !exists(t, dir, "extensions", "essai", "cle.json") || len(l.Pending) != 1 || l.Format != 2 {
+				t.Fatal("request forgotten", l)
+			}
+			mountTable = real
+			newServer(t, dir, ext)
+			if exists(t, dir, "extensions", "essai", "cle.json") || readList(t, dir).Format != 1 {
+				t.Fatal("not finished")
+			}
+		})
+	}
+}
+
+// The file system says whether CLE.JSON is cle.json.
+func TestSecretsOfAnotherCase(t *testing.T) {
+	dir := t.TempDir()
+	h := newServer(t, dir, fake{id: "essai", secrets: testSecret})
+	post(t, h, "/extensions/essai/install", nil)
+	own := filepath.Join(dir, "extensions", "essai")
+	write(t, "x", own, "CLE.JSON")
+	write(t, "x", own, ".Cle.Json-aB1.TMP")
+	write(t, "x", own, "choix.json")
+	same := exists(t, own, "cle.json")
+	if w := removeShown(t, h, "essai", false); w.Code != http.StatusSeeOther {
+		t.Fatal(w.Code)
+	}
+	if exists(t, own, "cle.json") || exists(t, own, ".cle.json-aB1.tmp") || !exists(t, own, "choix.json") {
+		t.Fatal("secret left, or data lost")
+	}
+	if exists(t, own, "CLE.JSON") == same || exists(t, own, ".Cle.Json-aB1.TMP") == same {
+		t.Fatal("another file deleted, or the same one left")
+	}
+}
+
+// A secret that was alone leaves no folder, whoever finishes the removal.
+func TestResumedRemovalLeavesNoEmptyFolder(t *testing.T) {
+	ext := fake{id: "essai", secrets: testSecret}
+	for _, alone := range []bool{true, false} {
+		dir := t.TempDir()
+		write(t, `{"format":2,"installed":[],"pending":[{"id":"essai","secrets":["cle.json"]}]}`, dir, extensionsFile)
+		write(t, "x", dir, "extensions", "essai", "cle.json")
+		if !alone {
+			write(t, "x", dir, "extensions", "essai", "choix.json")
+		}
+		e := OpenExtensions(dir, nil, []extension.Extension{ext})
+		if exists(t, dir, "extensions", "essai") == alone || e.StatesWithKept()[0].Kept == alone || exists(t, dir, "extensions", "essai", "cle.json") {
+			t.Error(alone)
+		}
+		e.Close()
 	}
 }
 

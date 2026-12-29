@@ -16,6 +16,16 @@ import (
 // errElsewhere: the folder is, or holds, another place.
 var errElsewhere = errors.New("le dossier de données de cette extension mène à un autre emplacement (lien ou montage). Mosaune n’y efface rien : remettez un dossier ordinaire à sa place, puis recommencez")
 
+// errUnverified: the mounts could not be read, so nothing is deleted.
+var errUnverified = errors.New("Mosaune n’a pas pu vérifier si un autre emplacement est monté dans le dossier de données de cette extension. Par prudence, il n’y efface rien")
+
+// errNoMountTable: this system has no mountinfo (it is not Linux). What is
+// checked there is plainFolder.
+var errNoMountTable = errors.New("no mountinfo on this system")
+
+// mountTable is replaced by the tests.
+var mountTable = readMountTable
+
 // removeAll is replaced by the tests to fail as a disk does.
 var removeAll = (*os.Root).RemoveAll
 
@@ -63,8 +73,8 @@ func (e *Extensions) inFolder(id string, do func(all, own *os.Root) error) error
 		return err
 	}
 	defer own.Close()
-	if e.mountedIn(id) {
-		return errElsewhere
+	if err := e.checkMounts(id); err != nil {
+		return err
 	}
 	return do(all, own)
 }
@@ -85,7 +95,9 @@ func (e *Extensions) eraseFolder(id string) error {
 }
 
 // eraseSecrets deletes the files named, and the copies left by an
-// interrupted write (extension.Secret).
+// interrupted write (extension.Secret). The file system decides which names
+// are the same: every deletion asks for the declared spelling, so CLE.JSON
+// goes where it can be read as cle.json, and stays where it is another file.
 func (e *Extensions) eraseSecrets(id string, files []string) error {
 	return e.inFolder(id, func(_, own *os.Root) error {
 		dir, err := own.Open(".")
@@ -94,17 +106,34 @@ func (e *Extensions) eraseSecrets(id string, files []string) error {
 		}
 		names, err := dir.Readdirnames(-1)
 		dir.Close()
-		for _, name := range names {
-			for _, s := range files {
-				if name == s || strings.HasPrefix(name, "."+s+"-") && strings.HasSuffix(name, ".tmp") {
-					if rmErr := own.Remove(name); rmErr != nil && !errors.Is(rmErr, os.ErrNotExist) {
-						err = rmErr
-					}
+		remove := func(name string) {
+			if rmErr := own.Remove(name); rmErr != nil && !errors.Is(rmErr, os.ErrNotExist) {
+				err = rmErr
+			}
+		}
+		for _, s := range files {
+			remove(s)
+			for _, name := range names {
+				if copied, ok := temporaryOf(s, name); ok {
+					remove(copied)
 				}
 			}
 		}
 		return err
 	})
+}
+
+// temporaryOf reports whether name is, whatever its case, a temporary copy
+// of the file s, and returns it with the declared spelling.
+func temporaryOf(s, name string) (string, bool) {
+	prefix, suffix := "."+s+"-", ".tmp"
+	lower := strings.ToLower(name)
+	if !strings.HasPrefix(lower, prefix) || !strings.HasSuffix(lower, suffix) {
+		return "", false
+	}
+	// By character: a lower case may take fewer bytes. s is ASCII.
+	r := []rune(name)
+	return prefix + string(r[len(prefix):len(r)-len(suffix)]) + suffix, true
 }
 
 // eraseEmpty deletes the folder of id if it holds nothing.
@@ -115,26 +144,39 @@ func (e *Extensions) eraseEmpty(id string) {
 	})
 }
 
-// mountedIn reports whether another place is mounted on the way to the
-// folder of id, below the data folder, or anywhere inside it.
-func (e *Extensions) mountedIn(id string) bool {
-	table := mountTable()
-	if table == "" {
-		return false
+// checkMounts refuses a folder of id with another place mounted on the way
+// to it, below the data folder, or anywhere inside it. On Linux, a table
+// that cannot be read or understood is refused too.
+func (e *Extensions) checkMounts(id string) error {
+	table, err := mountTable()
+	if errors.Is(err, errNoMountTable) {
+		return nil
+	}
+	if err != nil || !mountsReadable(table) {
+		return errUnverified
 	}
 	data, err := filepath.Abs(e.dataDir)
 	if err == nil {
 		data, err = filepath.EvalSymlinks(data)
 	}
-	return err != nil || mountedBelow(table, data+"/extensions", data+"/extensions/"+id)
+	if err != nil {
+		return errUnverified
+	}
+	folder := filepath.ToSlash(filepath.Join(data, "extensions"))
+	if mountedBelow(table, folder, folder+"/"+id) {
+		return errElsewhere
+	}
+	return nil
 }
 
 // mountedBelow reports whether the table (proc(5), mountinfo) has a mount
-// point at folder, at own, a folder of it, or below own.
+// point at folder, at own, a folder of it, or below own. Case is ignored:
+// the folder may be on a file system that ignores it.
 func mountedBelow(table, folder, own string) bool {
+	folder, own = strings.ToLower(folder), strings.ToLower(own)
 	for _, line := range strings.Split(table, "\n") {
-		if fields := strings.Fields(line); len(fields) >= 6 {
-			if point := unescapeMount(fields[4]); point == folder || within(point, own) {
+		if fields := mountFields(line); fields != nil {
+			if point := strings.ToLower(unescapeMount(fields[4])); point == folder || within(point, own) {
 				return true
 			}
 		}

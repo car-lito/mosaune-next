@@ -224,10 +224,10 @@ func (e *Extensions) finish(gone []leavingExtension) error {
 		if i := slices.IndexFunc(todo, func(p pendingRemoval) bool { return p.ID == l.id }); i >= 0 {
 			if err := e.settle(todo[i]); err != nil {
 				failed[l.id] = err
-				continue
 			}
+			continue
 		}
-		e.eraseEmpty(l.id) // An extension that kept nothing leaves no folder.
+		e.eraseEmpty(l.id)
 	}
 	e.mu.Lock()
 	defer e.mu.Unlock()
@@ -251,7 +251,7 @@ func (e *Extensions) finish(gone []leavingExtension) error {
 }
 
 // settle deletes what p names. It can be repeated: what is already gone is
-// not an error.
+// not an error. An extension that kept nothing leaves no folder.
 func (e *Extensions) settle(p pendingRemoval) error {
 	if p.Erase {
 		if err := e.eraseFolder(p.ID); err != nil {
@@ -262,6 +262,7 @@ func (e *Extensions) settle(p pendingRemoval) error {
 	if err := e.eraseSecrets(p.ID, p.Secrets); err != nil {
 		return fmt.Errorf("sa clé ou son mot de passe n’a pas pu être effacé (%s) et se trouve encore dans le volume. Un nouvel essai aura lieu au prochain démarrage ; vous pouvez aussi effacer ses données.", describe(err))
 	}
+	e.eraseEmpty(p.ID)
 	return nil
 }
 

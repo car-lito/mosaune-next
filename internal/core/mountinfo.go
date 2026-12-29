@@ -2,14 +2,37 @@ package core
 
 import "strings"
 
+// mountFields splits a line of mountinfo, nil if it is not one. The kernel
+// separates the fields with one space and escapes the ASCII spaces of the
+// paths; any other space (U+00A0…) belongs to a path.
+func mountFields(line string) []string {
+	fields := strings.Split(line, " ")
+	if len(fields) < 6 || !strings.HasPrefix(fields[4], "/") {
+		return nil
+	}
+	return fields
+}
+
+// mountsReadable reports whether the table is complete enough to say that
+// nothing is mounted somewhere: not empty, and every line understood.
+func mountsReadable(table string) bool {
+	lines := strings.Split(strings.TrimSuffix(table, "\n"), "\n")
+	for _, line := range lines {
+		if mountFields(line) == nil {
+			return false
+		}
+	}
+	return true
+}
+
 // readOnlyFromMountinfo finds the mount holding path (the longest mount
 // point that contains it, the last one listed when stacked) and tells
 // whether its per-mount options include "ro". See proc(5).
 func readOnlyFromMountinfo(table, path string) (readOnly, found bool) {
 	best := -1
 	for _, line := range strings.Split(table, "\n") {
-		fields := strings.Fields(line)
-		if len(fields) < 6 {
+		fields := mountFields(line)
+		if fields == nil {
 			continue
 		}
 		point := unescapeMount(fields[4])

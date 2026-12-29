@@ -44,9 +44,9 @@ Les fichiers médias ne sont jamais touchés. Une mise à jour ou un redémarrag
 
 Tant qu’un effacement attend, `extensions.json` est au format 2 ; il revient au format 1 une fois tout terminé. Si cette dernière écriture échoue, le démarrage suivant s’en charge.
 
-**Effacements confinés.** Tout effacement, secrets compris, passe par `internal/core/confined.go` : il ouvre un par un les dossiers du volume, `extensions` puis `<id>`, sans suivre de lien. Si l’un d’eux est un lien, ou si un autre emplacement y est monté (Linux), rien n’est effacé. Un retrait qui devrait effacer quelque chose est alors refusé avant tout changement ; une demande en attente le reste jusqu’à ce qu’un dossier ordinaire soit remis en place.
+**Effacements confinés.** Tout effacement, secrets compris, passe par `internal/core/confined.go` : il ouvre un par un les dossiers du volume, `extensions` puis `<id>`, sans suivre de lien. Si l’un d’eux est un lien, ou si un autre emplacement y est monté (Linux), rien n’est effacé. Il en va de même sous Linux quand la liste des montages (`/proc/self/mountinfo`) ne peut pas être lue ou comprise. Un retrait qui devrait effacer quelque chose est alors refusé avant tout changement ; une demande en attente le reste jusqu’à ce qu’un dossier ordinaire soit remis en place.
 
-**Secrets.** Une extension déclare ses fichiers secrets dans `Manifest.Secrets` : nom du fichier, et nom à montrer. Le noyau ne les lit jamais. Il efface aussi une copie temporaire `.<fichier>-*.tmp` laissée par une écriture interrompue. Les noms sont gardés dans `extensions.json`, pour une image qui n’aurait plus l’extension.
+**Secrets.** Une extension déclare ses fichiers secrets dans `Manifest.Secrets` : nom du fichier, et nom à montrer. Le noyau ne les lit jamais. Il efface aussi une copie temporaire `.<fichier>-*.tmp` laissée par une écriture interrompue. Le système de fichiers décide si deux noms qui ne diffèrent que par la casse sont le même fichier : `CLE.JSON` est effacé là où il se lit aussi `cle.json`. Les noms sont gardés dans `extensions.json`, pour une image qui n’aurait plus l’extension.
 
 **Retour à la 0.15.3.** Elle laisse les données conservées en place et les retrouve à la réinstallation. Mais un retrait fait depuis la 0.15.3 efface **toutes** les données de l’extension, sans confirmation.
 

@@ -8,7 +8,7 @@
 - **Clé TMDB** : effacée à chaque retrait de TMDB, même si le reste est conservé ; la confirmation le dit. Une mise à jour, un redémarrage ou le retrait de Films n’y touchent pas.
 - **Données conservées** : annoncées dans la liste des extensions et effaçables à la demande, y compris celles d’une extension que cette version n’a pas.
 - **Confirmation périmée** : si les extensions concernées ont changé depuis son affichage, même réinstallées à l’identique, rien n’est fait et Mosaune redemande confirmation.
-- **Effacements confinés** : Mosaune n’efface que dans le dossier de données de l’extension. Si ce dossier est un lien ou un montage, il refuse et ne change rien.
+- **Effacements confinés** : Mosaune n’efface que dans le dossier de données de l’extension. Si ce dossier est un lien ou un montage, ou si les montages ne peuvent pas être vérifiés sous Linux, il refuse et ne change rien.
 - **Interruption ou erreur du disque** : ce qui reste à effacer est noté avant de commencer, puis terminé au démarrage suivant ou avant une réinstallation.
 - **Contrat** : `Manifest.Secrets` (fichiers effacés à chaque retrait). `extensions.json` reste au format 1 et gagne `secrets`, ignoré par la 0.15.3. Il passe au format 2 le temps d’un effacement (`pending`).
 

@@ -9,10 +9,9 @@ import (
 // stRdonly is ST_RDONLY from statvfs(3): the mount is read-only.
 const stRdonly = 0x1
 
-// mountTable is /proc/self/mountinfo, empty when it cannot be read.
-func mountTable() string {
-	raw, _ := os.ReadFile("/proc/self/mountinfo")
-	return string(raw)
+func readMountTable() (string, error) {
+	raw, err := os.ReadFile("/proc/self/mountinfo")
+	return string(raw), err
 }
 
 // mountReadOnly reads the mount options; nothing is written to the folder.
