@@ -420,7 +420,7 @@ func (r *running) hideAuto(w http.ResponseWriter, req *http.Request) {
 		r.renderAuto(w, req, http.StatusNotFound, "", "")
 		return
 	} else {
-		err = r.hideCollection(ref, c.Title, revision)
+		err = r.hideCollection(ref, c.Title, revision, choices.Revision)
 	}
 	if err != nil {
 		code, text := r.autoCode(err)

@@ -155,9 +155,11 @@ func (r *running) setAuto(revision int, on bool) error {
 	})
 }
 
-func (r *running) hideCollection(id, name string, revision int) error {
+// hideCollection hides id. switched is the revision of the switch when the
+// request was read: turned off since, even if on again, it is refused.
+func (r *running) hideCollection(id, name string, revision, switched int) error {
 	return r.writeAuto(func(s *savedAuto) error {
-		if _, hidden := s.Hidden[id]; hidden || s.revisionOf(id) != revision {
+		if _, hidden := s.Hidden[id]; hidden || !*s.Enabled || s.Revision != switched || s.revisionOf(id) != revision {
 			return errAutoOld
 		}
 		delete(s.Removed, id)

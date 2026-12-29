@@ -165,6 +165,90 @@ func TestSagaHiddenDuringPass(t *testing.T) {
 	}
 }
 
+// Hidden while the call waits for its turn: nothing is sent, nothing is lost
+// and nothing is put off.
+func TestSagaHiddenInQueue(t *testing.T) {
+	for _, id := range []string{"tmdb:12", "*"} {
+		t.Run(id, func(t *testing.T) {
+			data, lib := t.TempDir(), &services{}
+			lib.add("a", "Film d'essai", 2026)
+			run, f := sagaRun(t, data, lib, map[string]string{"12": saga12})
+			run.sagasPass(context.Background(), false)
+			if f.collections.Load() != 1 {
+				t.Fatal("not asked")
+			}
+			file := filepath.Join(data, sagasDir, sagaName(12))
+			before, err := os.ReadFile(file)
+			if err != nil {
+				t.Fatal(err)
+			}
+			run.sagas.mu.Lock()
+			g := run.sagas.known[12]
+			g.Fetched = time.Now().Add(-foundTTL)
+			run.sagas.known[12] = g
+			run.sagas.mu.Unlock()
+
+			turn := time.Now().Add(700 * time.Millisecond)
+			run.client.mu.Lock()
+			run.client.last = turn
+			run.client.mu.Unlock()
+			done := make(chan struct{})
+			go func() { run.sagasPass(context.Background(), false); close(done) }()
+			for queued := false; !queued; time.Sleep(time.Millisecond) {
+				run.client.mu.Lock()
+				queued = run.client.last.After(turn)
+				run.client.mu.Unlock()
+				if time.Now().After(turn) {
+					t.Fatal("not queued")
+				}
+			}
+			lib.hide(id, true)
+			<-done
+			if n := f.collections.Load(); n != 1 {
+				t.Fatalf("%d calls", n)
+			}
+			after, _ := os.ReadFile(file)
+			if string(after) != string(before) || run.sagas.failures != 0 || len(run.sagas.failed)+len(run.sagas.later) != 0 || !run.sagas.next.IsZero() {
+				t.Fatal("counted as a failure")
+			}
+			lib.hide(id, false)
+			if _, ok := oneSaga(run); !ok {
+				t.Fatal("forgotten")
+			}
+			run.sagasPass(context.Background(), false)
+			if n := f.collections.Load(); n != 2 {
+				t.Fatalf("%d calls once shown again", n)
+			}
+		})
+	}
+}
+
+// A file searched without result keeps its place in doubt, and is still
+// matched to nothing.
+func TestSagaUnsureAfterEmptySearch(t *testing.T) {
+	lib := &services{}
+	lib.add("a", "Film d'essai", 2026)
+	run, f := sagaRun(t, t.TempDir(), lib, map[string]string{"12": strings.ReplaceAll(saga12, "2028-01-01", "2020-01-01")})
+	run.sagasPass(context.Background(), false)
+	lib.add("z", "Suite d'essai", 2020)
+	for _, when := range []string{"before", "after"} {
+		c, ok := oneSaga(run)
+		if !ok || !c.Items[1].Unsure || c.Items[1].InLibrary || c.Items[1].Local != "" {
+			t.Fatalf("%s the search: %+v", when, c.Items)
+		}
+		n := f.searches.Load()
+		run.resolvePass(context.Background())
+		if when == "before" && f.searches.Load() == n {
+			t.Fatal("not searched")
+		}
+	}
+	// Elsewhere it stays apart, as before.
+	byID, loose := run.library()
+	if len(byID) != 1 || len(loose) != 0 {
+		t.Fatal(byID, loose)
+	}
+}
+
 func TestSagaKeyChangedMeanwhile(t *testing.T) {
 	data, lib := t.TempDir(), &services{}
 	lib.add("a", "Film d'essai", 2026)

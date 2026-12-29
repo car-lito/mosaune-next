@@ -112,6 +112,15 @@ func (c *client) wait(ctx context.Context) error {
 
 // get calls an API endpoint and decodes its JSON answer into out.
 func (c *client) get(ctx context.Context, key Key, endpoint string, params url.Values, out any) error {
+	return c.getIf(ctx, key, endpoint, params, out, nil)
+}
+
+// errUnwanted: the call was given up before being sent.
+var errUnwanted = errors.New("Demande abandonnée.")
+
+// getIf is get for a call that may lose its reason while it waits for its
+// turn: still, if any, is asked after the wait, just before sending.
+func (c *client) getIf(ctx context.Context, key Key, endpoint string, params url.Values, out any, still func() bool) error {
 	if err := c.wait(ctx); err != nil {
 		return err
 	}
@@ -129,6 +138,12 @@ func (c *client) get(ctx context.Context, key Key, endpoint string, params url.V
 	}
 	req.URL.RawQuery = params.Encode()
 	req.Header.Set("Accept", "application/json")
+	if still != nil && !still() {
+		return errUnwanted
+	}
+	if ctx.Err() != nil {
+		return ctx.Err()
+	}
 	res, err := c.http.Do(req)
 	if err != nil {
 		if ctx.Err() != nil {

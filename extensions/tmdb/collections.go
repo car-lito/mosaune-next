@@ -221,7 +221,7 @@ func (r *running) librarySagas() []int {
 
 // sagasPass asks TMDB for the sagas of the library that need it, or only for
 // those whose page was opened. Whether a saga is wanted is checked before
-// each call. The first failure ends it and puts the next attempt off.
+// each call, and again once its turn has come. The first failure ends it and puts the next attempt off.
 func (r *running) sagasPass(ctx context.Context, onlyAsked bool) {
 	s := r.session()
 	if s.key == nil {
@@ -242,9 +242,12 @@ func (r *running) sagasPass(ctx context.Context, onlyAsked bool) {
 		if !r.sagas.due(id, time.Now()) {
 			continue
 		}
-		g, err := r.client.saga(c, *s.key, id)
+		g, err := r.client.saga(c, *s.key, id, func() bool { return wanted(id) })
 		if c.Err() != nil {
 			return
+		}
+		if errors.Is(err, errUnwanted) {
+			continue // hidden meanwhile: neither a failure nor an answer
 		}
 		now := time.Now()
 		if errors.Is(err, errNotFound) {
@@ -389,10 +392,11 @@ func (r *running) Collection(ctx context.Context, kind, id string) (extension.Co
 
 // sagaViewer gives sagas as the contract asks, with one reading of the
 // library for all of them. Only a confirmed match leads to a film; a title
-// alone makes it uncertain.
+// alone makes it uncertain, also after a search that found nothing: the file is
+// there, and nothing says which film it is.
 func (r *running) sagaViewer() func(savedSaga) extension.Collection {
-	byID, loose := r.library()
-	titles := newLooseIndex(loose)
+	byID, loose, unfound := r.libraryAll()
+	titles := newLooseIndex(append(loose, unfound...))
 	pages, _ := r.env.Services.Provider(extension.FilmPages)
 	return func(g savedSaga) extension.Collection {
 		c := extension.Collection{Title: g.Title, Overview: g.Overview, Complete: g.Complete, Items: make([]extension.CollectionItem, 0, len(g.Films))}
@@ -417,7 +421,7 @@ func (r *running) sagaViewer() func(savedSaga) extension.Collection {
 
 // saga asks TMDB for a saga. The fields that make it usable are checked: an
 // answer without them does not replace what is kept.
-func (c *client) saga(ctx context.Context, key Key, id int) (savedSaga, error) {
+func (c *client) saga(ctx context.Context, key Key, id int, wanted func() bool) (savedSaga, error) {
 	var a struct {
 		ID       int    `json:"id"`
 		Name     string `json:"name"`
@@ -432,7 +436,7 @@ func (c *client) saga(ctx context.Context, key Key, id int) (savedSaga, error) {
 			MediaType    string `json:"media_type"`
 		} `json:"parts"`
 	}
-	if err := c.get(ctx, key, "/3/collection/"+strconv.Itoa(id), url.Values{"language": {language}}, &a); err != nil {
+	if err := c.getIf(ctx, key, "/3/collection/"+strconv.Itoa(id), url.Values{"language": {language}}, &a, wanted); err != nil {
 		return savedSaga{}, err
 	}
 	g := savedSaga{ID: a.ID, Title: a.Name, Overview: a.Overview, Poster: a.Poster, Backdrop: a.Backdrop, Complete: true}

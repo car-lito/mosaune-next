@@ -385,8 +385,15 @@ func (r *running) prefetch(c context.Context) time.Duration {
 // by title and year, so that no film is said absent only because it was not
 // searched yet.
 func (r *running) library() (map[int]extension.Entry, []extension.Entry) {
-	byID := map[int]extension.Entry{}
-	var loose []extension.Entry
+	byID, loose, _ := r.libraryAll()
+	return byID, loose
+}
+
+// libraryAll also returns the films searched without result. They match no
+// TMDB film and are never compared to lead to one; a collection only says
+// that they may be one of its films.
+func (r *running) libraryAll() (byID map[int]extension.Entry, loose, unfound []extension.Entry) {
+	byID = map[int]extension.Entry{}
 	now := time.Now()
 	entries := r.env.Services.Library(extension.KindFilm)
 	r.fmu.RLock()
@@ -395,14 +402,16 @@ func (r *running) library() (map[int]extension.Entry, []extension.Entry) {
 		st, ok := r.films[e.Ref]
 		switch {
 		case ok && st.valid(e, now):
-			if _, taken := byID[st.ID]; st.ID > 0 && !taken {
+			if st.ID <= 0 {
+				unfound = append(unfound, e)
+			} else if _, taken := byID[st.ID]; !taken {
 				byID[st.ID] = e
 			}
 		default:
 			loose = append(loose, e)
 		}
 	}
-	return byID, loose
+	return byID, loose, unfound
 }
 
 // looseIndex finds the films not matched yet by their folded titles. Folding

@@ -53,7 +53,7 @@ Le filtre Collection porte l’identifiant de la source (`tmdb:123`). Un nom, ve
 Code : `collections.go` (pages) et `hidden.go` (choix). Une seule structure, `collection`, servira aussi aux collections manuelles : grille, page et cartes ne savent pas d’où elle vient. Adresses `collections/auto/<identifiant>` pour les automatiques ; `collections/<id>` est réservé aux manuelles.
 
 - **Films d’une saga** : ceux que la source liste, plus ceux de la bibliothèque que leur fiche y rattache. Deux fichiers du même film comptent une fois.
-- **Présent** seulement avec une correspondance établie. **À vérifier** : un film de la bibliothèque porte ce titre sans être encore associé. **À venir** : date de sortie future. Sans date, le film n’est dit ni absent ni à venir. **Absent** : tous les autres.
+- **Présent** seulement avec une correspondance établie. **À vérifier** : un film de la bibliothèque porte ce titre sans être associé, qu’il reste à chercher ou que la recherche n’ait rien trouvé ; il n’est relié à rien pour autant. **À venir** : date de sortie future. Sans date, le film n’est dit ni absent ni à venir. **Absent** : tous les autres.
 - **Total** : films sortis, ou possédés. Il n’est donné que si la source a répondu et que tous ses films sont lisibles. Sinon, seul le nombre de films possédés est écrit.
 - **Ordre** : date de sortie, ou année choisie par l’utilisateur ; dates inconnues à la fin.
 - **Avant la première réponse, sans clé ou hors ligne** : titre et films possédés seulement.
@@ -62,13 +62,13 @@ Code : `collections.go` (pages) et `hidden.go` (choix). Une seule structure, `co
 
 Les choix sont dans les données de **Films** (`collections-auto.json`), pas dans celles de la source : retirer TMDB, sa clé ou son cache n’en perd aucun. Une collection masquée le reste quel que soit le nombre de ses films, même aucun, jusqu’à « Afficher de nouveau » (Paramètres › Films, ou son adresse directe).
 
-- Une révision par collection et une pour l’interrupteur, vérifiées sous le verrou qui couvre l’écriture. Une page périmée est refusée.
+- Une révision par collection et une pour l’interrupteur, vérifiées sous le verrou qui couvre l’écriture. Une page périmée est refusée. Un masquage en cours est refusé aussi si l’interrupteur a changé entre-temps, même remis dans le même état.
 - Le formulaire envoie l’état voulu, pas « l’inverse » : envoyé deux fois, il ne change pas deux fois. Le nom gardé vient du serveur.
 - **Fichier illisible** : jamais écrasé. Les collections automatiques et leurs demandes sont suspendues, avec un message, car une collection masquée pourrait sinon réapparaître.
 
 ## Contrat avec la source
 
-`extension.Collector` : `Collections` (résumés, pour les identifiants demandés) et `Collection` (une, avec description et fond), sans réseau. Le noyau n’interroge une source que sur ses propres identifiants, vérifie titres, adresses et présence ; un film refusé rend la collection incomplète (`Complete`), donc sans total. `extension.CollectionOwner` : l’extension propriétaire dit par `CollectionWanted` si une collection est utile. La source consulte `Services.CollectionWanted` avant **chaque** demande ; sans propriétaire, la réponse est non.
+`extension.Collector` : `Collections` (résumés, pour les identifiants demandés) et `Collection` (une, avec description et fond), sans réseau. Le noyau n’interroge une source que sur ses propres identifiants, vérifie titres, adresses et présence ; un film refusé rend la collection incomplète (`Complete`), donc sans total. `extension.CollectionOwner` : l’extension propriétaire dit par `CollectionWanted` si une collection est utile. La source consulte `Services.CollectionWanted` avant **chaque** demande, et de nouveau juste avant l’envoi ; sans propriétaire, la réponse est non.
 
 `extension.Lister` : `Lists`, les listes de cinéma que la source garde déjà, demandées par `Services.Lists`. `Generation` change quand une liste montrée doit disparaître aussitôt (autre région, autre clé). Chaque film d’une liste garde son titre et sa page extérieure ; `Local` donne la page du film du serveur au moment de la réponse. Films n’ouvre ce lien que si l’identifiant actuel du fichier ne le contredit pas. Les saisons lisent des thèmes communs (`Facts.Themes`), pas les mots-clés ni les numéros d’une source.
 

@@ -1,10 +1,13 @@
 package films
 
 import (
+	"context"
 	"net/url"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
+	"sync"
 	"testing"
 	"testing/fstest"
 
@@ -301,6 +304,49 @@ func TestCollectionsOff(t *testing.T) {
 	_, body = get(t, run, "/collections")
 	contains(t, body, "tmdb:1")
 	lacks(t, body, "tmdb:2")
+}
+
+// slowCollection holds the first reading of a collection until next is closed.
+type slowCollection struct {
+	player
+	once          *sync.Once
+	entered, next chan struct{}
+}
+
+func (s slowCollection) Collection(ctx context.Context, kind, id string) (extension.Collection, bool) {
+	s.once.Do(func() {
+		close(s.entered)
+		<-s.next
+	})
+	return s.player.Collection(ctx, kind, id)
+}
+
+// Turned off, or off then on again, while a collection is being hidden: the
+// request is refused and the choices stay as they are.
+func TestHidingWhileSwitched(t *testing.T) {
+	for _, states := range [][]string{{"desactivees"}, {"desactivees", "activees"}} {
+		media, _ := sagaMedia(t)
+		svc := slowCollection{player{}, new(sync.Once), make(chan struct{}), make(chan struct{})}
+		run, data := start(t, extension.Env{Media: media, Services: svc})
+		done := make(chan int, 1)
+		go func() {
+			code, _, _ := submit(t, run, "/collections/auto/tmdb:1/masquer", url.Values{"revision": {"0"}})
+			done <- code
+		}()
+		<-svc.entered
+		for i, state := range states {
+			if code, _, _ := submit(t, run, "/reglages/collections", url.Values{"revision": {strconv.Itoa(i)}, "etat": {state}}); code != 303 {
+				t.Fatal(state, code)
+			}
+		}
+		before, _ := os.ReadFile(filepath.Join(data, autoFile))
+		close(svc.next)
+		code := <-done
+		after, _ := os.ReadFile(filepath.Join(data, autoFile))
+		if code != 409 || string(after) != string(before) {
+			t.Fatal(states, code, string(after))
+		}
+	}
 }
 
 // A file that cannot be read is never written over, and hides everything:

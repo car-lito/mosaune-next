@@ -5,7 +5,7 @@
 Nouveaux fichiers seulement : `collections-auto.json` (Films) et `collections/` (TMDB). La 0.15.3 les ignore et les laisse en place ; ses filtres nomment de nouveau les collections masquées.
 
 - **Collections** : un onglet de Films réunit les films d’une même saga, dès qu’une est connue. « Vos sagas » (deux films ou plus), puis « Un seul film ». « 4 films sur 6 » ne compte que les films sortis.
-- **Page d’une saga** : fond, affiche, description et films dans l’ordre de sortie. Films présents, absents, à venir et incertains (un fichier porte ce titre sans être encore associé) sont distingués. Titres, années et affiches choisis sont gardés.
+- **Page d’une saga** : fond, affiche, description et films dans l’ordre de sortie. Films présents, absents, à venir et incertains (un fichier porte ce titre sans être associé, même après une recherche sans résultat) sont distingués. Titres, années et affiches choisis sont gardés.
 - **Masquer une collection** depuis sa page : elle quitte l’onglet, les filtres et les fiches de ses films, et le reste après une réindexation, un ajout de films ou un changement de source. **Paramètres › Films** les liste et les réaffiche.
 - **Interrupteur général** dans Paramètres › Films. Les choix sont gardés.
 - **Sobriété** : une demande à TMDB par saga et par mois, en arrière-plan. Aucune pour une collection masquée, ni quand les collections automatiques sont désactivées. Aucune page n’attend TMDB.

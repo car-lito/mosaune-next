@@ -55,7 +55,7 @@ Films ajoute `<div data-mosaune-fiche-film data-element="films/…" data-externe
 ## Sagas
 
 - La saga d’un film est dans sa fiche (`belongs_to_collection`). Ses autres films viennent de `/3/collection/<id>` : une demande par saga de la bibliothèque, après les fiches, espacée comme elles. La réponse est gardée 30 jours dans `collections/c<id>.json` (200 films au plus). Une saga inconnue de TMDB est gardée aussi, pour ne pas la redemander à chaque passage.
-- Avant chaque demande, TMDB vérifie que la saga est voulue (`Services.CollectionWanted`) : jamais pour une collection masquée ou désactivée, qui n’est pas non plus nommée dans la fiche du film. Une réponse déjà en route est gardée sans être montrée.
+- Avant chaque demande, puis après son tour d’attente, juste avant l’envoi, TMDB vérifie que la saga est voulue (`Services.CollectionWanted`) : jamais pour une collection masquée ou désactivée, qui n’est pas non plus nommée dans la fiche du film. Une demande abandonnée ainsi ne compte pas comme une panne et garde le cache. Une réponse déjà en route est gardée sans être montrée.
 - Une page n’attend jamais. Ouvrir une saga encore inconnue la fait passer en premier.
 - Une panne repousse l’essai suivant, de plus en plus loin. Une réponse incomplète (sans titre ou sans film) ne remplace rien et n’est redemandée que le lendemain. Une réponse obtenue avec une ancienne clé est ignorée.
 
