@@ -65,6 +65,8 @@ try {
   const debut = () => page.eval(`(window.__images.length = 0, true)`);
   const images = () => page.eval(`window.__images.slice()`);
   const propre = async (nom) => {
+    // Un changement peut finir en deux ou trois images : on observe encore.
+    await page.jusqua(`window.__images.length > 3`, `${nom} : assez d’images observées`);
     const l = await images();
     const faux = l.filter((i) => i.vide || i.fuite || i.incomplet || !i.barre);
     page.verifier(l.length > 3 && faux.length === 0, `${nom} : ${l.length} images, jamais vide, incomplet ni barre refaite`, faux.slice(0, 2));
