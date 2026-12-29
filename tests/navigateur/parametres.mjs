@@ -108,6 +108,27 @@ try {
   await page.jusqua(`!${FENETRE}.matches(":popover-open")`, "annulé");
   page.verifier((await fetch(`${base}/x/films/`)).status === 200, "annuler ne retire rien");
 
+  // Un choix coché puis abandonné ne revient pas, quelle que soit la sortie.
+  const sorties = {
+    Annuler: () => page.cliquer(`[...${FENETRE}.querySelectorAll("button")].find((b) => b.textContent === "Annuler")`),
+    croix: () => page.cliquer(`${FENETRE}.querySelector(".mosaune-fermer")`),
+    "Échap": () => page.touche("Escape"),
+    "clic à côté": async () => {
+      for (const type of ["mousePressed", "mouseReleased"]) await page.envoyer("Input.dispatchMouseEvent", { type, x: 1200, y: 780, button: "left", clickCount: 1 });
+    },
+  };
+  for (const [nom, sortir] of Object.entries(sorties)) {
+    await ouvrirRetrait("retirer-films");
+    page.verifier(await page.eval(`!${CASE}.checked && !${CASE}.disabled`), `avant ${nom} : case libre et décochée`);
+    await page.cliquer(CASE);
+    page.verifier(await page.eval(`${CASE}.checked`), `avant ${nom} : case cochée`);
+    await sortir();
+    await page.jusqua(`!${FENETRE}.matches(":popover-open")`, `${nom} : fermée`);
+  }
+  await ouvrirRetrait("retirer-films");
+  page.verifier(await page.eval(`!${CASE}.checked && ${FENETRE}.querySelector('input[name="confirmation"]').value.length === 32`), "rouverte : décochée, confirmation intacte");
+  await sorties.Annuler();
+
   // Confirmation périmée : une autre session a retiré puis réinstallé Films.
   await page.eval(`(window.__doc = 1, true)`);
   await ouvrirRetrait("retirer-films");

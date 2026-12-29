@@ -38,13 +38,19 @@ Les fichiers médias ne sont jamais touchés. Une mise à jour ou un redémarrag
 
 **Données conservées.** Elles restent à leur place, `extensions/<id>` dans le volume ; réinstaller l’extension les retrouve. La liste des extensions les annonce et permet de les effacer, même si cette version de Mosaune n’a plus l’extension. Leur taille n’est pas calculée. Un dossier vide n’est pas gardé.
 
-**Confirmation.** Le formulaire porte une empreinte des installations montrées. Le serveur la vérifie sous le même verrou que le retrait. Une extension réinstallée, une autre liste de départs ou un redémarrage la rendent périmée : rien n’est fait (409) et la page revient avec des confirmations à jour. Champs acceptés : `confirmation` et `donnees=effacer` ; tout autre champ ou valeur est refusé (400).
+**Confirmation.** Le formulaire porte une empreinte des installations montrées. Le serveur la vérifie sous le même verrou que le retrait. Une extension réinstallée, une autre liste de départs ou un redémarrage la rendent périmée : rien n’est fait (409) et la page revient avec des confirmations à jour. La case d’effacement est décochée à chaque ouverture de la fenêtre ; sans JavaScript, elle reste inactive. Champs acceptés : `confirmation` et `donnees=effacer` ; tout autre champ ou valeur est refusé (400).
 
 **Interruption.** Ce qui reste à effacer est écrit dans `extensions.json` (`pending`) en même temps que le retrait, avant tout effacement. Après une coupure ou une erreur du disque, Mosaune termine au démarrage suivant, ou avant de réinstaller l’extension ; s’il ne peut pas, il refuse l’installation et le dit.
 
+Tant qu’un effacement attend, `extensions.json` est au format 2 ; il revient au format 1 une fois tout terminé. Si cette dernière écriture échoue, le démarrage suivant s’en charge.
+
+**Effacements confinés.** Tout effacement, secrets compris, passe par `internal/core/confined.go` : il ouvre un par un les dossiers du volume, `extensions` puis `<id>`, sans suivre de lien. Si l’un d’eux est un lien, ou si un autre emplacement y est monté (Linux), rien n’est effacé. Un retrait qui devrait effacer quelque chose est alors refusé avant tout changement ; une demande en attente le reste jusqu’à ce qu’un dossier ordinaire soit remis en place.
+
 **Secrets.** Une extension déclare ses fichiers secrets dans `Manifest.Secrets` : nom du fichier, et nom à montrer. Le noyau ne les lit jamais. Il efface aussi une copie temporaire `.<fichier>-*.tmp` laissée par une écriture interrompue. Les noms sont gardés dans `extensions.json`, pour une image qui n’aurait plus l’extension.
 
-**Retour à la 0.15.3.** Elle laisse les données conservées en place et les retrouve à la réinstallation. Mais un retrait fait depuis la 0.15.3 efface **toutes** les données de l’extension, sans confirmation. Elle ignore aussi `pending` : un effacement interrompu n’y est pas repris.
+**Retour à la 0.15.3.** Elle laisse les données conservées en place et les retrouve à la réinstallation. Mais un retrait fait depuis la 0.15.3 efface **toutes** les données de l’extension, sans confirmation.
+
+Cas exceptionnel : Mosaune a été coupé pendant un effacement, puis la 0.15.3 est démarrée. Elle ne lit pas le format 2 : **aucune extension n’est disponible** et toute installation est refusée, sans rien modifier. Redémarrer la nouvelle version termine l’effacement et rend le format 1 ; le retour à la 0.15.3 est ensuite possible.
 
 ## Accueil
 

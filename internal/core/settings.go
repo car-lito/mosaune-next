@@ -178,9 +178,9 @@ var extensionsTemplate = extension.Page("extensions", template.FuncMap{"join": f
 <p>Cette version de Mosaune n’a pas cette extension. Si elle gardait une clé ou un mot de passe, il reste avec ses données, sauf si vous les effacez.</p>
 {{- end}}{{end}}
 <p>Vos fichiers médias ne sont pas touchés.</p>
-<form method="post" action="/extensions/{{.ID}}/remove" autocomplete="off">
+<form method="post" action="/extensions/{{.ID}}/remove" autocomplete="off" data-mosaune-vierge>
 <input type="hidden" name="confirmation" value="{{.Confirmation}}">
-<p><label class="mosaune-case"><input type="checkbox" name="donnees" value="effacer"><span>Effacer aussi ses données<br><small class="mosaune-discret">Réglages, personnalisations et caches de {{.Name}}. C’est définitif.</small></span></label></p>
+<p><label class="mosaune-case"><input type="checkbox" name="donnees" value="effacer" disabled><span>Effacer aussi ses données<br><small class="mosaune-discret">Réglages, personnalisations et caches de {{.Name}}. C’est définitif.</small></span></label></p>
 <div class="mosaune-fenetre-pied">
 <button type="submit" class="mosaune-bouton mosaune-bouton-principal">Retirer</button>
 <button type="button" class="mosaune-bouton" popovertarget="retirer-{{.ID}}" popovertargetaction="hide">Annuler</button>

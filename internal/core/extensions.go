@@ -23,11 +23,11 @@ import (
 // Versions 0.1.x ignore it, so a rollback to them leaves it untouched.
 const extensionsFile = "extensions.json"
 
+// Format is 1, or 2 while something is pending (removal.go).
 type installedList struct {
 	Format    int              `json:"format"`
 	Installed []installedEntry `json:"installed"`
-	// Pending: ignored by the versions before 0.16.0.
-	Pending []pendingRemoval `json:"pending,omitempty"`
+	Pending   []pendingRemoval `json:"pending,omitempty"`
 }
 
 type installedEntry struct {
@@ -150,7 +150,7 @@ func OpenExtensionsIn(zone extension.Zone, dataDir string, media fs.FS, availabl
 		e.fileProblem = fmt.Sprintf("La liste des extensions installées ne peut pas être lue (%s).", describe(err))
 	default:
 		var list installedList
-		if json.Unmarshal(raw, &list) != nil || list.Format != 1 {
+		if json.Unmarshal(raw, &list) != nil || list.Format != 1 && list.Format != 2 {
 			e.fileProblem = "Le fichier extensions.json du volume est illisible ; il n’a pas été modifié."
 			break
 		}
@@ -479,7 +479,11 @@ func (e *Extensions) save(list []installedEntry, pending []pendingRemoval) error
 	if list == nil {
 		list = []installedEntry{}
 	}
-	if err := writeAtomically(e.dataDir, filepath.Join(e.dataDir, extensionsFile), installedList{Format: 1, Installed: list, Pending: pending}); err != nil {
+	format := 1
+	if len(pending) > 0 {
+		format = 2
+	}
+	if err := writeAtomically(e.dataDir, filepath.Join(e.dataDir, extensionsFile), installedList{Format: format, Installed: list, Pending: pending}); err != nil {
 		return fmt.Errorf("le volume de données n’accepte pas l’écriture (%s)", describe(err))
 	}
 	return nil

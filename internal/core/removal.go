@@ -6,7 +6,6 @@ import (
 	"encoding/hex"
 	"errors"
 	"fmt"
-	"io/fs"
 	"log"
 	"net/http"
 	"os"
@@ -23,6 +22,10 @@ import (
 // the removal itself (pendingRemoval), before anything is deleted: whatever
 // interrupts the work, the next start or the next installation finishes it.
 // An extension is never both installed and pending in that file.
+//
+// While something is pending, the list has format 2: a version before 0.16.0
+// would drop what is pending at its next write, and leave a secret behind.
+// It refuses the list instead, changes nothing, and runs no extension.
 //
 // Every removal is confirmed against what the page showed (confirmation).
 
@@ -41,12 +44,7 @@ var (
 	// ErrStaleConfirmation is returned when the extensions concerned are no
 	// longer those the confirmation showed. Nothing was changed.
 	ErrStaleConfirmation = errors.New("rien n’a été retiré ni effacé : les extensions ont changé depuis l’affichage de cette confirmation. Vérifiez la liste et confirmez de nouveau")
-
-	errLinkedFolder = errors.New("rien n’a été retiré ni effacé : le dossier de données de cette extension est un lien vers un autre emplacement. Effacez-le vous-même, ou gardez ses données")
 )
-
-// removeAll is replaced by the tests to fail as a disk does.
-var removeAll = os.RemoveAll
 
 func newBoot() string {
 	b := make([]byte, 16)
@@ -139,9 +137,6 @@ func (e *Extensions) detach(id string, confirmation *string, erase bool) ([]leav
 	if confirmation != nil && *confirmation != e.confirmation("retirer", leaving) {
 		return nil, ErrStaleConfirmation
 	}
-	if erase && e.linked(id) {
-		return nil, errLinkedFolder
-	}
 	var next []installedEntry
 	var out []leavingExtension
 	pending := slices.Clone(e.pending)
@@ -156,6 +151,10 @@ func (e *Extensions) detach(id string, confirmation *string, erase bool) ([]leav
 			p.Secrets = append(p.Secrets, s.File)
 		}
 		if p.Erase || p.Secrets != nil {
+			// Refused before any change, rather than left undone.
+			if err := e.confined(entry.ID); err != nil {
+				return nil, fmt.Errorf("rien n’a été retiré. %s : %s", e.name(entry.ID), describe(err))
+			}
 			pending = append(pending, p)
 		}
 	}
@@ -195,8 +194,8 @@ func (e *Extensions) EraseKept(id, confirmation string) error {
 		if e.isInstalled(id) || confirmation != e.confirmation("effacer", map[string]bool{id: true}) {
 			return ErrStaleConfirmation
 		}
-		if e.linked(id) {
-			return errLinkedFolder
+		if err := e.confined(id); err != nil {
+			return fmt.Errorf("rien n’a été effacé. %s : %s", e.name(id), describe(err))
 		}
 		pending := append(withoutPending(e.pending, id), pendingRemoval{ID: id, Erase: true})
 		if err := e.save(e.installed, pending); err != nil {
@@ -228,11 +227,7 @@ func (e *Extensions) finish(gone []leavingExtension) error {
 				continue
 			}
 		}
-		// An extension that kept nothing leaves no empty folder. This one
-		// fails, as it should, on a folder that holds something.
-		if !e.linked(l.id) {
-			_ = os.Remove(e.dataFor(l.id))
-		}
+		e.eraseEmpty(l.id) // An extension that kept nothing leaves no folder.
 	}
 	e.mu.Lock()
 	defer e.mu.Unlock()
@@ -258,29 +253,13 @@ func (e *Extensions) finish(gone []leavingExtension) error {
 // settle deletes what p names. It can be repeated: what is already gone is
 // not an error.
 func (e *Extensions) settle(p pendingRemoval) error {
-	dir := e.dataFor(p.ID)
 	if p.Erase {
-		// Links found inside are deleted, never followed.
-		if err := removeAll(dir); err != nil {
+		if err := e.eraseFolder(p.ID); err != nil {
 			return fmt.Errorf("l’effacement de ses données n’est pas terminé (%s). Il reprendra au prochain démarrage ; vous pouvez aussi le relancer.", describe(err))
 		}
 		return nil
 	}
-	entries, err := os.ReadDir(dir)
-	if errors.Is(err, os.ErrNotExist) {
-		return nil
-	}
-	for _, f := range entries {
-		for _, s := range p.Secrets {
-			// The file, and a copy left by an interrupted write.
-			if f.Name() == s || strings.HasPrefix(f.Name(), "."+s+"-") && strings.HasSuffix(f.Name(), ".tmp") {
-				if rmErr := os.Remove(filepath.Join(dir, f.Name())); rmErr != nil && !errors.Is(rmErr, os.ErrNotExist) {
-					err = rmErr
-				}
-			}
-		}
-	}
-	if err != nil {
+	if err := e.eraseSecrets(p.ID, p.Secrets); err != nil {
 		return fmt.Errorf("sa clé ou son mot de passe n’a pas pu être effacé (%s) et se trouve encore dans le volume. Un nouvel essai aura lieu au prochain démarrage ; vous pouvez aussi effacer ses données.", describe(err))
 	}
 	return nil
@@ -316,8 +295,8 @@ func (e *Extensions) settleAll() {
 }
 
 // forget records that removals are finished. Failing to is harmless: they
-// are done again at the next start, and an installation writes the list
-// without them.
+// are done again at the next start, and the next change writes the list
+// without them. Until then the list keeps format 2.
 func (e *Extensions) forget(pending []pendingRemoval) {
 	if len(pending) == len(e.pending) {
 		return
@@ -336,13 +315,6 @@ func withoutPending(list []pendingRemoval, id string) []pendingRemoval {
 		}
 	}
 	return out
-}
-
-// linked reports whether the data folder is a link put there by the owner:
-// deleting it would delete the link and leave the data.
-func (e *Extensions) linked(id string) bool {
-	info, err := os.Lstat(e.dataFor(id))
-	return err == nil && !info.IsDir()
 }
 
 func (e *Extensions) name(id string) string {
@@ -416,7 +388,7 @@ func (e *Extensions) StatesWithKept() []ExtensionState {
 	}
 	for _, f := range entries {
 		id := f.Name()
-		if !extension.ValidID(id) || e.isInstalled(id) || e.retiring[id] || !f.IsDir() && f.Type()&fs.ModeSymlink == 0 {
+		if !extension.ValidID(id) || e.isInstalled(id) || e.retiring[id] || f.Type().IsRegular() {
 			continue
 		}
 		i := slices.IndexFunc(out, func(st ExtensionState) bool { return st.ID == id })

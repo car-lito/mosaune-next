@@ -421,6 +421,22 @@ function equiperSuite(bloc) {
   veille.observe(bloc);
 }
 
+// Un choix coché puis abandonné (Annuler, croix, Échap, clic à côté) ne doit
+// pas attendre la fois suivante. Les cases d'un tel formulaire sont inactives
+// dans la page du serveur : sans ce script, aucun choix destructif.
+function remettreANeuf(fenetre) {
+  for (const f of fenetre.querySelectorAll("form[data-mosaune-vierge]")) {
+    f.reset();
+    for (const c of f.querySelectorAll('input[type="checkbox"]')) c.disabled = false;
+  }
+}
+// À l'ouverture ; beforetoggle ne remonte pas, d'où la capture.
+document.addEventListener("beforetoggle", (ev) => {
+  if (ev.newState === "open" && ev.target instanceof Element) remettreANeuf(ev.target);
+}, { capture: true });
+// Une fenêtre ouverte avant l'arrivée de ce script.
+for (const fenetre of document.querySelectorAll("[popover]:popover-open")) remettreANeuf(fenetre);
+
 function tout() {
   for (const s of document.querySelectorAll("select[data-mosaune-deroulant]:not([data-mosaune-equipee])")) equiperDeroulant(s);
   for (const f of document.querySelectorAll("form[data-mosaune-auto]:not([data-mosaune-equipee])")) equiperAuto(f);

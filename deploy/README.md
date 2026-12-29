@@ -48,7 +48,7 @@ Le fuseau utilisé est affiché dans Paramètres, Général (sur l’accueil ava
 2. Enregistrer ou relancer (`docker compose up -d`). L’image est téléchargée et le conteneur repart avec le même dossier de données.
 3. Recharger la page. « Instance créée le … avec la version … » ne change pas ; « Démarrage précédent » donne la version d’avant.
 
-**Retour de la 0.16.0 à la 0.15.3.** Les données conservées d’une extension retirée restent en place. Mais ne pas retirer d’extension depuis la 0.15.3 : elle efface alors toutes ses données, sans confirmation. Voir [Retirer une extension](../docs/parametres.md#retirer-une-extension).
+**Retour de la 0.16.0 à la 0.15.3.** Les données conservées d’une extension retirée restent en place. Mais ne pas retirer d’extension depuis la 0.15.3 : elle efface alors toutes ses données, sans confirmation. Si aucune extension n’apparaît sur la 0.15.3 et que la liste est dite illisible, un effacement avait été interrompu : relancer la 0.16.0 une fois, puis revenir. Voir [Retirer une extension](../docs/parametres.md#retirer-une-extension).
 
 Le fichier `instance.json` reste lisible par toutes les versions. Plus tard, quand Mosaune aura une vraie base de données, le retour arrière devra être vérifié séparément pour chaque changement de format.
 

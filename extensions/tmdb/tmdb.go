@@ -1,6 +1,6 @@
 // Package tmdb is the TMDB extension: it enriches the detail page of a film
 // with the details found on TMDB, with the owner's own key. Films works
-// without it; removing it deletes the key and everything it saved.
+// without it; removing it always deletes the key (Manifest.Secrets).
 //
 // This product uses the TMDB API but is not endorsed or certified by TMDB.
 package tmdb
@@ -12,6 +12,7 @@ import (
 	"errors"
 	"html/template"
 	"io/fs"
+	"math/rand/v2"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -98,6 +99,11 @@ type running struct {
 	summarySaved time.Time
 	cacheMu      sync.Mutex // the check of saveNewer and its write
 
+	// formBase is added to the revision of the key in the forms. Drawn at
+	// each start, it makes those of an earlier start, and so of an earlier
+	// installation whose revisions were the same, out of date.
+	formBase int
+
 	stop context.CancelFunc
 	wg   sync.WaitGroup
 }
@@ -109,6 +115,7 @@ func (t tmdb) Start(env extension.Env) (extension.Running, error) {
 		return nil, err
 	}
 	r.saved = saved
+	r.formBase = int(1<<40 + rand.Int64N(1<<52))
 	r.newKeySession()
 	r.loadOptions()
 	r.loadLists()
@@ -207,12 +214,6 @@ func (r *running) writeKey(revision int, key *Key) error {
 		return errChanged
 	}
 	next := savedKey{Format: 1, Revision: revision + 1, Key: key}
-	if revision == 0 {
-		// No file yet, or no longer: the extension may have been removed and
-		// installed again. The first revision is then new as well, so that a
-		// form shown before does not match this key.
-		next.Revision = int(time.Now().Unix())
-	}
 	raw, err := json.Marshal(next)
 	if err != nil {
 		return err
@@ -285,6 +286,7 @@ var messages = map[string]string{
 
 func (r *running) render(w http.ResponseWriter, req *http.Request, code int, message, problem string) {
 	key, revision := r.current()
+	revision += r.formBase
 	page := settingsPage{Shell: extension.NewShell(req, r.env.Services, "TMDB"), HasKey: key != nil, Revision: revision, Message: message, Problem: problem}
 	_, page.RegionRevision = r.region()
 	page.Regions = r.regionOptions()
@@ -342,6 +344,7 @@ func (r *running) setKey(w http.ResponseWriter, req *http.Request) {
 		return
 	}
 	// Checked before the call, then again when writing.
+	revision -= r.formBase
 	if _, current := r.current(); current != revision {
 		r.render(w, req, http.StatusConflict, "", errChanged.Error())
 		return
@@ -380,7 +383,7 @@ func (r *running) removeKey(w http.ResponseWriter, req *http.Request) {
 		r.render(w, req, http.StatusConflict, "", "Aucune clé n’est enregistrée.")
 		return
 	}
-	if err := r.writeKey(revision, nil); err != nil {
+	if err := r.writeKey(revision-r.formBase, nil); err != nil {
 		r.fail(w, req, err)
 		return
 	}

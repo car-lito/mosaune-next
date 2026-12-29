@@ -15,7 +15,6 @@ import (
 	"path/filepath"
 	"regexp"
 	"runtime"
-	"strconv"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -390,7 +389,7 @@ func TestKeyForm(t *testing.T) {
 	}
 	raw, _ := os.ReadFile(filepath.Join(data, keyFile))
 	var saved savedKey
-	if json.Unmarshal(raw, &saved) != nil || saved.Key == nil || saved.Key.Value != goodToken || saved.Revision <= 1 {
+	if json.Unmarshal(raw, &saved) != nil || saved.Key == nil || saved.Key.Value != goodToken || saved.Revision != 1 {
 		t.Fatalf("saved %s", raw)
 	}
 	if runtime.GOOS != "windows" {
@@ -411,10 +410,10 @@ func TestKeyForm(t *testing.T) {
 		}
 	}
 	// A restart reads the saved key.
+	old := currentRevision(t, run)
 	run = start(t, f, data)
-	rev = currentRevision(t, run)
-	if rev != strconv.Itoa(saved.Revision) {
-		t.Fatal(rev)
+	if rev = currentRevision(t, run); rev == old {
+		t.Fatal("the forms of an earlier start still hold", rev)
 	}
 	code, _, h = do(t, run, "POST", "/cle/retirer", url.Values{"revision": {rev}})
 	if code != 303 || h.Get("Location") != "../?etat=retiree" {
@@ -1429,29 +1428,68 @@ func TestCandidatesRevisionTakenBefore(t *testing.T) {
 }
 
 // Removed and installed again, the extension has lost its key file only
-// (Manifest.Secrets): a form shown before does not reach the new key.
+// (Manifest.Secrets). The revisions start again, but no form shown before is
+// accepted: neither the one of the first key, nor its removal, nor the check,
+// even within the same second.
 func TestKeyAfterReinstallation(t *testing.T) {
 	f := newFake(t)
 	data := t.TempDir()
-	save := func(run *running) {
-		if code, _, _ := do(t, run, "POST", "/cle", url.Values{"revision": {currentRevision(t, run)}, "cle": {goodToken}}); code != 303 {
-			t.Fatal(code)
-		}
-	}
 	if s := New().Manifest().Secrets; len(s) != 1 || s[0].File != keyFile || !s[0].Valid() {
 		t.Fatal(s)
 	}
-	// A key of an earlier version: its first revision was 1.
-	if err := os.WriteFile(filepath.Join(data, keyFile), []byte(`{"format":1,"revision":1,"key":{"kind":"v4","value":"`+goodToken+`"}}`), 0o600); err != nil {
-		t.Fatal(err)
+	save := func(run *running, rev string) int {
+		code, _, _ := do(t, run, "POST", "/cle", url.Values{"revision": {rev}, "cle": {goodToken}})
+		return code
 	}
-	old := currentRevision(t, start(t, f, data))
-	if err := os.Remove(filepath.Join(data, keyFile)); err != nil {
-		t.Fatal(err)
+	reinstall := func(run *running) *running {
+		t.Helper()
+		if err := run.Close(); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.Remove(filepath.Join(data, keyFile)); err != nil {
+			t.Fatal(err)
+		}
+		return start(t, f, data)
 	}
 	run := start(t, f, data)
-	save(run)
-	if code, _, _ := do(t, run, "POST", "/cle/retirer", url.Values{"revision": {old}}); code != 409 {
-		t.Fatal("new key removed by an old form", code)
+	blank := currentRevision(t, run)
+	if code := save(run, blank); code != 303 {
+		t.Fatal(code)
+	}
+	held := currentRevision(t, run)
+	run = reinstall(run)
+	for _, old := range []string{blank, held, "0", "1"} {
+		if code := save(run, old); code != 409 {
+			t.Fatal("key saved by an old form", old, code)
+		}
+	}
+	if code := save(run, currentRevision(t, run)); code != 303 {
+		t.Fatal(code)
+	}
+	for _, old := range []string{blank, held, "0", "1"} {
+		for _, path := range []string{"/cle/retirer", "/mots-cles"} {
+			if code, _, _ := do(t, run, "POST", path, url.Values{"revision": {old}}); code != 409 {
+				t.Fatal("old form accepted", path, old, code)
+			}
+		}
+	}
+	if key, _ := run.current(); key == nil {
+		t.Fatal("new key lost")
+	}
+	// A key saved by an earlier version keeps its file and its revision.
+	run = reinstall(run)
+	if err := run.Close(); err != nil {
+		t.Fatal(err)
+	}
+	raw := `{"format":1,"revision":7,"key":{"kind":"v4","value":"` + goodToken + `"}}`
+	if err := os.WriteFile(filepath.Join(data, keyFile), []byte(raw), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	run = start(t, f, data)
+	if key, rev := run.current(); key == nil || rev != 7 {
+		t.Fatal(rev)
+	}
+	if now, _ := os.ReadFile(filepath.Join(data, keyFile)); string(now) != raw {
+		t.Fatal("rewritten")
 	}
 }

@@ -9,6 +9,12 @@ import (
 // stRdonly is ST_RDONLY from statvfs(3): the mount is read-only.
 const stRdonly = 0x1
 
+// mountTable is /proc/self/mountinfo, empty when it cannot be read.
+func mountTable() string {
+	raw, _ := os.ReadFile("/proc/self/mountinfo")
+	return string(raw)
+}
+
 // mountReadOnly reads the mount options; nothing is written to the folder.
 // The mount table comes first: statfs flags are not passed through by every
 // environment (QEMU user emulation, used by the arm64 CI, reports none).

@@ -43,7 +43,7 @@ func (r *running) checkKeywords(w http.ResponseWriter, req *http.Request) {
 		return
 	}
 	s := r.session()
-	if s.rev != revision {
+	if s.rev != revision-r.formBase {
 		r.render(w, req, http.StatusConflict, "", errChanged.Error())
 		return
 	}

@@ -47,7 +47,7 @@ func TestConfirmationTellsWhatStays(t *testing.T) {
 	h := newServer(t, t.TempDir(), fake{id: "tmdb", secrets: secret})
 	post(t, h, "/extensions/tmdb/install", nil)
 	body := get(t, h, "/parametres/extensions").Body.String()
-	for _, want := range []string{`Effacé dans tous les cas : <strong>clé Essai</strong>`, `<input type="checkbox" name="donnees" value="effacer">`, "Ses données restent dans Mosaune"} {
+	for _, want := range []string{`Effacé dans tous les cas : <strong>clé Essai</strong>`, `<input type="checkbox" name="donnees" value="effacer" disabled>`, "Ses données restent dans Mosaune"} {
 		if !strings.Contains(body, want) {
 			t.Fatal(want, body)
 		}

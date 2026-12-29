@@ -3,6 +3,7 @@ package core
 import (
 	"encoding/json"
 	"errors"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
@@ -281,10 +282,10 @@ func TestDiskErrors(t *testing.T) {
 	h := newServer(t, dir, exts...)
 	post(t, h, "/extensions/essai/install", nil)
 	write(t, "x", dir, "extensions", "essai", "choix.json")
-	removeAll = func(string) error {
+	removeAll = func(*os.Root, string) error {
 		return &os.PathError{Op: "unlinkat", Path: "/secret/chemin", Err: errors.New("erreur d’entrée-sortie")}
 	}
-	defer func() { removeAll = os.RemoveAll }()
+	defer func() { removeAll = (*os.Root).RemoveAll }()
 	w := removeShown(t, h, "essai", true)
 	if w.Code != http.StatusConflict || !strings.Contains(w.Body.String(), "n’est pas terminé (erreur d’entrée-sortie)") || strings.Contains(w.Body.String(), "/secret/chemin") {
 		t.Fatal(w.Code, w.Body.String())
@@ -296,11 +297,11 @@ func TestDiskErrors(t *testing.T) {
 		t.Fatal("installed on data to delete", w.Code)
 	}
 	h = newServer(t, dir, exts...)
-	if p := readList(t, dir).Pending; len(p) != 1 || !p[0].Erase {
+	if p := readList(t, dir).Pending; len(p) != 1 || !p[0].Erase || readList(t, dir).Format != 2 {
 		t.Fatal("forgotten", p)
 	}
-	removeAll = os.RemoveAll
-	if w = post(t, h, "/extensions/essai/install", nil); w.Code != http.StatusSeeOther || exists(t, dir, "extensions", "essai", "choix.json") || readList(t, dir).Pending != nil {
+	removeAll = (*os.Root).RemoveAll
+	if w = post(t, h, "/extensions/essai/install", nil); w.Code != http.StatusSeeOther || exists(t, dir, "extensions", "essai", "choix.json") || readList(t, dir).Pending != nil || readList(t, dir).Format != 1 {
 		t.Fatal("not finished before the installation", w.Code)
 	}
 	if strings.Contains(get(t, h, "/").Body.String(), "n’est pas terminé") {
@@ -343,6 +344,137 @@ func TestUnreadableListOffersNoErasure(t *testing.T) {
 	}
 	if err := e.EraseKept("essai", e.confirmation("effacer", map[string]bool{"essai": true})); err == nil || !exists(t, dir, "extensions", "essai", "choix.json") {
 		t.Fatal(err)
+	}
+}
+
+// Nothing is deleted through a link, whichever folder it replaces and
+// whatever asks for the deletion: a removal, the start or an installation.
+func TestDeletionsStayInTheDataFolder(t *testing.T) {
+	ext := fake{id: "essai", secrets: testSecret}
+	for _, parent := range []bool{false, true} {
+		for name, pending := range map[string]string{"removal": "", "secret": `{"id":"essai","secrets":["cle.json"]}`, "erase": `{"id":"essai","erase":true}`} {
+			t.Run(fmt.Sprint(name, parent), func(t *testing.T) {
+				dir, outside := t.TempDir(), t.TempDir()
+				target, path := outside, filepath.Join(dir, "extensions")
+				if parent {
+					target = filepath.Join(outside, "essai")
+				} else {
+					path = filepath.Join(path, "essai")
+				}
+				write(t, "x", target, "cle.json")
+				write(t, "x", target, ".cle.json-1.tmp")
+				write(t, "film", target, "film.mp4")
+				if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
+					t.Fatal(err)
+				}
+				if err := link(outside, path); err != nil {
+					t.Fatal(err)
+				}
+				intact := func(when string) {
+					t.Helper()
+					if !exists(t, target, "cle.json") || !exists(t, target, ".cle.json-1.tmp") || !exists(t, target, "film.mp4") || !exists(t, path) {
+						t.Fatal("deleted outside:", when)
+					}
+				}
+				if pending == "" {
+					h := newServer(t, dir, ext)
+					post(t, h, "/extensions/essai/install", nil)
+					for _, erase := range []bool{false, true} {
+						if w := removeShown(t, h, "essai", erase); w.Code != http.StatusConflict || !strings.Contains(w.Body.String(), "mène à un autre emplacement") {
+							t.Fatal(w.Code)
+						}
+						intact("removal")
+					}
+					if get(t, h, "/x/essai/").Code != 200 || len(readList(t, dir).Installed) != 1 {
+						t.Fatal("removed")
+					}
+					return
+				}
+				write(t, `{"format":2,"installed":[],"pending":[`+pending+`]}`, dir, extensionsFile)
+				h := newServer(t, dir, ext)
+				intact("start")
+				if w := post(t, h, "/extensions/essai/install", nil); w.Code != http.StatusConflict {
+					t.Fatal(w.Code)
+				}
+				intact("installation")
+				if w := postForm(h, "/extensions/essai/erase", url.Values{"confirmation": {shownConfirmation(t, h, "essai", "erase")}}); w.Code != http.StatusConflict {
+					t.Fatal(w.Code)
+				}
+				intact("kept data")
+				if l := readList(t, dir); len(l.Pending) != 1 || l.Format != 2 {
+					t.Fatal("request forgotten", l)
+				}
+				// An ordinary folder again: the request is finished.
+				if err := os.Remove(path); err != nil {
+					t.Fatal(err)
+				}
+				write(t, "x", dir, "extensions", "essai", "cle.json")
+				newServer(t, dir, ext)
+				if exists(t, dir, "extensions", "essai", "cle.json") || readList(t, dir).Format != 1 {
+					t.Fatal("not finished")
+				}
+				if !exists(t, target, "film.mp4") || !exists(t, target, "cle.json") {
+					t.Fatal("deleted outside")
+				}
+			})
+		}
+	}
+}
+
+// Another place mounted on the way to the folder, or inside it.
+func TestMountedBelow(t *testing.T) {
+	table := func(point string) string {
+		return "1 0 8:1 / / rw - ext4 a rw\n2 1 8:2 / /data rw - ext4 b rw\n3 2 8:3 / " + point + " rw - ext4 c rw\n"
+	}
+	for point, want := range map[string]bool{
+		"/media": false, "/data/extensions/autre": false, "/data/extensions/films2": false, "/data/autre": false,
+		"/data/extensions": true, "/data/extensions/films": true, "/data/extensions/films/a\\040b": true,
+	} {
+		if got := mountedBelow(table(point), "/data/extensions", "/data/extensions/films"); got != want {
+			t.Error(point, got)
+		}
+	}
+}
+
+// Format 2 lasts as long as the work. Its last write may fail: the next start
+// finishes, and an installation made meanwhile is not erased.
+func TestListFormatWhilePending(t *testing.T) {
+	for _, again := range []bool{false, true} {
+		dir := t.TempDir()
+		ext := fake{id: "essai", secrets: testSecret}
+		list := filepath.Join(dir, extensionsFile)
+		h := newServer(t, dir, ext)
+		post(t, h, "/extensions/essai/install", nil)
+		if readList(t, dir).Format != 1 {
+			t.Fatal("format")
+		}
+		var during []byte
+		removeAll = func(all *os.Root, id string) error {
+			during, _ = os.ReadFile(list)
+			_ = os.Remove(list)
+			write(t, "x", list, "occupe") // the last write will fail
+			return all.RemoveAll(id)
+		}
+		w := removeShown(t, h, "essai", true)
+		removeAll = (*os.Root).RemoveAll
+		if w.Code != http.StatusSeeOther || !strings.Contains(string(during), `"format": 2`) || exists(t, dir, "extensions", "essai") {
+			t.Fatal(w.Code, string(during))
+		}
+		// What the disk still holds: the list before that write.
+		if err := os.RemoveAll(list); err != nil {
+			t.Fatal(err)
+		}
+		write(t, string(during), list)
+		if again {
+			post(t, h, "/extensions/essai/install", nil)
+		}
+		h = newServer(t, dir, ext)
+		if l := readList(t, dir); l.Format != 1 || l.Pending != nil || (len(l.Installed) == 1) != again {
+			t.Fatal(l)
+		}
+		if exists(t, dir, "extensions", "essai", "état") != again || (get(t, h, "/x/essai/").Code == 200) != again {
+			t.Fatal("installation erased or not finished")
+		}
 	}
 }
 
