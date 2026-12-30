@@ -275,14 +275,15 @@ func (r *running) Facts(ctx context.Context, kind string) map[string]extension.F
 			}
 		}
 	}
-	names := make(map[int]string, len(latest))
+	names := make(map[int]extension.Named, len(latest))
 	name := func(c credit) extension.Named {
 		n, ok := names[c.Person]
 		if !ok {
-			n = r.showPerson(c.Person, latest[c.Person].Name, "").Name
+			sp := r.showPerson(c.Person, latest[c.Person].Name, "")
+			n = extension.Named{ID: strconv.Itoa(c.Person), Name: sp.Name, SortName: sp.SortName}
 			names[c.Person] = n
 		}
-		return extension.Named{ID: strconv.Itoa(c.Person), Name: n}
+		return n
 	}
 	for i, m := range list {
 		if ctx.Err() != nil {

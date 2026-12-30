@@ -141,6 +141,7 @@ type option struct {
 	Value, Title string
 	Count        int
 	Selected     bool
+	sort         string // name to order by
 }
 
 // filterView is a list of choices as the page shows it.
@@ -208,7 +209,7 @@ func applyFilters(all []entry, filters map[string]string) ([]entry, []filterView
 				}
 				o := counts[i][v.ID]
 				if o == nil {
-					o = &option{Value: v.ID, Title: v.Name}
+					o = &option{Value: v.ID, Title: v.Name, sort: v.SortBy()}
 					counts[i][v.ID] = o
 				}
 				o.Count++
@@ -224,7 +225,7 @@ func applyFilters(all []entry, filters map[string]string) ([]entry, []filterView
 			v.Options = append(v.Options, *o)
 		}
 		if want != "" && counts[i][want] == nil {
-			v.Options = append(v.Options, option{Value: want, Title: valueName(all, d, want), Selected: true})
+			v.Options = append(v.Options, option{Value: want, Title: valueName(all, d, want), Selected: true, sort: sortNameOf(all, d, want)})
 		}
 		if len(v.Options) == 0 {
 			continue // nothing known: no empty list
@@ -245,7 +246,7 @@ func applyFilters(all []entry, filters map[string]string) ([]entry, []filterView
 		less := d.less
 		if less == nil {
 			less = func(a, b option) bool {
-				x, y := extension.Fold(a.Title), extension.Fold(b.Title)
+				x, y := extension.Fold(a.sort), extension.Fold(b.sort)
 				if x != y {
 					return x < y
 				}
@@ -256,6 +257,18 @@ func applyFilters(all []entry, filters map[string]string) ([]entry, []filterView
 		views = append(views, v)
 	}
 	return kept, views
+}
+
+// sortNameOf is the name to order that value by.
+func sortNameOf(all []entry, d dimension, want string) string {
+	for _, e := range all {
+		for _, v := range d.values(e) {
+			if v.ID == want {
+				return v.SortBy()
+			}
+		}
+	}
+	return valueName(all, d, want)
 }
 
 // valueName finds the title of a value none of the films kept has.

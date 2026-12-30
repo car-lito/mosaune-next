@@ -185,6 +185,76 @@ func TestCategoryPosters(t *testing.T) {
 	}
 }
 
+// A card already shown is sent again when what it says changed, even at the
+// same place; nothing is when nothing did.
+func TestCategoryRankingFollowsCards(t *testing.T) {
+	media := manyFilms(t, 200, true)
+	run, _ := start(t, extension.Env{Media: media, Services: player{}})
+	marks := func() (string, string) {
+		_, page := get(t, run, "/categories?par=acteur&tri=nom")
+		_, next := get(t, run, "/categories?par=acteur&tri=nom&jusqua=240&depuis=120")
+		return regexp.MustCompile(`data-mosaune-classement="([^"]*)"`).FindStringSubmatch(page)[1], regexp.MustCompile(`data-mosaune-avant="([^"]*)"`).FindStringSubmatch(next)[1]
+	}
+	shown, before := marks()
+	if shown != before {
+		t.Fatal("changed on its own")
+	}
+	// One film less for some, all at the same place.
+	for ref, f := range testFacts {
+		if f.Actors[0].Name == "Acteur 0" {
+			f.Actors = f.Actors[1:]
+			testFacts[ref] = f
+			break
+		}
+	}
+	if _, before = marks(); before == shown {
+		t.Fatal("count changed")
+	}
+	shown = before
+	for _, f := range testFacts {
+		for i := range f.Actors {
+			if f.Actors[i].Name == "Acteur 0" {
+				f.Actors[i].Name = "Acteur 0 bis"
+			}
+		}
+	}
+	if _, before = marks(); before == shown {
+		t.Fatal("name changed")
+	}
+}
+
+// The name chosen for the order decides, in the pages and in the filters; the
+// name shown stays.
+func TestCategorySortName(t *testing.T) {
+	run, _ := start(t, extension.Env{Media: manyFilms(t, 30, true), Services: player{}})
+	for _, f := range testFacts {
+		for _, list := range [][]extension.Named{f.Actors, f.Directors} {
+			for i, p := range list {
+				if p.Name == "Acteur 7" || p.Name == "Réal 3" {
+					list[i].SortName = "Élan"
+				} else {
+					list[i].SortName = "Zut " + p.Name
+				}
+			}
+		}
+	}
+	for par, name := range map[string]string{"acteur": "Acteur 7", "realisateur": "Réal 3"} {
+		_, page := get(t, run, "/categories?par="+par+"&tri=nom")
+		if first := regexp.MustCompile(`mosaune-personne-nom">([^<]*)<`).FindStringSubmatch(page)[1]; first != name || strings.Contains(page, "Élan") {
+			t.Error(par, first)
+		}
+		for _, filter := range []string{"", "?annee=1960&" + par + "=" + map[string]string{"acteur": "1007", "realisateur": "9003"}[par]} { // the second: chosen, with no film left
+			_, page = get(t, run, "/bibliotheque"+filter)
+			list := page[strings.Index(page, `id="filtre-`+par):]
+			list = list[:strings.Index(list, "</select>")]
+			names := regexp.MustCompile(`>([^<]*) \(\d+\)</option>`).FindAllStringSubmatch(list, -1)
+			if names[0][1] != name {
+				t.Error("filter", par, filter, names[0][1])
+			}
+		}
+	}
+}
+
 func TestInitials(t *testing.T) {
 	for in, want := range map[string]string{"Élodie du Pont": "ÉP", "Cher": "C", "": "", "a b": "AB"} {
 		if got := initials(in); got != want {

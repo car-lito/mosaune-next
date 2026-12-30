@@ -52,7 +52,7 @@ Le filtre Collection porte l’identifiant de la source (`tmdb:123`). Un nom, ve
 
 Code : `categories.go`. Genres, décennies, années, acteurs, réalisateurs, pays et studios. Une catégorie est un choix d’un filtre de la Bibliothèque (`dimensions`) et l’ouvre avec ce filtre : les deux comptent toujours les mêmes films, et l’affinage se fait là.
 
-- **Présentation** : les plus présents d’abord ; les plus récentes pour les périodes. Acteurs et réalisateurs montrent les 20 premiers, pays et studios les 8 premiers. Au-delà, `categories?par=<filtre>` donne tout, par 120, avec recherche et ordre alphabétique.
+- **Présentation** : les plus présents d’abord ; les plus récentes pour les périodes. Acteurs et réalisateurs montrent les 20 premiers, pays et studios les 8 premiers. Au-delà, `categories?par=<filtre>` donne tout, par 120, avec recherche et ordre alphabétique, au nom de tri choisi pour une personne s’il y en a un. Une carte déjà affichée est corrigée au chargement de la suite si son nom ou son nombre a changé.
 - **Images** : les affiches des films les plus votés, celles de la Bibliothèque ; rien de plus n’est demandé à la source pour elles. Un film n’illustre deux catégories de la page que faute d’autre. Les portraits viennent de `Services.Portraits` ; sans portrait, les initiales.
 - **Sans source de fiches** : décennies et années seulement, d’après les dossiers. Un critère sans valeur n’est pas montré, ni l’onglet s’il n’y en a aucun.
 - **Coût** : calculées à chaque affichage depuis l’index et `Facts`, déjà en mémoire. Aucun fichier de plus.

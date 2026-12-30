@@ -8,7 +8,7 @@
 // À lancer depuis la racine du dépôt, avec Go.
 
 import { spawn, spawnSync } from "node:child_process";
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { createServer } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -149,6 +149,32 @@ try {
   await page.eval(`(scrollTo({ top: 0, behavior: "instant" }), true)`);
   await page.cliquer(`[...document.querySelectorAll("#ordre a")].find((a) => a.textContent === "De A à Z")`);
   await page.jusqua(`document.querySelector("#categories li")?.textContent.includes("Anne Petit") && ${MONTREE}`, "de A à Z");
+  // Un nom de tri choisi pour Zoé Martin la place d’abord, sous son nom.
+  const triee = await fetch(`${base}/x/films/categories?par=acteur&tri=nom`).then((r) => r.text());
+  page.verifier(triee.indexOf("Zoé Martin") > triee.indexOf("Anne Petit") || !triee.includes("Zoé Martin"), "sans nom de tri : à son nom");
+  const personne = await fetch(`${base}/x/tmdb/personnes/modifier`, { method: "POST", body: new URLSearchParams({ reference: "1", revision: "0", nom: "Zoé Martin", "nom-initial": "Zoé Martin", tri: "Aaa Martin" }), redirect: "manual" });
+  page.verifier(personne.status === 303, "nom de tri enregistré", personne.status);
+  await page.aller(`${base}/x/films/categories?par=acteur&tri=nom`);
+  page.verifier(await page.eval(`document.querySelector("#categories li .mosaune-personne-nom").textContent === "Zoé Martin" && !document.body.textContent.includes("Aaa Martin")`), "le nom de tri décide, le nom montré reste");
+
+  // Un film part : en chargeant la suite, les cartes déjà là sont corrigées,
+  // sans perdre la place ni le focus.
+  await page.eval(`(document.querySelectorAll("#categories a")[20].focus({ preventScroll: true }), document.querySelectorAll("#categories li")[14].scrollIntoView({ block: "start", behavior: "instant" }), true)`);
+  const parti = `${POSSEDES[24].titre} (${POSSEDES[24].an})`;
+  renameSync(join(media, parti), join(dossier, parti));
+  await fetch(`${base}/x/films/reindex`, { method: "POST", redirect: "manual" });
+  for (let i = 0; i < 100 && !(await fetch(`${base}/x/films/categories?par=acteur`).then((r) => r.text())).includes("39 films</span>"); i++) await attendre(100);
+  page.verifier(await page.eval(`document.querySelector("#categories li").textContent.includes("40 films")`), "la page montre encore l’ancien nombre");
+  const repere = await page.eval(`(() => { const l = document.querySelectorAll("#categories li")[14]; window.focalise = document.activeElement.href; window.repere = l.querySelector("a").href; return l.getBoundingClientRect().top; })()`);
+  await page.eval(`(document.querySelector(".mosaune-suite a").click(), true)`);
+  await page.jusqua(`document.querySelector("#nombre").textContent === "158" && document.querySelectorAll("#categories > li").length === 158`, "suite chargée après le départ d’un film");
+  page.verifier(await page.eval(`document.querySelector("#categories li").textContent.includes("39 films")`), "le nombre déjà affiché est corrigé");
+  const apres = await page.eval(`({ focus: document.activeElement.href === window.focalise, haut: [...document.querySelectorAll("#categories a")].find((a) => a.href === window.repere)?.closest("li").getBoundingClientRect().top })`);
+  page.verifier(apres.focus && Math.abs(apres.haut - repere) < 3, "place et focus gardés", { repere, apres });
+  renameSync(join(dossier, parti), join(media, parti));
+  await fetch(`${base}/x/films/reindex`, { method: "POST", redirect: "manual" });
+  for (let i = 0; i < 100 && !(await fetch(`${base}/x/films/categories?par=acteur`).then((r) => r.text())).includes("40 films</span>"); i++) await attendre(100);
+
   await page.eval(`(document.querySelector("#q").value = "ZOE", document.querySelector("#chercher button").click(), true)`);
   await page.jusqua(`document.querySelectorAll("#categories > li").length === 1 && document.querySelector("#nombre").textContent === "1 sur 162" && ${MONTREE}`, "recherche sans accent");
   await page.cliquer(lien("categories", "Zoé Martin"));

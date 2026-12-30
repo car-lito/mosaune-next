@@ -90,4 +90,15 @@ const (
 
 // Named is a person as the source identifies them: ID is the reference of
 // their page (PersonPages), so that two people of the same name stay two.
-type Named struct{ ID, Name string }
+//
+// SortName, when set, is the name an order by name uses (the family name
+// first, chosen by the user); "" orders by Name.
+type Named struct{ ID, Name, SortName string }
+
+// SortBy is the name an order by name uses.
+func (n Named) SortBy() string {
+	if n.SortName != "" {
+		return n.SortName
+	}
+	return n.Name
+}

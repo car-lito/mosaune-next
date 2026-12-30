@@ -9,7 +9,7 @@ Aucun nouveau fichier de données.
 - **Bibliothèque** : filtres Pays et Studio.
 - **Pays en français**, aussi dans les fiches : TMDB les donne en anglais.
 - **Écran étroit** : l’onglet en cours d’une rubrique est amené en vue.
-- **Contrat** : `Portraitist` et `Services.Portraits` (portraits de plusieurs personnes, sans réseau). Classes `mosaune-categories`, `mosaune-categorie`, `mosaune-personnes`.
+- **Contrat** : `Portraitist` et `Services.Portraits` (portraits de plusieurs personnes, sans réseau). `Named.SortName` : nom de tri choisi pour une personne. Classes `mosaune-categories`, `mosaune-categorie`, `mosaune-personnes`.
 
 ## Non publié — 0.16.0, collections manuelles
 

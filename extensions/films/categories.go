@@ -53,9 +53,9 @@ func dimensionOf(name string) dimension {
 // group is one category. films are places in the library, the best known
 // first, only as many as its posters may need.
 type group struct {
-	id, name string
-	count    int
-	films    []int
+	id, name, sort string
+	count          int
+	films          []int
 }
 
 const maxCandidates = 24
@@ -77,7 +77,7 @@ func groupBy(all []entry, d dimension, order []int) []*group {
 			}
 			g := found[v.ID]
 			if g == nil {
-				g = &group{id: v.ID, name: v.Name}
+				g = &group{id: v.ID, name: v.Name, sort: v.SortBy()}
 				found[v.ID] = g
 				out = append(out, g)
 			}
@@ -99,7 +99,7 @@ func sortGroups(list []*group, recent, byName bool) {
 	}
 	keys := make(map[*group]string, len(list))
 	for _, g := range list {
-		keys[g] = extension.Fold(g.name)
+		keys[g] = extension.Fold(g.sort)
 	}
 	sort.Slice(list, func(i, j int) bool {
 		a, b := list[i], list[j]
@@ -347,7 +347,10 @@ func (r *running) oneSection(ctx context.Context, data *categoriesView, s sectio
 	until := min(max(asked, pageSize), len(list))
 	from, _ := strconv.Atoi(q.Get("depuis"))
 	from = min(max(from, 0), until)
-	data.Before, data.Ranking = ranking(from, until, func(i int) string { return list[i].id })
+	data.Before, data.Ranking = ranking(from, until, func(i int) string {
+		// All that a card says: one already sent is replaced when it changed.
+		return list[i].id + "\x00" + list[i].name + "\x00" + strconv.Itoa(list[i].count)
+	})
 	if until < len(list) {
 		data.Next = address(data.Sort, until+pageSize)
 	}
