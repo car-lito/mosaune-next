@@ -654,9 +654,10 @@ func isBackdrop(r extension.Running) bool {
 	_, ok := r.(extension.BackdropIllustrator)
 	return ok
 }
-func isSearcher(r extension.Running) bool { _, ok := r.(extension.Searcher); return ok }
-func isInformer(r extension.Running) bool { _, ok := r.(extension.Informer); return ok }
-func isLister(r extension.Running) bool   { _, ok := r.(extension.Lister); return ok }
+func isPortraitist(r extension.Running) bool { _, ok := r.(extension.Portraitist); return ok }
+func isSearcher(r extension.Running) bool    { _, ok := r.(extension.Searcher); return ok }
+func isInformer(r extension.Running) bool    { _, ok := r.(extension.Informer); return ok }
+func isLister(r extension.Running) bool      { _, ok := r.(extension.Lister); return ok }
 
 // CommitEntry implements extension.Services.
 func (e *Extensions) CommitEntry(ref, version string, commit func() error) error {
@@ -678,6 +679,34 @@ func (e *Extensions) Backdrop(ctx context.Context, ref string) string {
 	return e.illustration(ctx, ref, isBackdrop, func(ctx context.Context, r extension.Running, it extension.Entry) string {
 		return r.(extension.BackdropIllustrator).Backdrop(ctx, it)
 	})
+}
+
+// Portraits implements extension.Services: only the people asked, with an
+// image of this server. When two sources know a person, the first of the
+// image answers.
+func (e *Extensions) Portraits(ctx context.Context, people []string) map[string]string {
+	out := map[string]string{}
+	for _, id := range e.wanted(isPortraitist) {
+		h, ok := e.holdOne(ctx, id, isPortraitist)
+		if !ok {
+			continue
+		}
+		found := h.run.(extension.Portraitist).Portraits(h.ctx, people)
+		gone := h.ctx.Err() != nil
+		h.release()
+		if gone {
+			continue
+		}
+		for _, p := range people {
+			if out[p] != "" {
+				continue
+			}
+			if img, ok := localPath(found[p]); ok {
+				out[p] = img
+			}
+		}
+	}
+	return out
 }
 
 func (e *Extensions) illustration(ctx context.Context, ref string, able func(extension.Running) bool, ask func(context.Context, extension.Running, extension.Entry) string) string {

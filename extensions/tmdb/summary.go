@@ -298,7 +298,7 @@ func (r *running) Facts(ctx context.Context, kind string) map[string]extension.F
 			facts.CollectionID = qualify(saga)
 		}
 		for _, c := range f.Countries {
-			facts.Countries = append(facts.Countries, extension.Named{ID: c.Code, Name: c.Name})
+			facts.Countries = append(facts.Countries, extension.Named{ID: c.Code, Name: country(c)})
 		}
 		for _, s := range f.Studios {
 			facts.Studios = append(facts.Studios, extension.Named{ID: qualify(s.ID), Name: s.Name})

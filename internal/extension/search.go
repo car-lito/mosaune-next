@@ -81,6 +81,14 @@ type BackdropIllustrator interface {
 	Backdrop(ctx context.Context, e Entry) string
 }
 
+// Portraitist gives the portraits of the people named in Facts, by Named.ID.
+// It answers from what it already knows, many at a time.
+type Portraitist interface {
+	// Portraits returns paths of images served by this server; a person
+	// without one is left out.
+	Portraits(ctx context.Context, people []string) map[string]string
+}
+
 // Source is a Searcher as the search filters list it.
 type Source struct {
 	ID   string // identifier of the extension

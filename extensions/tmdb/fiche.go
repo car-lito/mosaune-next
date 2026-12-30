@@ -401,7 +401,7 @@ func (r *running) fill(v *view, d *Details, st filmState) {
 	add("Réalisation", groups["Réalisation"])
 	add("Scénario", groups["Scénario"])
 	add("Production", groups["Production"])
-	add("Pays", names(d.Countries))
+	add("Pays", countries(d.Countries))
 	add("Studios", names(d.Companies))
 	// A collection hidden, or turned off, is named nowhere.
 	if c := d.Collection; c != nil && c.ID > 0 && r.env.Services.CollectionWanted(extension.KindFilm, qualify(c.ID)) {

@@ -660,6 +660,36 @@ func (r *running) knownPerson(id int) (name, photo string) {
 	return who.name.Name, who.photo.Photo
 }
 
+// Portraits implements extension.Portraitist, from the credits read so far:
+// one pass over them, however many people are asked.
+func (r *running) Portraits(ctx context.Context, people []string) map[string]string {
+	who := make(map[int]*identity, len(people))
+	for _, p := range people {
+		if id, err := strconv.Atoi(p); err == nil && id > 0 {
+			who[id] = &identity{}
+		}
+	}
+	if len(who) == 0 || ctx.Err() != nil {
+		return nil
+	}
+	r.credits.mu.RLock()
+	for _, list := range r.credits.films {
+		for _, c := range list {
+			if w := who[c.Person]; w != nil {
+				w.add(c)
+			}
+		}
+	}
+	r.credits.mu.RUnlock()
+	out := make(map[string]string, len(who))
+	for id, w := range who {
+		if file := strings.TrimPrefix(imagePath(r.showPerson(id, "", w.photo.Photo).Portrait), "/"); file != "" {
+			out[strconv.Itoa(id)] = prefix + "affiche/w185/" + file
+		}
+	}
+	return out
+}
+
 // online is the part of the page that comes from TMDB, without the films.
 func (r *running) online(p *Person, note string, err error) *onlineView {
 	if err != nil {

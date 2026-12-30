@@ -246,7 +246,7 @@ func (r *running) collections(w http.ResponseWriter, req *http.Request) {
 		Off              bool
 		Origin, NewID    string
 		Filters          []extension.Tab // of the origin, once there is a collection of the user
-	}{Origin: origin, NewID: newID(), Shell: extension.NewShell(req, r.env.Services, "Collections · Films"), Tabs: tabs("Collections", true), Groups: shown, Off: !*choices.Enabled}
+	}{Origin: origin, NewID: newID(), Shell: extension.NewShell(req, r.env.Services, "Collections · Films"), Tabs: tabs("Collections", true, withCategories(all)), Groups: shown, Off: !*choices.Enabled}
 	if mine+broken > 0 || origin != "" {
 		data.Filters = []extension.Tab{{Title: "Toutes", Href: "collections", Current: origin == ""},
 			{Title: "Automatiques", Href: "collections?origine=" + originAuto, Current: origin == originAuto},

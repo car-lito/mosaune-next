@@ -1,5 +1,16 @@
 # Historique
 
+## Non publié — 0.16.0, catégories
+
+Aucun nouveau fichier de données.
+
+- **Catégories** : un onglet de Films pour parcourir sa bibliothèque par genre, décennie, année, acteur, réalisateur, pays et studio. Chacune ouvre la Bibliothèque filtrée, où l’on peut affiner.
+- **Tous les acteurs**, réalisateurs, pays et studios ont leur page, avec recherche et ordre alphabétique.
+- **Bibliothèque** : filtres Pays et Studio.
+- **Pays en français**, aussi dans les fiches : TMDB les donne en anglais.
+- **Écran étroit** : l’onglet en cours d’une rubrique est amené en vue.
+- **Contrat** : `Portraitist` et `Services.Portraits` (portraits de plusieurs personnes, sans réseau). Classes `mosaune-categories`, `mosaune-categorie`, `mosaune-personnes`.
+
 ## Non publié — 0.16.0, collections manuelles
 
 Nouveaux fichiers seulement, dans le dossier `collections/` des données de Films. La 0.15.3 les ignore et les laisse en place. Un film déplacé pendant qu’elle est utilisée sera « Introuvable » au retour : sa place est gardée et on le retrouve à la main.

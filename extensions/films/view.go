@@ -207,12 +207,15 @@ func (r *running) withCollections(all []entry) bool {
 	return len(all)+readable+broken > 0
 }
 
-// tabs are the pages of the section, each with its address. Catégories joins
-// them with its content (docs/films.md).
-func tabs(current string, collections bool) []extension.Tab {
+// tabs are the pages of the section, each with its address, and there only
+// with its content (docs/films.md).
+func tabs(current string, collections, categories bool) []extension.Tab {
 	list := []extension.Tab{{Title: "Découvrir", Href: "./"}, {Title: "Bibliothèque", Href: "bibliotheque"}}
 	if collections {
 		list = append(list, extension.Tab{Title: "Collections", Href: "collections"})
+	}
+	if categories {
+		list = append(list, extension.Tab{Title: "Catégories", Href: "categories"})
 	}
 	for i := range list {
 		list[i].Current = list[i].Title == current

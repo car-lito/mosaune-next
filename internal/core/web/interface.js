@@ -438,7 +438,20 @@ document.addEventListener("beforetoggle", (ev) => {
 // Une fenêtre ouverte avant l'arrivée de ce script.
 for (const fenetre of document.querySelectorAll("[popover]:popover-open")) remettreANeuf(fenetre);
 
+// Sur un écran étroit, la page en cours d’une rubrique est amenée en vue dans
+// la rangée des onglets : une fois par page, sans contrarier un défilement.
+const pagesVues = new WeakMap();
+function montrerPage(rang) {
+  const lien = rang.querySelector('a[aria-current="page"]');
+  if (!lien || !rang.clientWidth || pagesVues.get(rang) === lien.href) return;
+  pagesVues.set(rang, lien.href);
+  const [l, r] = [lien.getBoundingClientRect(), rang.getBoundingClientRect()];
+  if (l.left < r.left) rang.scrollLeft += l.left - r.left - 24;
+  else if (l.right > r.right) rang.scrollLeft += l.right - r.right + 24;
+}
+
 function tout() {
+  for (const p of document.querySelectorAll("[data-mosaune-pages] > ul")) montrerPage(p);
   for (const s of document.querySelectorAll("select[data-mosaune-deroulant]:not([data-mosaune-equipee])")) equiperDeroulant(s);
   for (const f of document.querySelectorAll("form[data-mosaune-auto]:not([data-mosaune-equipee])")) equiperAuto(f);
   const ordres = document.querySelectorAll("[data-mosaune-ordonner]:not([data-mosaune-equipee])");

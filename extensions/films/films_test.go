@@ -86,7 +86,7 @@ func TestScanLimits(t *testing.T) {
 	}
 }
 
-func start(t *testing.T, media extension.Env) (extension.Running, string) {
+func start(t testing.TB, media extension.Env) (extension.Running, string) {
 	t.Helper()
 	if media.Data == "" {
 		media.Data = t.TempDir()
@@ -99,7 +99,7 @@ func start(t *testing.T, media extension.Env) (extension.Running, string) {
 	return run, media.Data
 }
 
-func get(t *testing.T, h http.Handler, path string) (int, string) {
+func get(t testing.TB, h http.Handler, path string) (int, string) {
 	t.Helper()
 	w := httptest.NewRecorder()
 	h.ServeHTTP(w, httptest.NewRequest(http.MethodGet, path, nil))
@@ -220,6 +220,17 @@ var (
 	testFacts       map[string]extension.Facts
 	testSuggested   []extension.Result
 )
+
+// Portraits: a person has one when their number is even.
+func (player) Portraits(_ context.Context, people []string) map[string]string {
+	out := map[string]string{}
+	for _, p := range people {
+		if p != "" && (p[len(p)-1]-'0')%2 == 0 {
+			out[p] = "/x/tmdb/affiche/w185/" + p + ".jpg"
+		}
+	}
+	return out
+}
 
 func (player) Backdrop(_ context.Context, ref string) string {
 	if ref == "" {

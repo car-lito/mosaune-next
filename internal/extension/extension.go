@@ -231,6 +231,9 @@ type Services interface {
 	Image(ctx context.Context, ref string) string
 	// Backdrop is Image for the wide picture of a BackdropIllustrator.
 	Backdrop(ctx context.Context, ref string) string
+	// Portraits gives the portraits of people named in Facts, by Named.ID,
+	// from the running Portraitists. It must not be called from Start.
+	Portraits(ctx context.Context, people []string) map[string]string
 	// Facts gathers what the running Informers know of the items of one kind,
 	// by Ref; empty without one. It must not be called from Start.
 	Facts(ctx context.Context, kind string) map[string]Facts

@@ -176,6 +176,7 @@ func (*services) Provider(c string) (string, bool) {
 }
 
 func (*services) Navigation() []extension.NavEntry                         { return nil }
+func (*services) Portraits(context.Context, []string) map[string]string    { return nil }
 func (*services) Backdrop(context.Context, string) string                  { return "" }
 func (*services) Image(context.Context, string) string                     { return "" }
 func (*services) Facts(context.Context, string) map[string]extension.Facts { return nil }

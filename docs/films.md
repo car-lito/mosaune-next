@@ -17,7 +17,7 @@ Un onglet n’apparaît qu’avec son contenu. Collections est là dès le premi
 2. **0.15.1** : menus déroulants de Mosaune, quatre modes d’affichage dont la liste, Découvrir sans liens « Tout voir ».
 3. **0.15.2** : Découvrir enrichi (cinéma, saisons, redécouverte), [règles](decouvrir-enrichi.md).
 4. **0.15.3** : navigation continue, écran de chargement, fuseau horaire.
-5. **0.16.0**, par lots : [filmographies](tmdb.md#filmographie) (fait) ; [paramètres](parametres.md) (fait) ; [données gardées au retrait](parametres.md#retirer-une-extension) (fait) ; [collections automatiques](#collections) (fait) ; [collections manuelles](#collections-manuelles) (fait, à relire) ; Catégories (genres, décennies, années, acteurs, réalisateurs, pays, studios), qui ouvrent la Bibliothèque filtrée. Pays et studios sont déjà dans `Facts` (0.15.2).
+5. **0.16.0**, par lots : [filmographies](tmdb.md#filmographie) (fait) ; [paramètres](parametres.md) (fait) ; [données gardées au retrait](parametres.md#retirer-une-extension) (fait) ; [collections automatiques](#collections) (fait) ; [collections manuelles](#collections-manuelles) (fait) ; [catégories](#catégories) (fait, à relire).
 5. **0.17.0** : rangées à afficher, masquer et ordonner, disposition initiale, recommandations plus riches. À prévoir : un fichier de préférences avec révision. Chaque rangée a déjà un nom stable (`rowKinds`).
 
 ## Découvrir
@@ -40,13 +40,22 @@ Les films présents avant la 0.15.0 ont une date d’ajout inconnue : elle n’e
 
 ## Bibliothèque
 
-Tri (titre, ajout, fichier, sortie, note, durée), ordre, mode d’affichage et filtres (genre, décennie, année, acteur, réalisateur, collection) sont dans l’adresse. Une valeur inconnue passe en dernier dans les deux ordres. Chaque choix indique le nombre de films qu’il donnerait avec les autres filtres. Les listes d’acteurs et de réalisateurs proposent les 150 plus présents.
+Tri (titre, ajout, fichier, sortie, note, durée), ordre, mode d’affichage et filtres (genre, décennie, année, acteur, réalisateur, pays, studio, collection) sont dans l’adresse. Une valeur inconnue passe en dernier dans les deux ordres. Chaque choix indique le nombre de films qu’il donnerait avec les autres filtres. Les listes d’acteurs, de réalisateurs et de studios proposent les 150 plus présents.
 
 Quatre modes (`taille` dans l’adresse) : petites, moyennes et grandes affiches, et `liste`, une ligne par film avec miniature, titre, année, durée, trois genres au plus et note quand ils sont connus. Seule la liste envoie ces détails. Sur un écran étroit, ils passent sous le titre.
 
 Tri, ordre et mode sont gardés par ce navigateur (cookie `mosaune-films-affichage`, limité à Films) quand ils sont choisis dans la page, pas quand on suit un lien. Les films arrivent par 120. Si le classement change entre deux chargements (titre modifié, note reçue), la liste affichée est reprise en entier, sans doublon ni film oublié.
 
 Le filtre Collection porte l’identifiant de la source (`tmdb:123`). Un nom, venu d’une adresse d’avant la 0.16.0, est encore compris ; si deux collections le portent, la première dans l’ordre des titres est prise. Une collection de l’utilisateur s’écrit `manuelle:<id>`.
+
+## Catégories
+
+Code : `categories.go`. Genres, décennies, années, acteurs, réalisateurs, pays et studios. Une catégorie est un choix d’un filtre de la Bibliothèque (`dimensions`) et l’ouvre avec ce filtre : les deux comptent toujours les mêmes films, et l’affinage se fait là.
+
+- **Présentation** : les plus présents d’abord ; les plus récentes pour les périodes. Acteurs et réalisateurs montrent les 20 premiers, pays et studios les 8 premiers. Au-delà, `categories?par=<filtre>` donne tout, par 120, avec recherche et ordre alphabétique.
+- **Images** : les affiches des films les plus votés, celles de la Bibliothèque ; rien de plus n’est demandé à la source pour elles. Un film n’illustre deux catégories de la page que faute d’autre. Les portraits viennent de `Services.Portraits` ; sans portrait, les initiales.
+- **Sans source de fiches** : décennies et années seulement, d’après les dossiers. Un critère sans valeur n’est pas montré, ni l’onglet s’il n’y en a aucun.
+- **Coût** : calculées à chaque affichage depuis l’index et `Facts`, déjà en mémoire. Aucun fichier de plus.
 
 ## Collections
 

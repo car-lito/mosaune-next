@@ -19,7 +19,7 @@ import (
 const (
 	pageSize      = 120 // films sent at once; the next ones as one scrolls
 	displayCookie = "mosaune-films-affichage"
-	maxPeople     = 150 // actors or directors offered in a list
+	maxPeople     = 150 // actors, directors or studios offered in a list
 )
 
 // sizeOption is a way to show the films; asList is one line for each, with
@@ -119,6 +119,8 @@ var dimensions = []dimension{
 	}},
 	{Name: "acteur", Title: "Acteur", All: "Tous", limit: maxPeople, values: func(e entry) []extension.Named { return e.Facts.Actors }},
 	{Name: "realisateur", Title: "Réalisateur", All: "Tous", limit: maxPeople, values: func(e entry) []extension.Named { return e.Facts.Directors }},
+	{Name: "pays", Title: "Pays", All: "Tous", values: func(e entry) []extension.Named { return e.Facts.Countries }},
+	{Name: "studio", Title: "Studio", All: "Tous", limit: maxPeople, values: func(e entry) []extension.Named { return e.Facts.Studios }},
 	{Name: "collection", Title: "Collection", All: "Toutes", values: func(e entry) []extension.Named {
 		if e.Facts.Collection == "" {
 			return e.mine
@@ -268,8 +270,11 @@ func valueName(all []entry, d dimension, want string) string {
 	if d.Name == "collection" && collectionRef.MatchString(want) {
 		return "masquée ou inconnue"
 	}
-	if d.limit > 0 {
+	switch d.Name {
+	case "acteur", "realisateur":
 		return "personne absente de la bibliothèque"
+	case "pays", "studio":
+		return "absent de la bibliothèque"
 	}
 	return want
 }
@@ -309,6 +314,10 @@ func address(filters map[string]string, d display) string {
 // rankings sums up the identifiers of the first from films, in order, and of
 // the first until ones.
 func rankings(list []entry, from, until int) (string, string) {
+	return ranking(from, until, func(i int) string { return list[i].ID })
+}
+
+func ranking(from, until int, id func(int) string) (string, string) {
 	h := fnv.New64a()
 	before := ""
 	for i := 0; ; i++ {
@@ -318,7 +327,7 @@ func rankings(list []entry, from, until int) (string, string) {
 		if i == until {
 			return before, strconv.FormatUint(h.Sum64(), 36)
 		}
-		_, _ = io.WriteString(h, list[i].ID+"\n")
+		_, _ = io.WriteString(h, id(i)+"\n")
 	}
 }
 
@@ -382,7 +391,7 @@ func (r *running) library(w http.ResponseWriter, req *http.Request) {
 		Before   string // ranking of the films already shown, when only the next ones are sent
 		Ranking  string // ranking up to the last film sent
 	}{
-		Shell: extension.NewShell(req, r.env.Services, "Bibliothèque · Films"), Tabs: tabs("Bibliothèque", r.withCollections(all)),
+		Shell: extension.NewShell(req, r.env.Services, "Bibliothèque · Films"), Tabs: tabs("Bibliothèque", r.withCollections(all), withCategories(all)),
 		Scanned: scanned, Problem: problem, Total: len(all), Count: len(kept),
 		Display: shows, Sorts: sorts, Filters: views, Reversed: shows.Order == descending,
 		Reset: address(nil, shows), Cards: r.cards(req.Context(), kept[from:until]),

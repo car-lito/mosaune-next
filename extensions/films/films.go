@@ -119,6 +119,7 @@ func (f films) Start(env extension.Env) (extension.Running, error) {
 	r.mux.HandleFunc("GET /externe/{ref}", r.external)
 	r.mux.HandleFunc("GET /personne/{ref}", r.person)
 	r.mux.HandleFunc("POST /reindex", r.reindex)
+	r.mux.HandleFunc("GET /categories", r.categories)
 	r.mux.HandleFunc("GET /collections", r.collections)
 	r.mux.HandleFunc("GET /collections/{id}", r.manualPage)
 	r.mux.HandleFunc("GET /collections/{id}/{action}", r.manualForm)
