@@ -52,6 +52,63 @@ Le fuseau utilisé est affiché dans Paramètres, Général (sur l’accueil ava
 
 Le fichier `instance.json` reste lisible par toutes les versions. Plus tard, quand Mosaune aura une vraie base de données, le retour arrière devra être vérifié séparément pour chaque changement de format.
 
+## Version 0.16.0 : personnes, paramètres, collections et catégories
+
+Passer à `0.16.0`. Même volume. Retour arrière possible vers `0.15.3` : elle ignore les nouveaux fichiers, qui resservent ensuite avec la 0.16.0. **Ne pas y retirer d’extension** : voir [Changer de version](#changer-de-version).
+
+1. **Version.** L’engrenage de la barre latérale ouvre Paramètres. « Général » affiche `0.16.0`, le fuseau horaire et « Démarrage précédent » `0.15.3`. Films et TMDB sont toujours installés, la clé TMDB est gardée.
+
+**Fiches des personnes**
+
+2. Ouvrir un acteur connu depuis une fiche. « Dans la bibliothèque » montre vos films ; « Filmographie » donne tous ses films connus de TMDB, chacun une fois.
+3. Changer l’ordre et les filtres (participation, « Dans ma bibliothèque »), charger la suite, ouvrir un film, puis revenir : réglages et position sont retrouvés.
+4. « Modifier » : donner un « Nom pour le tri », par exemple « Diesel, Vin ». Il servira au point 16.
+
+**Paramètres**
+
+5. Parcourir Général, Apparence, Films, TMDB et Extensions. L’accueil ne montre plus que les rubriques et les problèmes éventuels.
+6. Sur « Extensions », cliquer sur « Retirer… » sous TMDB, lire la confirmation, puis « Annuler » : rien ne change. *Facultatif :* le retirer vraiment, sans cocher la case, puis le réinstaller. Personnalisations et images choisies reviennent ; la clé est toujours effacée et doit être saisie de nouveau.
+
+**Collections automatiques**
+
+7. Films › Collections. Au premier démarrage, elles se complètent peu à peu : une demande à TMDB par saga. « Vos sagas » contient celles dont vous avez au moins deux films.
+8. Ouvrir une saga : films présents, absents et à venir, dans l’ordre de sortie. Vérifier sur une saga bien connue que le total est juste.
+9. Masquer une collection : elle disparaît de l’onglet. La réafficher depuis Paramètres › Films.
+
+**Collections manuelles**
+
+10. « Nouvelle collection » : titre, description, puis ajouter quelques films.
+11. Changer l’ordre à la souris, au doigt, puis avec ↑ et ↓. « Par date de sortie » puis « Mon ordre » : votre ordre revient.
+12. Choisir l’affiche d’un film, puis envoyer une photo JPEG ou PNG (10 Mio au plus).
+13. Depuis la page d’un film, l’ajouter à cette collection. Redémarrer le conteneur : tout est encore là.
+14. Avec un film du dossier d’essai seulement : renommer son dossier, puis réindexer. Il reste dans la collection. S’il est « Introuvable », « Retrouver ce film » permet de le désigner.
+
+**Catégories**
+
+15. Films › Catégories : genres, décennies, années, acteurs, réalisateurs, pays et studios. Regarder les affiches et les portraits. Un choix ouvre la Bibliothèque filtrée, avec le même nombre de films.
+16. « Tous les acteurs », puis « De A à Z » : la personne du point 4 est à son nom pour le tri. Chercher un nom sans ses accents.
+17. Sur téléphone : l’onglet en cours est visible, les pages ne débordent pas.
+
+**Performances**
+
+18. Dans un terminal du serveur, une fois l’indexation finie, chaque ligne donne une page et son temps en secondes. Lancer deux fois et garder le second résultat :
+
+    ```sh
+    for p in "" bibliotheque collections categories "categories?par=acteur"; do curl -s -o /dev/null -w "%{time_total} s  /x/films/$p\n" "http://127.0.0.1:47841/x/films/$p"; done
+    ```
+
+19. Mémoire et processeur, après cinq minutes sans activité, puis après avoir parcouru les pages :
+
+    ```sh
+    docker stats --no-stream mosaune-next
+    ```
+
+20. Lancer un film, le réduire en bandeau et parcourir Collections et Catégories : la vidéo continue sans coupure.
+
+Il n’y a pas encore de mesure de référence sur un petit serveur ARM64 : ces chiffres serviront de point de départ. Noter aussi le nombre de films.
+
+À rapporter : un nombre de films faux, un film absent d’une saga alors qu’il est présent, un portrait ou une affiche qui n’est pas le bon, un ordre perdu, une page lente, les chiffres des points 18 et 19.
+
 ## Version 0.15.3 : navigation continue et fuseau horaire
 
 Passer à `0.15.3`. Même volume, aucun format ne change. Ajouter la variable `TZ` (voir [Fuseau horaire](#fuseau-horaire)). Retour arrière possible vers `0.15.2`.

@@ -17,8 +17,8 @@ Un onglet n’apparaît qu’avec son contenu. Collections est là dès le premi
 2. **0.15.1** : menus déroulants de Mosaune, quatre modes d’affichage dont la liste, Découvrir sans liens « Tout voir ».
 3. **0.15.2** : Découvrir enrichi (cinéma, saisons, redécouverte), [règles](decouvrir-enrichi.md).
 4. **0.15.3** : navigation continue, écran de chargement, fuseau horaire.
-5. **0.16.0**, par lots : [filmographies](tmdb.md#filmographie) (fait) ; [paramètres](parametres.md) (fait) ; [données gardées au retrait](parametres.md#retirer-une-extension) (fait) ; [collections automatiques](#collections) (fait) ; [collections manuelles](#collections-manuelles) (fait) ; [catégories](#catégories) (fait, à relire).
-5. **0.17.0** : rangées à afficher, masquer et ordonner, disposition initiale, recommandations plus riches. À prévoir : un fichier de préférences avec révision. Chaque rangée a déjà un nom stable (`rowKinds`).
+5. **0.16.0**, par lots : [filmographies](tmdb.md#filmographie) (fait) ; [paramètres](parametres.md) (fait) ; [données gardées au retrait](parametres.md#retirer-une-extension) (fait) ; [collections automatiques](#collections) (fait) ; [collections manuelles](#collections-manuelles) (fait) ; [catégories](#catégories) (fait).
+6. **0.17.0** : rangées à afficher, masquer et ordonner, disposition initiale, recommandations plus riches. À prévoir : un fichier de préférences avec révision. Chaque rangée a déjà un nom stable (`rowKinds`).
 
 ## Découvrir
 

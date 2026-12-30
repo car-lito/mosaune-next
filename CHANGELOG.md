@@ -1,6 +1,10 @@
 # Historique
 
-## Non publié — 0.16.0, catégories
+## 0.16.0 — personnes, paramètres, collections et catégories
+
+**Mise à jour** : même volume. Les pages de personnes enregistrées sont redemandées une fois à TMDB, à leur ouverture ; le reste ajoute seulement des fichiers. Retour arrière possible vers la 0.15.3, avec une précaution : [ne pas y retirer d’extension](#retrait-des-extensions).
+
+### Catégories
 
 Aucun nouveau fichier de données.
 
@@ -11,7 +15,7 @@ Aucun nouveau fichier de données.
 - **Écran étroit** : l’onglet en cours d’une rubrique est amené en vue.
 - **Contrat** : `Portraitist` et `Services.Portraits` (portraits de plusieurs personnes, sans réseau). `Named.SortName` : nom de tri choisi pour une personne. Classes `mosaune-categories`, `mosaune-categorie`, `mosaune-personnes`.
 
-## Non publié — 0.16.0, collections manuelles
+### Collections manuelles
 
 Nouveaux fichiers seulement, dans le dossier `collections/` des données de Films. La 0.15.3 les ignore et les laisse en place. Un film déplacé pendant qu’elle est utilisée sera « Introuvable » au retour : sa place est gardée et on le retrouve à la main.
 
@@ -25,7 +29,7 @@ Nouveaux fichiers seulement, dans le dossier `collections/` des données de Film
 - **Limites provisoires** : 500 collections, 1 000 films chacune. Au-delà, un refus expliqué ; rien n’est coupé.
 - **Contrat** : `BackdropIllustrator` et `Services.Backdrop` (fond d’un film, sans réseau). `/noyau/ordonner.js` (liste à ranger) ; un formulaire `multipart/form-data` peut envoyer un fichier sans recharger la page.
 
-## Non publié — 0.16.0, collections automatiques
+### Collections automatiques
 
 Nouveaux fichiers seulement : `collections-auto.json` (Films) et `collections/` (TMDB). La 0.15.3 les ignore et les laisse en place ; ses filtres nomment de nouveau les collections masquées.
 
@@ -38,7 +42,7 @@ Nouveaux fichiers seulement : `collections-auto.json` (Films) et `collections/` 
 - **Écran étroit** : à 320 px, les onglets d’une rubrique défilent au lieu d’élargir la page.
 - **Contrat** : `Collector`, `CollectionOwner`, capacité `pages-collection`, `Services.Collections`, `Collection` et `CollectionWanted`. Classes `mosaune-reglage`, `mosaune-interrupteur`, `mosaune-ligne-affiche`.
 
-## Non publié — 0.16.0, retrait des extensions
+### Retrait des extensions
 
 **Avant de revenir à la 0.15.3** : elle ignore les données conservées et les laisse en place. Mais retirer une extension **depuis la 0.15.3** efface toutes ses données, sans confirmation, y compris celles que la 0.16.0 avait conservées si l’extension a été réinstallée entre-temps. Si Mosaune a été coupé pendant un effacement, la 0.15.3 n’ouvre aucune extension et refuse d’en installer : redémarrer d’abord la 0.16.0, qui termine l’effacement.
 
@@ -50,14 +54,14 @@ Nouveaux fichiers seulement : `collections-auto.json` (Films) et `collections/` 
 - **Interruption ou erreur du disque** : ce qui reste à effacer est noté avant de commencer, puis terminé au démarrage suivant ou avant une réinstallation.
 - **Contrat** : `Manifest.Secrets` (fichiers effacés à chaque retrait). `extensions.json` reste au format 1 et gagne `secrets`, ignoré par la 0.15.3. Il passe au format 2 le temps d’un effacement (`pending`).
 
-## Non publié — 0.16.0, socle des paramètres
+### Paramètres
 
 - **Paramètres** : une seule page, ouverte par l’engrenage de la barre latérale, réunit les réglages de Mosaune et ceux des extensions. L’état de l’instance (Général), l’apparence et les extensions quittent l’accueil. Les réglages de TMDB y sont listés et gardent leur adresse.
 - **Accueil** : les rubriques seules, et ce qui ne va pas (volume, fuseau horaire, dossier médias, extension) avec un lien vers la page qui l’explique.
 - **Retirer une extension** demande une confirmation, qui nomme les extensions qui partent avec elle.
 - **Contrat** : `Section.Scope` (`ScopeServer`, `ScopeBrowser`), adresse `SettingsPath`, classes `mosaune-parametres`. La classe `mosaune-barre-groupe` disparaît.
 
-## Non publié — 0.16.0, lot 1 : filmographies
+### Filmographies
 
 Les pages de personnes enregistrées passent au format 3. Les anciennes restent lues et affichées, puis sont redemandées une fois à TMDB, à l’ouverture de la page. Retour arrière possible vers la 0.15.3 : elle ignore ces pages et les redemande ; les noms et portraits choisis ne changent pas.
 
