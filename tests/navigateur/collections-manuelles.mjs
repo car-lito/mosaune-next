@@ -437,6 +437,56 @@ try {
   await page.jusqua(pret, "rouverte");
   page.verifier((await etat()) === "Textes enregistrés" && (await page.eval("Object.keys(sessionStorage).filter((c) => c.startsWith('mosaune-brouillon')).length")) === 0, "saisie enregistrée oubliée");
 
+  // Une autre page enregistre B pendant une saisie commencée sur A : revenir à
+  // A reste une modification, gardée, et jamais écrite sans que B soit montré.
+  const [A, sensTri] = [(await champs())[0], (await champs())[1]];
+  const texteB = "Titre B";
+  const allerRetour = async () => {
+    await lien(".mosaune-section-tete a[href=ajouter]");
+    await page.jusqua(`!!document.querySelector("#films-proposes") && ${MONTREE}`, "ajouter");
+    await lien(".mosaune-pied-fixe a");
+    await page.jusqua(pret, "retour");
+  };
+  const titrer = async (texte) => {
+    await page.eval(`(() => { const e = document.querySelector("#titre"); e.focus(); e.select(); return true; })()`);
+    await page.saisir(texte);
+  };
+  await titrer("Titre C");
+  await autrement("modifier", { titre: texteB, tri: sensTri, description: garde().overview });
+  await allerRetour();
+  await titrer(A);
+  page.verifier((await etat()) === "Textes pas encore enregistrés", "revenu à A alors que B est enregistré : à enregistrer", await etat());
+  await allerRetour();
+  page.verifier((await champs())[0] === A && (await etat()) === "Textes pas encore enregistrés", "A revient encore", await champs());
+  await lien("#textes button");
+  await page.jusqua(`document.querySelector("#textes .mosaune-autre-texte")?.textContent.includes("Titre B") && ${pret}`, "A et B sont montrés");
+  page.verifier((await champs())[0] === A && garde().title === texteB, "B n’est pas écrasé, A n’est pas oublié", garde().title);
+  await titrer(texteB);
+  page.verifier((await etat()) === "Textes enregistrés", "revenu à B : plus rien à enregistrer", await etat());
+  await titrer(A);
+  await lien("#textes button");
+  await page.jusqua(`document.body.textContent.includes("Modifications enregistrées") && ${pret}`, "A enregistré en connaissance de cause");
+  page.verifier(garde().title === A, "A est écrit", garde().title);
+
+  // Stockage du navigateur plein : la saisie suit quand même, et c’est dit.
+  const quitter = () => page.eval(`!window.dispatchEvent(new Event("beforeunload", { cancelable: true }))`);
+  const avis = () => page.eval(`document.querySelector("[data-mosaune-fragile]").getClientRects().length > 0`);
+  await titrer("Avant le plein");
+  page.verifier(!(await avis()) && !(await quitter()), "stockage normal : aucun avertissement");
+  await page.eval(`(() => { let i = 0; for (let n = 1048576; n >= 1; n >>= 1) { try { while (i < 200) sessionStorage.setItem("plein" + i++, "a".repeat(n)); } catch {} } return true; })()`);
+  await titrer("Saisie sans stockage, plus longue que la précédente");
+  page.verifier((await avis()) && (await quitter()), "stockage plein : dit, et quitter demande confirmation");
+  await capture("fragile-1280");
+  page.verifier(await page.eval(`!sessionStorage.getItem("mosaune-brouillon:films/${id}")`), "pas de copie plus ancienne");
+  await allerRetour();
+  page.verifier((await champs())[0] === "Saisie sans stockage, plus longue que la précédente" && (await avis()), "saisie gardée d’une page à l’autre", await champs());
+  page.verifier(garde().title === A, "rien n’est enregistré sans le demander", garde().title);
+  await page.eval(`(Object.keys(sessionStorage).filter((c) => c.startsWith("plein")).forEach((c) => sessionStorage.removeItem(c)), true)`);
+  await titrer("Titre D");
+  page.verifier(!(await avis()) && !(await quitter()), "stockage revenu : plus d’avertissement");
+  await lien("[data-mosaune-annuler]");
+  page.verifier((await champs())[0] === A && !(await quitter()), "annulé");
+
   // La barre reste en vue, sans rien cacher en bas de page.
   for (const [largeur, hauteur] of [[1280, 700], [390, 844], [320, 640]]) {
     await ecran(largeur, hauteur);
@@ -447,6 +497,7 @@ try {
     }
     page.verifier(await page.eval(`document.querySelector('[popovertarget="supprimer"]').getBoundingClientRect().bottom <= document.querySelector(".mosaune-barre-saisie").getBoundingClientRect().top`), `${largeur} px : le bas de la page n’est pas caché`);
     await capture(`barre-${largeur}`);
+    page.verifier(await page.eval(`(() => { const e = document.querySelector("[data-mosaune-fragile]"); e.hidden = false; scrollTo({ top: 1e6, behavior: "instant" }); const bien = document.querySelector('[popovertarget="supprimer"]').getBoundingClientRect().bottom <= document.querySelector(".mosaune-barre-saisie").getBoundingClientRect().top; e.hidden = true; return bien; })()`), `${largeur} px : ni avec l’avertissement`);
     page.verifier(await page.eval(`(() => { document.documentElement.dataset.mosauneLecteur = "bandeau"; const b = document.querySelector(".mosaune-barre-saisie").getBoundingClientRect().bottom; delete document.documentElement.dataset.mosauneLecteur; return b <= innerHeight - 72; })()`), `${largeur} px : au-dessus du lecteur en bandeau`);
   }
   await ecran(1280, 1000);
@@ -520,6 +571,14 @@ try {
   await page.cliquer(`document.querySelectorAll('#films-ordre [data-mosaune-pas="1"]')[0]`);
   await page.jusqua(`location.search.includes("etat=ordre") && document.readyState === "complete"`, "sans script : le bouton ↓ marche");
   page.verifier(garde().films[1].title === "Brume", "sans script : enregistré", garde().films);
+  const avantSans = garde().films.length;
+  await page.envoyer("Page.navigate", { url: `${base}${PAGE}/ajouter` });
+  await page.jusqua(`document.readyState === "complete" && !!document.querySelector("#films-proposes label")`, "sans script : ajouter");
+  page.verifier(await page.eval(`[...document.querySelectorAll(".mosaune-pied-fixe > a, .mosaune-pied-fixe button")].filter((b) => b.getClientRects().length).map((b) => b.textContent).join()`) === "Ajouter les films cochés,Ajouter et terminer", "sans script : chaque commande dit ce qu’elle fait");
+  await page.cliquer(`document.querySelector("#films-proposes input:not(:disabled)").closest("label")`);
+  await page.cliquer(`document.querySelector(".mosaune-pied-fixe noscript button")`);
+  await page.jusqua(`location.pathname === "${PAGE}/modifier" && document.readyState === "complete"`, "sans script : terminé");
+  page.verifier(garde().films.length === avantSans + 1, "sans script : le film coché est ajouté", garde().films.length);
   await page.cliquer(`document.querySelector('[popovertarget="supprimer"]')`);
   await page.cliquer(`document.querySelector('#supprimer button[type="submit"]')`);
   await page.jusqua(`location.pathname === "/x/films/collections" && document.querySelector("#message")?.textContent.includes("Vos films n’ont pas été touchés")`, "supprimée après confirmation");

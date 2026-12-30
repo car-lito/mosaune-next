@@ -177,6 +177,26 @@ func TestManualTextsSeen(t *testing.T) {
 	if strings.Contains(body, "data-mosaune-enregistre") {
 		t.Fatal("not saved")
 	}
+	// Back to the text seen first, on purpose: a choice too, shown as one. The
+	// same without that mark is a text left alone, and follows.
+	again := form("2", "Une", "Une", "a\r\nb", "a\r\nb")
+	again.Set("titre-repris", "1")
+	again.Set("tri-repris", "")
+	again.Set("description-repris", "")
+	code, body, _ = submit(t, run, at+"/modifier", again)
+	if code != http.StatusConflict {
+		t.Fatal(code)
+	}
+	contains(t, body, `name="titre" value="Une"`, "Enregistré entre-temps", `name="titre-repris" value=""`)
+	again.Set("titre-repris", "")
+	code, body, _ = submit(t, run, at+"/modifier", again)
+	if code != http.StatusConflict || !strings.Contains(body, `name="titre" value="Deux"`) {
+		t.Fatal(code)
+	}
+	again.Set("titre-repris", "2")
+	if code, _, _ = submit(t, run, at+"/modifier", again); code != http.StatusBadRequest {
+		t.Fatal(code)
+	}
 	// The same text on both sides, or seen since: nothing to choose.
 	if code, _, _ := submit(t, run, at+"/modifier", form("2", "Deux", "Une", "c", "a\nb")); code != http.StatusSeeOther {
 		t.Fatal(code)
@@ -207,6 +227,10 @@ func TestManualPicksKept(t *testing.T) {
 		if code, _, _ := submit(t, run, at+"/ajouter", url.Values{"revision": {"2"}, "q": {""}, "film": {ids["Bravo"]}, "puis": {then}}); code != http.StatusBadRequest {
 			t.Fatal(then, code)
 		}
+	}
+	// Nothing checked: finishing just goes back.
+	if code, _, to := submit(t, run, at+"/ajouter", url.Values{"revision": {"2"}, "q": {""}, "puis": {"terminer"}}); code != http.StatusSeeOther || !strings.HasSuffix(to, "modifier") {
+		t.Fatal(code, to)
 	}
 	many := make([]string, maxPicked+1)
 	for i := range many {

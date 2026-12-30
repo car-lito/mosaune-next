@@ -239,7 +239,7 @@ func typed(form url.Values, name, now string) textField {
 	seen, told := form[name+seenSuffix]
 	switch {
 	case plainText(mine) == now || (told && plainText(seen[0]) == now):
-	case told && plainText(seen[0]) == plainText(mine):
+	case told && plainText(seen[0]) == plainText(mine) && form.Get(name+againSuffix) == "":
 		out.Value = now
 	default:
 		out.Clash, out.Other = true, now
@@ -247,7 +247,12 @@ func typed(form url.Values, name, now string) textField {
 	return out
 }
 
-const seenSuffix = "-vu"
+const (
+	seenSuffix = "-vu"
+	// Set to 1 by brouillon.js on a text typed before another was saved: the
+	// user chose it, even when it is the one they had seen.
+	againSuffix = "-repris"
+)
 
 func plainText(s string) string {
 	return strings.TrimSpace(strings.ReplaceAll(s, "\r\n", "\n"))
@@ -644,13 +649,20 @@ func (r *running) editManual(w http.ResponseWriter, req *http.Request, id string
 	if req.ParseForm() != nil {
 		return errForm // said once only: a second reading would not see it
 	}
-	if req.PostForm.Has("titre" + seenSuffix) {
-		names = append(names, "titre"+seenSuffix, "tri"+seenSuffix, "description"+seenSuffix)
+	for _, suffix := range []string{seenSuffix, againSuffix} {
+		if req.PostForm.Has("titre" + suffix) {
+			names = append(names, "titre"+suffix, "tri"+suffix, "description"+suffix)
+		}
 	}
 	v, ok := fieldsWithin(w, req, 64<<10, names...)
 	revision, number := revisionField(v["revision"])
 	if !ok || !number {
 		return errForm
+	}
+	for _, name := range []string{"titre", "tri", "description"} {
+		if again := v[name+againSuffix]; again != "" && again != "1" {
+			return errForm
+		}
 	}
 	title, ok := cleanTitle(v["titre"], true)
 	if !ok {
@@ -703,6 +715,9 @@ func (r *running) addPicked(w http.ResponseWriter, req *http.Request, id string)
 	}
 	if len(films) > maxPicked {
 		return "", errManyPicked
+	}
+	if len(films) == 0 && then != "" {
+		return "modifier", nil
 	}
 	if len(films) == 0 {
 		return "", errNoPick
@@ -960,9 +975,12 @@ var manualTemplate = extension.Page("collection-modifier", funcs, noticeTemplate
 <input type="hidden" name="titre-vu" value="{{.Form.Title.Seen}}">
 <input type="hidden" name="tri-vu" value="{{.Form.SortTitle.Seen}}">
 <input type="hidden" name="description-vu" value="{{.Form.Overview.Seen}}">
+<input type="hidden" name="titre-repris" value="">
+<input type="hidden" name="tri-repris" value="">
+<input type="hidden" name="description-repris" value="">
 <noscript><p class="mosaune-discret">Enregistrez vos textes avant d’ouvrir une autre page.</p></noscript>
 <div class="mosaune-barre-saisie">
-<p role="status"><span data-mosaune-si="propre" hidden>Textes enregistrés</span><span data-mosaune-si="modifie" hidden><strong>Textes pas encore enregistrés</strong></span><span data-mosaune-si="rendu" hidden>Modifications annulées</span></p>
+<p role="status"><span data-mosaune-si="propre" hidden>Textes enregistrés</span><span data-mosaune-si="modifie" hidden><strong>Textes pas encore enregistrés</strong></span><span data-mosaune-si="rendu" hidden>Modifications annulées</span><small data-mosaune-fragile hidden>Ce navigateur ne peut plus garder vos textes : enregistrez avant de recharger ou de fermer la page.</small></p>
 <button type="submit" class="mosaune-bouton mosaune-bouton-principal">Enregistrer</button>
 <span data-mosaune-si="modifie" hidden><button type="button" class="mosaune-bouton" data-mosaune-annuler>Annuler</button></span>
 <span data-mosaune-si="rendu" hidden><button type="button" class="mosaune-bouton" data-mosaune-retablir>Rétablir</button></span>
@@ -1039,7 +1057,7 @@ var manualTemplate = extension.Page("collection-modifier", funcs, noticeTemplate
 {{- else}}
 <p class="mosaune-panneau">{{if .Searched}}Aucun film de la bibliothèque ne porte ce titre.{{else}}Tous les films de la bibliothèque sont déjà dans cette collection.{{end}}</p>
 {{- end}}
-<p class="mosaune-actions mosaune-pied-fixe"><button type="submit" class="mosaune-bouton mosaune-bouton-principal"{{if not (or .Picks .Kept)}} hidden{{end}}>Ajouter les films cochés</button><a class="mosaune-bouton" href="modifier" data-mosaune-valider="ajout-terminer">Terminé</a><button type="submit" id="ajout-terminer" name="puis" value="terminer" hidden>Ajouter et terminer</button></p>
+<p class="mosaune-actions mosaune-pied-fixe"><button type="submit" class="mosaune-bouton mosaune-bouton-principal"{{if not (or .Picks .Kept)}} hidden{{end}}>Ajouter les films cochés</button><a class="mosaune-bouton" href="modifier" data-mosaune-valider="ajout-terminer">Terminé</a><button type="submit" id="ajout-terminer" name="puis" value="terminer" hidden>Ajouter et terminer</button><noscript><button type="submit" class="mosaune-bouton" name="puis" value="terminer">Ajouter et terminer</button></noscript></p>
 </form>
 {{- else if eq .Page "retrouver"}}
 <header class="mosaune-entete"><h1>Retrouver « {{.Old.Title}} »{{with .Old.Year}} ({{.}}){{end}}</h1></header>

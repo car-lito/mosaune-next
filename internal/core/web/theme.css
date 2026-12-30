@@ -828,6 +828,9 @@ html:not([data-mosaune-pointeur="tactile"]) [data-mosaune-infobulle]:hover::afte
 /* Commandes qui restent en vue au bas d'une longue liste. */
 .mosaune-pied-fixe { position: sticky; bottom: 0; margin: 0; padding: 0.9rem 0; background: var(--mosaune-fond); }
 
+/* Sans script, un lien ne peut pas envoyer ce qui est coché : le bouton de
+   <noscript> le remplace. */
+html:not([data-mosaune-script]) .mosaune-pied-fixe a[data-mosaune-valider] { display: none; }
 .mosaune .mosaune-pied-fixe [hidden] { display: none; }
 html[data-mosaune-lecteur="bandeau"] .mosaune-pied-fixe { bottom: calc(var(--lecteur-bandeau-hauteur) + var(--mosaune-espace)); }
 
@@ -1386,12 +1389,18 @@ button.mosaune-rond-lecture:hover { transform: scale(1.06); }
   box-shadow: var(--mosaune-ombre);
 }
 .mosaune .mosaune-barre-saisie p { margin: 0; }
+.mosaune-barre-saisie small { display: block; max-width: 26rem; }
+.mosaune-barre-saisie small[hidden] { display: none; }
 .mosaune-barre-saisie p:not(:has([data-mosaune-si]:not([hidden]))) { display: none; }
 .mosaune-contenu:has(.mosaune-barre-saisie) { padding-bottom: 7rem; }
 html:has(.mosaune-barre-saisie) { scroll-padding-bottom: 6rem; }
 html[data-mosaune-lecteur="bandeau"] .mosaune-barre-saisie { bottom: calc(var(--lecteur-bandeau-hauteur) + var(--mosaune-espace) + 0.5rem); }
 html[data-mosaune-lecteur="bandeau"]:has(.mosaune-barre-saisie) { scroll-padding-bottom: calc(var(--lecteur-bandeau-hauteur) + var(--mosaune-espace) + 6rem); }
+/* Elle passe sur plusieurs lignes : écran étroit, avertissement. */
+.mosaune-contenu:has([data-mosaune-fragile]:not([hidden])) { padding-bottom: 11rem; }
 @media (max-width: 40rem) {
+  .mosaune-contenu:has(.mosaune-barre-saisie) { padding-bottom: 10rem; }
+  .mosaune-contenu:has([data-mosaune-fragile]:not([hidden])) { padding-bottom: 15rem; }
   .mosaune-barre-saisie { left: 1rem; }
   .mosaune .mosaune-barre-saisie p { margin-inline-end: auto; }
 }

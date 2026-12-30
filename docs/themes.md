@@ -90,7 +90,7 @@ Une rubrique déclare son icône et son groupe dans `extension.Section` : `Icon`
 
 ## Saisie en cours
 
-`form[data-mosaune-brouillon="<clé>"]` charge `/noyau/brouillon.js` : un texte saisi et pas enregistré revient avec la page, dans le même onglet du navigateur. Rien ne part au serveur. Un champ est suivi s’il a un champ caché `<nom>-vu`, la valeur enregistrée que l’utilisateur a sous les yeux ; **le serveur doit refuser** si la valeur enregistrée n’est plus celle-là. `data-mosaune-enregistre` sur le formulaire, après un enregistrement réussi, fait oublier la saisie. Les autres attributs sont décrits en tête du fichier.
+`form[data-mosaune-brouillon="<clé>"]` charge `/noyau/brouillon.js` : un texte saisi et pas enregistré revient avec la page, dans le même onglet du navigateur. Rien ne part au serveur. Un champ est suivi s’il a un champ caché `<nom>-vu`, la valeur enregistrée que l’utilisateur a sous les yeux ; **le serveur doit refuser** si la valeur enregistrée n’est plus celle-là. Le champ caché facultatif `<nom>-repris` vaut `1` dans ce cas : la saisie est alors un choix, à montrer face à l’autre valeur, même si elle est revenue à celle du départ. La saisie est en mémoire, avec une copie dans le stockage de session ; si le navigateur la refuse, `data-mosaune-fragile` le dit et quitter la page demande confirmation. `data-mosaune-enregistre` sur le formulaire, après un enregistrement réussi, fait oublier la saisie. Les autres attributs sont décrits en tête du fichier.
 
 `a[data-mosaune-valider="<id d’un bouton>"]` envoie le formulaire de ce bouton si une case y est cochée, au lieu de quitter la page en l’oubliant.
 

@@ -227,7 +227,7 @@ function telQueRecu(form) {
   }
   f.removeAttribute("data-mosaune-equipee");
   f.removeAttribute("data-mosaune-enregistre");
-  for (const e of f.querySelectorAll("[data-mosaune-si]")) e.remove();
+  for (const e of f.querySelectorAll("[data-mosaune-si], [data-mosaune-fragile]")) e.remove();
   return f;
 }
 
