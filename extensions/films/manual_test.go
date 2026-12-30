@@ -133,7 +133,10 @@ func TestManualCollection(t *testing.T) {
 		t.Fatal(manualOrder(again, c1))
 	}
 	_, body = get(t, again, "/collections")
-	contains(t, body, "Ma collection", "2 films", `id="origines"`)
+	contains(t, body, "Mes soirs", "2 films", `id="origines"`)
+	if strings.Contains(body, "Ma collection") {
+		t.Fatal("the user knows their collections")
+	}
 	_, body = get(t, again, "/bibliotheque?collection="+manualKind+":"+c1)
 	contains(t, body, "Collection : Mes soirs")
 	if got := strings.Join(titlesOf(body), ","); got != "Bravo,Charlie" {
@@ -150,6 +153,70 @@ func TestManualCollection(t *testing.T) {
 	}
 	if len(media) != 4 || len(again.(*running).films) != 4 {
 		t.Fatal("films changed")
+	}
+}
+
+// Texts come with what the user had seen: a page with the revision of now does
+// not let them replace, unseen, a text saved since (brouillon.js).
+func TestManualTextsSeen(t *testing.T) {
+	media, _ := fourFilms(t)
+	run, _ := start(t, extension.Env{Media: media})
+	making(t, run, c1, "Une")
+	at := "/collections/" + c1
+	form := func(revision, title, titleSeen, overview, overviewSeen string) url.Values {
+		return url.Values{"revision": {revision}, "titre": {title}, "titre-vu": {titleSeen}, "tri": {""}, "tri-vu": {""}, "description": {overview}, "description-vu": {overviewSeen}}
+	}
+	if code, _, _ := submit(t, run, at+"/modifier", form("1", "Deux", "Une", "a\r\nb", "")); code != http.StatusSeeOther {
+		t.Fatal(code)
+	}
+	code, body, _ := submit(t, run, at+"/modifier", form("2", "Trois", "Une", "a\r\nb", "a\r\nb"))
+	if code != http.StatusConflict {
+		t.Fatal(code)
+	}
+	contains(t, body, errManualOld.Error()[:10], `name="titre" value="Trois"`, `name="titre-vu" value="Deux"`, "Enregistré entre-temps", "data-mosaune-brouillon=\"films/"+c1+"\"")
+	if strings.Contains(body, "data-mosaune-enregistre") {
+		t.Fatal("not saved")
+	}
+	// The same text on both sides, or seen since: nothing to choose.
+	if code, _, _ := submit(t, run, at+"/modifier", form("2", "Deux", "Une", "c", "a\nb")); code != http.StatusSeeOther {
+		t.Fatal(code)
+	}
+	if code, _, _ := submit(t, run, at+"/modifier", form("3", "Trois", "Deux", "c", "c")); code != http.StatusSeeOther {
+		t.Fatal(code)
+	}
+	if _, body = get(t, run, at+"/modifier?etat=enregistree"); !strings.Contains(body, "data-mosaune-enregistre") {
+		t.Fatal("saved")
+	}
+}
+
+// Films checked stay from one search to the next, without a script, and are
+// all added; never more than the page can send.
+func TestManualPicksKept(t *testing.T) {
+	media, ids := fourFilms(t)
+	run, _ := start(t, extension.Env{Media: media})
+	making(t, run, c1, "Une", ids["Alpha"])
+	at := "/collections/" + c1
+	_, body := get(t, run, at+"/ajouter?revision=1&q=charlie&film="+ids["Bravo"]+"&film="+ids["Alpha"]+"&film=ffffffffffffffff&film="+ids["Bravo"])
+	kept, found, _ := strings.Cut(body[strings.Index(body, `id="films-coches"`):], `id="films-proposes"`)
+	if strings.Count(kept, "checked") != 1 || !strings.Contains(kept, ids["Bravo"]) || strings.Contains(found, "checked") || !strings.Contains(found, ids["Charlie"]) {
+		t.Fatal(body)
+	}
+	_, body = get(t, run, at+"/ajouter?q=rien&film="+ids["Bravo"])
+	contains(t, body, `id="films-coches"`, "Aucun film de la bibliothèque", "Ajouter les films cochés")
+	for _, then := range []string{"", "autre"} {
+		if code, _, _ := submit(t, run, at+"/ajouter", url.Values{"revision": {"2"}, "q": {""}, "film": {ids["Bravo"]}, "puis": {then}}); code != http.StatusBadRequest {
+			t.Fatal(then, code)
+		}
+	}
+	many := make([]string, maxPicked+1)
+	for i := range many {
+		many[i] = fmt.Sprintf("%016x", i)
+	}
+	if code, body, _ := submit(t, run, at+"/ajouter", url.Values{"revision": {"2"}, "q": {""}, "film": many}); code != http.StatusBadRequest || !strings.Contains(body, errManyPicked.Error()) {
+		t.Fatal(code)
+	}
+	if code, _, to := submit(t, run, at+"/ajouter", url.Values{"revision": {"2"}, "q": {"x"}, "film": {ids["Bravo"], ids["Charlie"]}, "puis": {"terminer"}}); code != http.StatusSeeOther || !strings.HasSuffix(to, "modifier?etat=ajoutes") || manualOrder(run, c1) != "Alpha,Bravo,Charlie" {
+		t.Fatal(code, to, manualOrder(run, c1))
 	}
 }
 

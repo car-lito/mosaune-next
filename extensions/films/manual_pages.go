@@ -234,13 +234,12 @@ type textField struct {
 // keeps what they typed and shows the other text. Saving again then is a
 // choice, never an accident.
 func typed(form url.Values, name, now string) textField {
-	clean := func(s string) string { return strings.TrimSpace(strings.ReplaceAll(s, "\r\n", "\n")) }
 	mine := form.Get(name)
 	out := textField{Value: mine, Seen: now}
 	seen, told := form[name+seenSuffix]
 	switch {
-	case clean(mine) == now || (told && clean(seen[0]) == now):
-	case told && clean(seen[0]) == clean(mine):
+	case plainText(mine) == now || (told && plainText(seen[0]) == now):
+	case told && plainText(seen[0]) == plainText(mine):
 		out.Value = now
 	default:
 		out.Clash, out.Other = true, now
@@ -250,10 +249,15 @@ func typed(form url.Values, name, now string) textField {
 
 const seenSuffix = "-vu"
 
+func plainText(s string) string {
+	return strings.TrimSpace(strings.ReplaceAll(s, "\r\n", "\n"))
+}
+
 type manualView struct {
 	Shell            extension.Shell
 	Message, Problem string
 	Page             string // modifier, ajouter, retrouver, affiche, fond
+	Saved            bool   // the texts sent have just been saved
 	ID               string
 	Revision         int
 	Title            string // as kept
@@ -266,8 +270,8 @@ type manualView struct {
 	Query         string
 	Searched      bool
 	Picks         []pick
+	Kept          []pick // checked before another search
 	More          bool
-	Left          int // films that can still be added
 	Old           savedMember
 	Wide          bool   // the pictures are backdrops
 	Own           string // picture sent, in use
@@ -276,7 +280,8 @@ type manualView struct {
 }
 
 const (
-	offered       = 60 // films of a search
+	offered       = 60  // films of a search
+	maxPicked     = 200 // films checked over several searches
 	postersOnPage = 48
 	// Each backdrop is read from the disk by the source.
 	backdropsOnPage = 18
@@ -308,11 +313,12 @@ func (r *running) renderManual(w http.ResponseWriter, req *http.Request, page st
 	if req.Method == http.MethodPost {
 		q = req.PostForm
 	}
-	v := manualView{Page: page, ID: id, Revision: c.Revision, Title: c.Title, ByDate: c.ByDate, Tint: teinte(id), Left: maxManualFilms - len(c.Films)}
+	v := manualView{Page: page, ID: id, Revision: c.Revision, Title: c.Title, ByDate: c.ByDate, Tint: teinte(id)}
 	if problem != nil {
 		v.Problem = problem.Error()
 	} else {
 		v.Message = manualMessages[q.Get("etat")]
+		v.Saved = q.Get("etat") == "enregistree"
 	}
 	all := r.entries(ctx)
 	films := byID(all)
@@ -334,13 +340,32 @@ func (r *running) renderManual(w http.ResponseWriter, req *http.Request, page st
 			found = found[:min(len(found), 24)]
 		}
 		v.More = len(found) > offered
+		found = found[:min(len(found), offered)]
+		// What was checked stays, from one search to the next.
 		checked := map[string]bool{}
-		if problem != nil {
-			for _, f := range req.PostForm["film"] {
-				checked[f] = true
+		for _, f := range q["film"] {
+			if films[f] == nil || c.place(f) >= 0 || checked[f] {
+				continue
+			}
+			if len(checked) == maxPicked {
+				v.Problem = errManyPicked.Error()
+				break
+			}
+			checked[f] = true
+		}
+		shown := map[string]bool{}
+		for _, e := range found {
+			shown[e.ID] = true
+		}
+		var kept []entry
+		for _, f := range q["film"] {
+			if checked[f] && !shown[f] {
+				shown[f] = true
+				kept = append(kept, *films[f])
 			}
 		}
-		v.Picks = r.picks(ctx, found[:min(len(found), offered)], func(p *pick) { p.In, p.Checked = c.place(p.ID) >= 0, checked[p.ID] })
+		v.Kept = r.picks(ctx, kept, func(p *pick) { p.Checked = true })
+		v.Picks = r.picks(ctx, found, func(p *pick) { p.In, p.Checked = c.place(p.ID) >= 0, checked[p.ID] })
 	case "retrouver":
 		i := c.place(q.Get("film"))
 		if i < 0 || films[q.Get("film")] != nil {
@@ -484,7 +509,7 @@ func (r *running) manualCode(err error) (int, error) {
 			return http.StatusConflict, known
 		}
 	}
-	for _, known := range []error{errForm, errNoPick, errManualTitle, errManualSort, errManualOverview, errPictureNone, errPictureType, errPictureSize} {
+	for _, known := range []error{errForm, errNoPick, errManyPicked, errManualTitle, errManualSort, errManualOverview, errPictureNone, errPictureType, errPictureSize} {
 		if errors.Is(err, known) {
 			return http.StatusBadRequest, known
 		}
@@ -643,6 +668,13 @@ func (r *running) editManual(w http.ResponseWriter, req *http.Request, id string
 		sorted = ""
 	}
 	_, err := r.writeManual(id, revision, func(c *savedCollection) error {
+		// Texts typed before other pages were seen (brouillon.js) come with
+		// the revision of now: what the user had in front of them decides.
+		for _, t := range []struct{ name, now, next string }{{"titre", c.Title, title}, {"tri", c.SortTitle, sorted}, {"description", c.Overview, overview}} {
+			if seen, told := v[t.name+seenSuffix]; told && t.now != t.next && plainText(seen) != t.now {
+				return errManualOld
+			}
+		}
 		c.Title, c.SortTitle, c.Overview = title, sorted, overview
 		return nil
 	})
@@ -650,22 +682,27 @@ func (r *running) editManual(w http.ResponseWriter, req *http.Request, id string
 }
 
 // addPicked adds the films checked (POST collections/{id}/ajouter): film may
-// be there several times. It returns the same search, to go on.
+// be there several times. It returns the same search, to go on, or the page of
+// the collection (puis=terminer).
 func (r *running) addPicked(w http.ResponseWriter, req *http.Request, id string) (string, error) {
-	req.Body = http.MaxBytesReader(w, req.Body, 16<<10)
+	req.Body = http.MaxBytesReader(w, req.Body, 16<<10) // maxPicked fits
 	if req.ParseForm() != nil || req.URL.RawQuery != "" {
 		return "", errForm
 	}
 	form := req.PostForm
 	for name, values := range form {
-		if (name != "film" && name != "revision" && name != "q") || (name != "film" && len(values) != 1) {
+		if (name != "film" && name != "revision" && name != "q" && name != "puis") || (name != "film" && len(values) != 1) {
 			return "", errForm
 		}
 	}
 	revision, number := revisionField(form.Get("revision"))
 	films := form["film"]
-	if !number || len(films) > offered {
+	then := form.Get("puis")
+	if !number || (form.Has("puis") && then != "terminer") {
 		return "", errForm
+	}
+	if len(films) > maxPicked {
+		return "", errManyPicked
 	}
 	if len(films) == 0 {
 		return "", errNoPick
@@ -677,6 +714,9 @@ func (r *running) addPicked(w http.ResponseWriter, req *http.Request, id string)
 	}
 	if _, err := r.addFilms(id, revision, films); err != nil {
 		return "", err
+	}
+	if then != "" {
+		return "modifier?etat=ajoutes", nil
 	}
 	back := url.Values{"etat": {"ajoutes"}}
 	if q := cleanQuery(form.Get("q")); q != "" {
@@ -874,7 +914,10 @@ func (r *running) filmInManual(w http.ResponseWriter, req *http.Request) {
 	seeOther(w, "../"+film+"?etat="+state)
 }
 
-var errNoPick = errors.New("Cochez au moins un film à ajouter.")
+var (
+	errNoPick     = errors.New("Cochez au moins un film à ajouter.")
+	errManyPicked = errors.New("200 films au plus à la fois : ajoutez d’abord ceux qui sont cochés.")
+)
 
 var manualTemplate = extension.Page("collection-modifier", funcs, noticeTemplate+`
 {{- define "vignette"}}<span class="mosaune-jaquette" data-teinte="{{.Tint}}" aria-hidden="true">{{with .Image}}<img src="{{.}}" alt="" loading="lazy" decoding="async">{{end}}</span>{{end}}
@@ -882,10 +925,16 @@ var manualTemplate = extension.Page("collection-modifier", funcs, noticeTemplate
 {{- define "chercher"}}
 <form method="get" action="{{.Page}}" class="mosaune-champs-ligne" role="search">
 {{- if eq .Page "retrouver"}}<input type="hidden" name="film" value="{{.Old.ID}}">{{end}}
+{{- template "champ-chercher" .}}
+</form>
+{{- end}}
+{{- define "champ-chercher"}}
 <p><label for="q">Chercher dans la bibliothèque</label>
 <input type="search" id="q" name="q" value="{{.Query}}" maxlength="200" autocomplete="off"></p>
 <p class="mosaune-champs-bouton"><button type="submit" class="mosaune-bouton">Chercher</button></p>
-</form>
+{{- end}}
+{{- define "a-cocher"}}
+<li><label class="mosaune-case"><input type="checkbox" name="film" value="{{.ID}}"{{if .In}} disabled{{else if .Checked}} checked{{end}}><span class="mosaune-ligne-affiche">{{template "vignette" .}}<span><strong>{{.Title}}</strong>{{with .Year}} <span class="mosaune-discret">{{.}}</span>{{end}}{{if .In}}<small class="mosaune-discret">Déjà dans la collection</small>{{end}}</span></span></label></li>
 {{- end}}
 {{- template "debut" .Shell}}
 {{- if eq .Page "modifier"}}
@@ -896,8 +945,9 @@ var manualTemplate = extension.Page("collection-modifier", funcs, noticeTemplate
 <div class="mosaune-edition-image">
 <span class="mosaune-jaquette" data-teinte="{{.Tint}}" aria-hidden="true">{{if .Image}}<img src="{{.Image}}" alt="" width="342" height="513">{{else}}{{.Title}}{{end}}</span>
 <div class="mosaune-actions"><a class="mosaune-bouton" href="affiche">Affiche</a><a class="mosaune-bouton" href="fond">Fond</a></div>
+<p class="mosaune-discret"><small>Une image choisie est enregistrée aussitôt.</small></p>
 </div>
-<form id="textes" method="post" action="modifier" class="mosaune-formulaire">
+<form id="textes" method="post" action="modifier" class="mosaune-formulaire" autocomplete="off" data-mosaune-brouillon="films/{{.ID}}"{{if .Saved}} data-mosaune-enregistre{{end}}>
 <input type="hidden" name="revision" value="{{.Revision}}" data-mosaune-revision="ordre">
 <p><label for="titre">Titre</label>
 <input type="text" id="titre" name="titre" value="{{.Form.Title.Value}}" required maxlength="200" autocomplete="off">{{template "autre" .Form.Title}}</p>
@@ -910,7 +960,13 @@ var manualTemplate = extension.Page("collection-modifier", funcs, noticeTemplate
 <input type="hidden" name="titre-vu" value="{{.Form.Title.Seen}}">
 <input type="hidden" name="tri-vu" value="{{.Form.SortTitle.Seen}}">
 <input type="hidden" name="description-vu" value="{{.Form.Overview.Seen}}">
-<p><button type="submit" class="mosaune-bouton mosaune-bouton-principal">Enregistrer</button></p>
+<noscript><p class="mosaune-discret">Enregistrez vos textes avant d’ouvrir une autre page.</p></noscript>
+<div class="mosaune-barre-saisie">
+<p role="status"><span data-mosaune-si="propre" hidden>Textes enregistrés</span><span data-mosaune-si="modifie" hidden><strong>Textes pas encore enregistrés</strong></span><span data-mosaune-si="rendu" hidden>Modifications annulées</span></p>
+<button type="submit" class="mosaune-bouton mosaune-bouton-principal">Enregistrer</button>
+<span data-mosaune-si="modifie" hidden><button type="button" class="mosaune-bouton" data-mosaune-annuler>Annuler</button></span>
+<span data-mosaune-si="rendu" hidden><button type="button" class="mosaune-bouton" data-mosaune-retablir>Rétablir</button></span>
+</div>
 </form>
 </div>
 <section class="mosaune-section" aria-labelledby="titre-films">
@@ -923,6 +979,7 @@ var manualTemplate = extension.Page("collection-modifier", funcs, noticeTemplate
 </form>
 <a class="mosaune-bouton" href="ajouter" data-icone="ajouter">Ajouter des films</a>
 </div>
+<p class="mosaune-discret">Les films ajoutés, retirés ou déplacés sont enregistrés aussitôt.</p>
 {{- if and .ByDate .Rows}}
 <p class="mosaune-discret">Votre ordre est gardé : « Mon ordre » le retrouve.</p>
 {{- end}}
@@ -958,25 +1015,32 @@ var manualTemplate = extension.Page("collection-modifier", funcs, noticeTemplate
 {{- if eq .Page "ajouter"}}
 <header class="mosaune-entete"><h1>Ajouter des films</h1></header>
 {{- template "avis" .}}
-{{- template "chercher" .}}
+<form id="ajout" method="post" action="ajouter">
+<input type="hidden" name="revision" value="{{.Revision}}">
+<div class="mosaune-champs-ligne" role="search">
+<p><label for="q">Chercher dans la bibliothèque</label>
+<input type="search" id="q" name="q" value="{{.Query}}" maxlength="200" autocomplete="off"></p>
+<p class="mosaune-champs-bouton"><button type="submit" class="mosaune-bouton" formmethod="get">Chercher</button></p>
+</div>
+{{- if .Kept}}
+<h2>Déjà cochés</h2>
+<ul id="films-coches" class="mosaune-liste mosaune-liste-choix">
+{{- range .Kept}}{{template "a-cocher" .}}{{end}}
+</ul>
+{{- end}}
 {{- if .Picks}}
 <h2>{{if .Searched}}Résultats{{else}}Derniers ajouts à la bibliothèque{{end}}</h2>
-<form method="post" action="ajouter">
-<input type="hidden" name="revision" value="{{.Revision}}">
-<input type="hidden" name="q" value="{{.Query}}">
 <ul id="films-proposes" class="mosaune-liste mosaune-liste-choix">
-{{- range .Picks}}
-<li><label class="mosaune-case"><input type="checkbox" name="film" value="{{.ID}}"{{if .In}} disabled{{else if .Checked}} checked{{end}}><span class="mosaune-ligne-affiche">{{template "vignette" .}}<span><strong>{{.Title}}</strong>{{with .Year}} <span class="mosaune-discret">{{.}}</span>{{end}}{{if .In}}<small class="mosaune-discret">Déjà dans la collection</small>{{end}}</span></span></label></li>
-{{- end}}
+{{- range .Picks}}{{template "a-cocher" .}}{{end}}
 </ul>
 {{- if .More}}
 <p class="mosaune-discret">Seuls les 60 premiers sont proposés : précisez la recherche.</p>
 {{- end}}
-<p class="mosaune-actions mosaune-pied-fixe"><button type="submit" class="mosaune-bouton mosaune-bouton-principal">Ajouter les films cochés</button><a class="mosaune-bouton" href="modifier">Terminé</a></p>
-</form>
 {{- else}}
 <p class="mosaune-panneau">{{if .Searched}}Aucun film de la bibliothèque ne porte ce titre.{{else}}Tous les films de la bibliothèque sont déjà dans cette collection.{{end}}</p>
 {{- end}}
+<p class="mosaune-actions mosaune-pied-fixe"><button type="submit" class="mosaune-bouton mosaune-bouton-principal"{{if not (or .Picks .Kept)}} hidden{{end}}>Ajouter les films cochés</button><a class="mosaune-bouton" href="modifier" data-mosaune-valider="ajout-terminer">Terminé</a><button type="submit" id="ajout-terminer" name="puis" value="terminer" hidden>Ajouter et terminer</button></p>
+</form>
 {{- else if eq .Page "retrouver"}}
 <header class="mosaune-entete"><h1>Retrouver « {{.Old.Title}} »{{with .Old.Year}} ({{.}}){{end}}</h1></header>
 {{- template "avis" .}}
@@ -1025,9 +1089,10 @@ var manualTemplate = extension.Page("collection-modifier", funcs, noticeTemplate
 <h2>Votre image</h2>
 <input type="hidden" name="revision" value="{{.Revision}}">
 <p><label for="fichier">Fichier JPEG ou PNG</label>
-<input type="file" id="fichier" name="fichier" accept="image/jpeg,image/png" required aria-describedby="fichier-aide">
+<input type="file" id="fichier" name="fichier" accept="image/jpeg,image/png" required aria-describedby="fichier-aide" data-mosaune-apercu="apercu" data-mosaune-octets="10485760">
 <small id="fichier-aide" class="mosaune-discret">10 Mio au plus. Mosaune en garde une copie réduite ; votre fichier n’est pas modifié.</small></p>
 <p><button type="submit" class="mosaune-bouton">Envoyer et utiliser</button></p>
+<div id="apercu" class="mosaune-apercu{{if .Wide}} mosaune-apercu-large{{end}}" hidden><canvas hidden role="img" aria-label="Aperçu de l’image choisie"></canvas><p class="mosaune-discret" role="status" data-mosaune-apercu-texte></p></div>
 </form>
 {{- end}}
 {{- template "fin" .Shell}}`)

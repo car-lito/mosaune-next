@@ -67,6 +67,7 @@ Les extensions composent leurs pages avec la coquille (`extension.Page`, `extens
 - Attente : `mosaune-attente`, un petit trait qui pulse (couleurs `--mosaune-texte-doux` et `--mosaune-accent`, sans animation si l’utilisateur préfère réduire les mouvements). Une extension l’insère avec `{{template "attente" "Chargement de …"}}` dans un gabarit `extension.Page` : le texte est lu par les lecteurs d’écran (`role="status"`), pas affiché. L’extension qui possède la page décide où et quand le placer ; il occupe une ligne de son parent, ce qui réserve la place du contenu attendu. Il n’apparaît qu’après `--mosaune-attente-delai` (0,4 s par défaut, réglable par un thème) : une réponse rapide ne le montre jamais. Ce qui remplit la place retire les éléments `[data-mosaune-attente]`, quel que soit le résultat.
 - Modifier un élément : `mosaune-edition` (`mosaune-edition-image`, puis un formulaire), `mosaune-section-tete` (titre et commandes sur une ligne), `mosaune-texte-libre` (texte de l’utilisateur, retours à la ligne gardés), `mosaune-autre-texte` (valeur enregistrée entre-temps, sous le champ en conflit), `mosaune-liste-courte` (liste qui défile dans une fenêtre), `mosaune-liste-choix` (lignes à cocher), `mosaune-pied-fixe` (commandes toujours en vue).
 - Liste à ranger : `mosaune-ordre` (`-nom`, `-commandes`, `-vide`), `mosaune-poignee`, `data-mosaune-glisse` sur la ligne en mouvement, `data-perdu` sur un élément introuvable. `data-mosaune-ordonner="<id du formulaire>"` charge `/noyau/ordonner.js` : souris, doigt, clavier et annonces. Ses attributs et ses réponses sont décrits en tête de ce fichier ; sans script, les boutons envoient le formulaire.
+- Enregistrer : `mosaune-barre-saisie`, barre flottante en bas de l’écran, au-dessus du lecteur en bandeau ; elle dit ce qui attend. Image choisie, pas encore envoyée : `mosaune-apercu` (`mosaune-apercu-large` pour un fond), avec `data-mosaune-apercu` sur le champ ; dessinée dans la page par `/noyau/apercu.js`, sans rien envoyer.
 - Accessibilité : `mosaune-invisible` (texte lu mais non affiché).
 - Icônes : attribut `data-icone="<nom>"` sur un lien ou un bouton.
 
@@ -86,6 +87,12 @@ Une rubrique déclare son icône et son groupe dans `extension.Section` : `Icon`
 - **Panne réseau** : pendant une lecture, la page et le lecteur restent, avec un avis (`mosaune-avis-discret`) pour réessayer ; sinon le navigateur ouvre la page entière. Une erreur 5xx sans la marque de Mosaune (`data-mosaune-version`), donc d’un serveur placé devant lui, compte comme une panne ; ses propres pages d’erreur sont montrées. Une demande d’action n’est jamais renvoyée sans un clic. Des réglages annoncés dont la page ne vient pas sont annulés.
 - **Réglages** : `--mosaune-chargement-taille` (2,75 rem), `--mosaune-chargement-trait` (3 px), `--mosaune-chargement-delai` (0,15 s) ; couleurs `--mosaune-accent` et `--mosaune-texte-doux`. Si l’utilisateur préfère réduire les mouvements : ni rotation, ni fondu.
 - **Événements** sur `document` : `mosaune:page`, contenu en place, pas encore montré ; `mosaune:depart`, un contenu vient d’être retiré ; `mosaune:reprise`, la page montrée reste, sans suite ; `mosaune:panne`, un avis de panne est affiché ; `mosaune:adresse`, à émettre après `history.replaceState`.
+
+## Saisie en cours
+
+`form[data-mosaune-brouillon="<clé>"]` charge `/noyau/brouillon.js` : un texte saisi et pas enregistré revient avec la page, dans le même onglet du navigateur. Rien ne part au serveur. Un champ est suivi s’il a un champ caché `<nom>-vu`, la valeur enregistrée que l’utilisateur a sous les yeux ; **le serveur doit refuser** si la valeur enregistrée n’est plus celle-là. `data-mosaune-enregistre` sur le formulaire, après un enregistrement réussi, fait oublier la saisie. Les autres attributs sont décrits en tête du fichier.
+
+`a[data-mosaune-valider="<id d’un bouton>"]` envoie le formulaire de ce bouton si une case y est cochée, au lieu de quitter la page en l’oubliant.
 
 ## Polices
 

@@ -222,7 +222,7 @@ func (r *running) collections(w http.ResponseWriter, req *http.Request) {
 					here++
 				}
 			}
-			k := card{Title: c.Title, Href: "collections/" + c.ID, Image: r.manualPoster(ctx, c.ID, c.savedCollection, films), Date: plural(here, "film", "films"), Tint: teinte(c.ID), State: "Ma collection"}
+			k := card{Title: c.Title, Href: "collections/" + c.ID, Image: r.manualPoster(ctx, c.ID, c.savedCollection, films), Date: plural(here, "film", "films"), Tint: teinte(c.ID)}
 			first = append(first, titled{c.sortKey(), k})
 		}
 		sort.SliceStable(first, func(i, j int) bool { return first[i].key < first[j].key })

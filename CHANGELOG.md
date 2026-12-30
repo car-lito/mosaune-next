@@ -1,5 +1,16 @@
 # Historique
 
+## Non publié — 0.16.1, collections manuelles
+
+Aucun format de données ne change.
+
+- **Saisie gardée** : le titre, le titre pour le tri et la description d’une collection ne sont plus perdus en ajoutant des films, en changeant l’affiche, le fond ou l’ordre, ni en ouvrant une autre page. Ils reviennent avec la page, dans le même onglet du navigateur. Si la collection a changé ailleurs entre-temps, rien n’est écrasé : les deux textes sont montrés.
+- **Enregistrer toujours en vue**, avec ce qui attend : « Textes pas encore enregistrés », Annuler, puis Rétablir. La page dit que films et images sont enregistrés aussitôt.
+- **Films cochés** : ils restent cochés d’une recherche à l’autre, et « Terminé » les ajoute au lieu de les oublier.
+- **Aperçu** de l’affiche ou du fond choisi sur l’appareil, avant l’envoi.
+- **Cartes** : la mention « Ma collection » disparaît.
+- **Contrat** : `data-mosaune-brouillon` (`/noyau/brouillon.js`), `data-mosaune-apercu` (`/noyau/apercu.js`), `data-mosaune-valider`. Classes `mosaune-barre-saisie`, `mosaune-apercu`.
+
 ## 0.16.0 — personnes, paramètres, collections et catégories
 
 **Mise à jour** : même volume. Les pages de personnes enregistrées sont redemandées une fois à TMDB, à leur ouverture ; le reste ajoute seulement des fichiers. Retour arrière possible vers la 0.15.3, avec une précaution : [ne pas y retirer d’extension](#retrait-des-extensions).

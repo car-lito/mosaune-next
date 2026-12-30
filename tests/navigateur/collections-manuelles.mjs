@@ -307,6 +307,158 @@ try {
   page.verifier((await cartes()) === "Brume,Corail,Falaise,Dune noire", "films dans l’ordre choisi", await cartes());
   await capture("collection-1280");
 
+  // Une saisie en cours survit à tout ce qui fait quitter la page. Rien n’est
+  // écrit avant « Enregistrer ».
+  const TEXTES = ["titre", "tri", "description"];
+  const SAISIE = ["Brouillon titre", "Brouillon tri", "Brouillon\nen deux lignes"];
+  const champs = () => page.eval(`${JSON.stringify(TEXTES)}.map((n) => document.getElementById(n).value)`);
+  const etat = () => page.eval(`document.querySelector(".mosaune-barre-saisie p").innerText.trim()`);
+  const remplir = async () => {
+    for (const [i, nom] of TEXTES.entries()) {
+      await page.eval(`(() => { const e = document.getElementById("${nom}"); e.focus(); e.select(); return true; })()`);
+      await page.saisir(SAISIE[i]);
+    }
+  };
+  const pret = `location.pathname === "${PAGE}/modifier" && "mosauneEquipee" in (document.querySelector("#textes")?.dataset || {}) && ${MONTREE}`;
+  const revenue = async (parcours) => {
+    await page.jusqua(pret, `${parcours} : retour`);
+    const vu = await champs();
+    page.verifier(JSON.stringify(vu) === JSON.stringify(SAISIE) && (await etat()) === "Textes pas encore enregistrés", `${parcours} : saisie gardée, et c’est dit`, vu);
+  };
+  const lien = (s) => page.cliquer(`document.querySelector(${JSON.stringify(s)})`);
+  await page.aller(`${base}${PAGE}/modifier`);
+  await page.jusqua(pret, "page de modification");
+  page.verifier((await etat()) === "Textes enregistrés", "rien à enregistrer, et c’est dit");
+  const initial = await champs();
+  const sauf = ({ title, sortTitle = "", overview = "" }) => JSON.stringify([title, sortTitle, overview]);
+  const surDisque = sauf(garde());
+  await remplir();
+  page.verifier((await etat()) === "Textes pas encore enregistrés", "saisie en cours, et c’est dit");
+  await capture("saisie-1280");
+
+  // Annuler, puis rétablir.
+  await lien("[data-mosaune-annuler]");
+  page.verifier(JSON.stringify(await champs()) === JSON.stringify(initial) && (await etat()) === "Modifications annulées", "annuler revient aux textes enregistrés");
+  await lien("[data-mosaune-retablir]");
+  await revenue("rétablir");
+
+  // Ajouter : coché puis ajouté, ou coché puis « Terminé ».
+  await lien(".mosaune-section-tete a[href=ajouter]");
+  await page.jusqua(`!!document.querySelector("#films-proposes") && ${MONTREE}`, "ajouter");
+  const COCHER = `document.querySelector("#films-proposes input:not(:disabled):not(:checked)").closest("label")`;
+  await page.cliquer(COCHER);
+  await lien(".mosaune-pied-fixe button");
+  await page.jusqua(`document.body.textContent.includes("Films ajoutés à la collection") && ${MONTREE}`, "ajouté");
+  await lien(".mosaune-pied-fixe a");
+  await revenue("films ajoutés");
+  await lien(".mosaune-section-tete a[href=ajouter]");
+  await page.jusqua(`!!document.querySelector("#films-proposes") && ${MONTREE}`, "ajouter encore");
+  const avantFin = garde().films.length;
+  // Deux films cochés d’une recherche à l’autre, puis « Terminé ».
+  await page.cliquer(COCHER);
+  const premier = await page.eval(`document.querySelector("#films-proposes input:checked:not(:disabled)").value`);
+  await page.eval(`(document.querySelector("#q").value = "titre sans film", document.querySelector("#q").focus(), true)`);
+  await page.touche("Enter");
+  await page.jusqua(`location.search.includes("q=titre") && document.querySelector("#films-coches input")?.checked && !document.querySelector("#films-proposes") && ${MONTREE}`, "recherche sans résultat : le film coché reste");
+  await page.eval(`(document.querySelector("#q").value = "", document.querySelector("#q").focus(), true)`);
+  await page.touche("Enter");
+  await page.jusqua(`document.querySelector('#films-proposes input[value="${premier}"]')?.checked && ${MONTREE}`, "encore coché dans la liste");
+  await page.cliquer(COCHER);
+  await capture("coches-1280");
+  page.verifier(await page.eval(`document.querySelector("#ajout-terminer").getClientRects().length === 0`), "un seul « Terminé »");
+  await lien(".mosaune-pied-fixe a");
+  await revenue("« Terminé »");
+  page.verifier(garde().films.length === avantFin + 2, "« Terminé » ajoute les films cochés", garde().films.length - avantFin);
+
+  // Affiche et fond, choisis ou envoyés ; ordre ; retrait.
+  await lien('a[href="affiche"]');
+  await page.jusqua(`!!document.querySelector("#choix-image") && ${MONTREE}`, "affiche");
+  await page.cliquer(`document.querySelector("#choix-image input[value=auto]")`);
+  await lien("#choix-image button");
+  await page.jusqua(`document.body.textContent.includes("Image enregistrée") && ${MONTREE}`, "affiche automatique");
+  await fichier("#fichier", affiche);
+  await page.jusqua(`!document.querySelector("#apercu canvas").hidden && document.querySelector("#apercu").innerText.includes("Pas encore envoyée")`, "aperçu de l’affiche");
+  page.verifier(await page.eval(`(() => { const c = document.querySelector("#apercu canvas"); return c.width > 0 && Math.max(c.width, c.height) <= 960 && c.getContext("2d").getImageData(c.width >> 1, c.height >> 1, 1, 1).data[3] === 255; })()`) && !garde().poster?.file, "l’image est dessinée, rien n’est envoyé");
+  await capture("apercu-1280");
+  await fichier("#fichier", faux);
+  await page.jusqua(`document.querySelector("#apercu canvas").hidden && document.querySelector("#apercu").innerText.includes("aperçu impossible")`, "faux JPEG : dit avant l’envoi");
+  await fichier("#fichier", affiche);
+  await page.jusqua(`!document.querySelector("#apercu canvas").hidden`, "aperçu de nouveau");
+  await lien("#envoi-image button");
+  await page.jusqua(`document.querySelector('input[value="envoyee"]')?.checked && ${MONTREE}`, "affiche envoyée");
+  await lien(".mosaune-fil a");
+  await revenue("affiche");
+  await lien('a[href="fond"]');
+  await page.jusqua(`location.pathname.endsWith("/fond") && !!document.querySelector("#choix-image") && ${MONTREE}`, "fond");
+  await page.eval(`(history.back(), true)`);
+  await revenue("fond, puis Précédent");
+  for (const ordre of ["date", "choisi"]) {
+    await lien(`button[name="ordre"][value="${ordre}"]`);
+    await page.jusqua(`document.querySelector('button[name="ordre"][value="${ordre}"]')?.getAttribute("aria-pressed") === "true" && ${MONTREE}`, `ordre : ${ordre}`);
+    await revenue(`ordre : ${ordre}`);
+  }
+  const combien = garde().films.length;
+  for (let n = 1; n <= 2; n++) {
+    await page.eval(`([...document.querySelectorAll("#films-ordre [data-mosaune-oter]")].at(-1).click(), true)`);
+    for (let i = 0; i < 100 && (await (await fetch(`${base}${PAGE}/modifier`)).text()).split("data-mosaune-cle=").length - 1 !== combien - n; i++) await attendre(50);
+  }
+  await lien(".mosaune-fil a");
+  await page.jusqua(`location.pathname === "${PAGE}" && ${MONTREE}`, "page de la collection");
+  page.verifier(garde().films.length === combien - 2, "films retirés");
+  await page.cliquer(`[...document.querySelectorAll("[data-mosaune-pages] a, .mosaune-barre a")].find((a) => a.textContent.trim() === "Accueil")`);
+  await page.jusqua(`location.pathname === "/" && ${MONTREE}`, "accueil");
+  await page.aller(`${base}${PAGE}/modifier`);
+  await revenue("collection, accueil, puis page rechargée");
+  page.verifier(sauf(garde()) === surDisque, "toujours rien d’écrit");
+
+  // Pendant ce temps, une autre page change un des textes : la saisie
+  // retrouvée ne l’écrase pas, malgré la révision à jour de la page.
+  await autrement("modifier", { titre: "Titre changé ailleurs", tri: initial[1], description: initial[2] });
+  await page.aller(`${base}${PAGE}/modifier`);
+  await revenue("changée ailleurs");
+  await lien("#textes button");
+  await page.jusqua(`document.querySelector("#textes .mosaune-autre-texte")?.textContent.includes("Titre changé ailleurs") && ${MONTREE}`, "les deux titres sont montrés");
+  page.verifier(garde().title === "Titre changé ailleurs" && (garde().overview || "") === initial[2], "rien n’est écrasé", garde());
+  // Quitter après ce refus ne perd rien non plus.
+  await lien('a[href="affiche"]');
+  await page.jusqua(`location.pathname.endsWith("/affiche") && !!document.querySelector("#choix-image") && ${MONTREE}`, "affiche après un refus");
+  await page.eval(`(document.querySelector(".mosaune-fil a").click(), true)`); // sous la notification
+  await revenue("après un refus");
+  await lien("#textes button");
+  await page.jusqua(`document.body.textContent.includes("Modifications enregistrées") && ${pret}`, "enregistré");
+  page.verifier(sauf(garde()) === JSON.stringify(SAISIE) && (await etat()) === "Textes enregistrés", "tout est écrit, et c’est dit", garde());
+  // Une saisie enregistrée ne revient pas ; les espaces de trop non plus.
+  await page.eval(`(document.querySelector("#titre").focus(), true)`);
+  await page.touche("End");
+  await page.saisir(" bis  ");
+  await lien("#textes button");
+  await page.jusqua(`document.body.textContent.includes("Modifications enregistrées") && document.querySelector("#titre").value === "Brouillon titre bis" && ${pret}`, "enregistré sans les espaces");
+  await page.aller(`${base}${PAGE}/modifier`);
+  await page.jusqua(pret, "rouverte");
+  page.verifier((await etat()) === "Textes enregistrés" && (await page.eval("Object.keys(sessionStorage).filter((c) => c.startsWith('mosaune-brouillon')).length")) === 0, "saisie enregistrée oubliée");
+
+  // La barre reste en vue, sans rien cacher en bas de page.
+  for (const [largeur, hauteur] of [[1280, 700], [390, 844], [320, 640]]) {
+    await ecran(largeur, hauteur);
+    for (const y of [0, 1e6]) {
+      await page.eval(`(scrollTo({ top: ${y}, behavior: "instant" }), true)`);
+      await attendre(80);
+      page.verifier(await page.eval(`(() => { const b = document.querySelector(".mosaune-barre-saisie").getBoundingClientRect(); return b.top > innerHeight / 2 && b.bottom <= innerHeight && b.left >= 0 && b.right <= innerWidth; })()`), `${largeur} px : Enregistrer en vue`);
+    }
+    page.verifier(await page.eval(`document.querySelector('[popovertarget="supprimer"]').getBoundingClientRect().bottom <= document.querySelector(".mosaune-barre-saisie").getBoundingClientRect().top`), `${largeur} px : le bas de la page n’est pas caché`);
+    await capture(`barre-${largeur}`);
+    page.verifier(await page.eval(`(() => { document.documentElement.dataset.mosauneLecteur = "bandeau"; const b = document.querySelector(".mosaune-barre-saisie").getBoundingClientRect().bottom; delete document.documentElement.dataset.mosauneLecteur; return b <= innerHeight - 72; })()`), `${largeur} px : au-dessus du lecteur en bandeau`);
+  }
+  await ecran(1280, 1000);
+
+  // Retour à l’état attendu plus bas.
+  c = garde();
+  await autrement("modifier", { titre: "Soirs de pluie", tri: initial[1], description: initial[2] });
+  page.verifier((await page.eval(`fetch("${PAGE}").then((r) => r.text()).then((t) => t.includes("Soirs de pluie"))`)), "textes remis");
+  for (const f of garde().films.slice(4)) await autrement("retirer", { retirer: f.id });
+  await page.aller(base + PAGE);
+  page.verifier((await cartes()) === "Brume,Corail,Falaise,Dune noire", "mêmes films qu’avant", await cartes());
+
   // Film introuvable, puis retrouvé à la main.
   renameSync(join(media, "Corail (2001)"), join(media, "Corail, version longue (2001)"));
   writeFileSync(join(media, "Corail, version longue (2001)", "Corail (2001).mp4"), "autre contenu, autre taille");

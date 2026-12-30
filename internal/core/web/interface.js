@@ -37,6 +37,12 @@ import { equiperDeroulant } from "/noyau/deroulant.js";
 //   d’éléments à garder (jusqua). Si la page demandée ne vient pas et que
 //   celle-ci reste, ces réglages sont annulés.
 // - [data-mosaune-ordonner] : liste que l’on range (ordonner.js).
+// - form[data-mosaune-brouillon] : la saisie en cours n’est pas perdue en
+//   changeant de page (brouillon.js).
+// - input[data-mosaune-apercu] : image choisie montrée avant l’envoi
+//   (apercu.js).
+// - a[data-mosaune-valider="<id d’un bouton>"] : si une case du formulaire de
+//   ce bouton est cochée, le lien l’envoie au lieu de l’oublier.
 // - select[data-mosaune-deroulant] : menu déroulant de Mosaune (deroulant.js).
 // - [data-mosaune-suite="<id>"] : contient un lien vers la même page avec
 //   plus d’éléments. Quand il approche de l’écran, les éléments qui manquent
@@ -456,6 +462,10 @@ function tout() {
   for (const f of document.querySelectorAll("form[data-mosaune-auto]:not([data-mosaune-equipee])")) equiperAuto(f);
   const ordres = document.querySelectorAll("[data-mosaune-ordonner]:not([data-mosaune-equipee])");
   if (ordres.length) import("/noyau/ordonner.js").then(({ equiperOrdre }) => ordres.forEach((o) => "mosauneEquipee" in o.dataset || equiperOrdre(o)), () => {});
+  const brouillons = document.querySelectorAll("form[data-mosaune-brouillon]:not([data-mosaune-equipee])");
+  if (brouillons.length) import("/noyau/brouillon.js").then(({ equiperBrouillon }) => brouillons.forEach((f) => "mosauneEquipee" in f.dataset || equiperBrouillon(f)), () => {});
+  const apercus = document.querySelectorAll("input[data-mosaune-apercu]:not([data-mosaune-equipee])");
+  if (apercus.length) import("/noyau/apercu.js").then(({ equiperApercu }) => apercus.forEach((c) => "mosauneEquipee" in c.dataset || equiperApercu(c)), () => {});
   for (const s of document.querySelectorAll("[data-mosaune-suite]:not([data-mosaune-equipee])")) equiperSuite(s);
   for (const r of document.querySelectorAll(".mosaune-rangee:not([data-mosaune-equipee])")) equiperRangee(r);
   for (const t of document.querySelectorAll(".mosaune-repliable:not([data-mosaune-equipee])")) equiperRepliable(t);
@@ -467,6 +477,16 @@ function tout() {
     }
   }
 }
+
+// Sur window : avant que le lien ne soit suivi.
+window.addEventListener("click", (ev) => {
+  if (ev.button !== 0 || ev.metaKey || ev.ctrlKey || ev.shiftKey || ev.altKey) return;
+  const lien = ev.target instanceof Element ? ev.target.closest("a[data-mosaune-valider]") : null;
+  const bouton = lien?.closest("main")?.querySelector(`#${CSS.escape(lien.dataset.mosauneValider)}`);
+  if (!bouton?.form?.querySelector('input[type="checkbox"]:checked:not(:disabled)')) return;
+  ev.preventDefault();
+  bouton.form.requestSubmit(bouton);
+}, { capture: true });
 
 let prevu = false;
 new MutationObserver(() => {

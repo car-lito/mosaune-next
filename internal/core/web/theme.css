@@ -828,6 +828,9 @@ html:not([data-mosaune-pointeur="tactile"]) [data-mosaune-infobulle]:hover::afte
 /* Commandes qui restent en vue au bas d'une longue liste. */
 .mosaune-pied-fixe { position: sticky; bottom: 0; margin: 0; padding: 0.9rem 0; background: var(--mosaune-fond); }
 
+.mosaune .mosaune-pied-fixe [hidden] { display: none; }
+html[data-mosaune-lecteur="bandeau"] .mosaune-pied-fixe { bottom: calc(var(--lecteur-bandeau-hauteur) + var(--mosaune-espace)); }
+
 .mosaune-infos {
   display: grid;
   grid-template-columns: max-content minmax(0, 1fr);
@@ -1363,6 +1366,41 @@ button.mosaune-rond-lecture:hover { transform: scale(1.06); }
   .mosaune-edition-image { display: flex; align-items: flex-end; gap: 1rem; }
   .mosaune-edition-image .mosaune-jaquette { flex: none; width: 6.5rem; }
 }
+
+/* Enregistrer, toujours en vue, avec ce qui attend (brouillon.js). */
+.mosaune-barre-saisie {
+  position: fixed;
+  right: max(1rem, env(safe-area-inset-right));
+  bottom: max(1rem, env(safe-area-inset-bottom));
+  z-index: 3;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 0.5rem 0.75rem;
+  max-width: calc(100vw - 2rem);
+  padding: 0.65rem 0.75rem 0.65rem 1.1rem;
+  background: var(--mosaune-surface);
+  border: 1px solid var(--mosaune-bordure);
+  border-radius: var(--mosaune-rayon-carte);
+  box-shadow: var(--mosaune-ombre);
+}
+.mosaune .mosaune-barre-saisie p { margin: 0; }
+.mosaune-barre-saisie p:not(:has([data-mosaune-si]:not([hidden]))) { display: none; }
+.mosaune-contenu:has(.mosaune-barre-saisie) { padding-bottom: 7rem; }
+html:has(.mosaune-barre-saisie) { scroll-padding-bottom: 6rem; }
+html[data-mosaune-lecteur="bandeau"] .mosaune-barre-saisie { bottom: calc(var(--lecteur-bandeau-hauteur) + var(--mosaune-espace) + 0.5rem); }
+html[data-mosaune-lecteur="bandeau"]:has(.mosaune-barre-saisie) { scroll-padding-bottom: calc(var(--lecteur-bandeau-hauteur) + var(--mosaune-espace) + 6rem); }
+@media (max-width: 40rem) {
+  .mosaune-barre-saisie { left: 1rem; }
+  .mosaune .mosaune-barre-saisie p { margin-inline-end: auto; }
+}
+
+/* Image choisie, pas encore envoyée (apercu.js). */
+.mosaune-apercu { margin: 0 0 1rem; }
+.mosaune-apercu canvas { display: block; width: 10rem; max-width: 100%; aspect-ratio: 2 / 3; margin: 0 0 0.6rem; object-fit: cover; border-radius: var(--mosaune-rayon-affiche); }
+.mosaune-apercu-large canvas { width: 24rem; aspect-ratio: 16 / 9; }
+.mosaune-apercu canvas[hidden] { display: none; }
 
 .mosaune .mosaune-autre-texte { display: block; margin-top: 0.4rem; padding: 0.5rem 0.75rem; border-left: 3px solid var(--mosaune-accent); background: var(--mosaune-alerte); font-size: 0.9rem; }
 

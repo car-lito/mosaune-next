@@ -217,13 +217,17 @@ async function vider(moi) {
 }
 
 // Un formulaire comme le serveur l’a écrit, sans sa révision. La saisie n’y
-// change rien : elle est dans les champs, pas dans leurs attributs.
+// change rien : elle est dans les champs, pas dans leurs attributs. Ce que
+// brouillon.js y montre n’est pas compté.
 function telQueRecu(form) {
   const f = form.cloneNode(true);
   for (const c of f.querySelectorAll('input[name="revision"]')) {
     c.removeAttribute("value");
     c.removeAttribute("data-mosaune-revision");
   }
+  f.removeAttribute("data-mosaune-equipee");
+  f.removeAttribute("data-mosaune-enregistre");
+  for (const e of f.querySelectorAll("[data-mosaune-si]")) e.remove();
   return f;
 }
 

@@ -4,7 +4,14 @@ Ce qui vient ensuite, dans l’ordre. Les versions publiées sont dans le [CHANG
 
 ## En cours
 
-- **Accueil Films** ([films.md](films.md)) : personnalisation des rangées (0.17.0), après l’essai de la 0.16.0.
+- **Collections manuelles** (0.16.1, à relire) : saisie jamais perdue, enregistrement toujours en vue, aperçu des images.
+- **Ensuite, après l’essai de la 0.16.0**, dans un ordre à confirmer :
+  - personnes : films connus en carrousel, ceux du serveur d’abord, puis filmographie allégée ;
+  - catégories : une page propre avec sa grille, sans les commandes de la Bibliothèque ; familles à simplifier ;
+  - collections automatiques : montrer ou cacher les films absents, choisir la couverture dans une fenêtre commune, retirer « Voir dans la Bibliothèque » ;
+  - lecteur : l’icône Lecture/Pause de la fiche suit l’état réel ;
+  - file de lecture réutilisable, puis lecture d’une collection entière, puis aléatoire.
+- **Accueil Films** ([films.md](films.md)) : personnalisation des rangées (0.17.0).
 - **Page de recherche sans attente** : comme le panneau, montrer la bibliothèque avant les sources en ligne.
 
 Fait : filmographies, [paramètres](parametres.md), [données gardées au retrait](parametres.md#retirer-une-extension), [collections](films.md#collections) automatiques et [manuelles](films.md#collections-manuelles), [catégories](films.md#catégories) (0.16.0), à essayer sur le serveur de test ; navigation continue, écran de chargement et fuseau horaire (0.15.3) ; Découvrir enrichi (0.15.2, [règles](decouvrir-enrichi.md)) ; menus déroulants et modes d’affichage (0.15.1) ; Découvrir et Bibliothèque (0.15.0) ; corrections après l’essai de la 0.13.0 (rangées, rond de lecture, fiche et personnalisation d’une personne, 0.14.0) ; fiches des personnes et filtre « Acteurs », titre long sur petit écran (#21, #22, 0.13.0) ; chargement des fiches Films (0.12.0).
