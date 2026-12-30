@@ -22,6 +22,16 @@ type savedAdded struct {
 	// Before is the state of the last scan the collections could rely on, when
 	// it is not Films: the scans since then were not whole.
 	Before map[string]addedFilm `json:"before,omitzero"`
+	// Seen are the films met since Before, which are not in it.
+	Seen map[string]firstSeen `json:"seen,omitzero"`
+}
+
+// firstSeen is when a film was met first. A scan that was not whole may have
+// taken it for another one, From, moved: it has its date until a whole scan
+// tells.
+type firstSeen struct {
+	At   time.Time `json:"at"`
+	From string    `json:"from,omitempty"`
 }
 
 type addedFilm struct {
@@ -30,9 +40,6 @@ type addedFilm struct {
 	Added    time.Time `json:"added"`
 	Size     int64     `json:"size"`
 	Modified time.Time `json:"modified"`
-	// Own is the date to give back, when Added is that of a film this one may
-	// not be after all: they were matched by a scan that was not whole.
-	Own time.Time `json:"own,omitzero"`
 }
 
 func (r *running) loadAdded() (map[string]addedFilm, bool, error) {
@@ -124,7 +131,7 @@ func movedFilms(before map[string]addedFilm, found []Film) map[string]string {
 
 // followed notes that the collections rely on the last scan, or that they
 // still rely on an earlier state.
-func (r *running) followed(whole bool, base map[string]addedFilm, moved map[string]string) {
+func (r *running) followed(whole bool, base map[string]addedFilm, moved map[string]string, found []Film) {
 	if r.addedBroken {
 		return
 	}
@@ -137,35 +144,51 @@ func (r *running) followed(whole bool, base map[string]addedFilm, moved map[stri
 	}
 	// The dates are told again from the state before. Without scans that were
 	// not whole in between, those just given are right.
+	seen := r.seen
+	r.seen = nil
+	if r.before == nil {
+		return
+	}
 	next := maps.Clone(r.added)
-	for id, a := range next {
-		if !a.Own.IsZero() {
-			if r.before != nil {
-				a.Added = a.Own
+	here := make(map[string]bool, len(found))
+	for _, f := range found {
+		here[f.ID] = true
+	}
+	for id, s := range seen {
+		a, ok := next[id]
+		switch {
+		case !ok:
+		case !here[id] && s.From != "":
+			delete(next, id) // perhaps never a film of its own
+		default:
+			// Taken for a film met since then too, and gone: it is that one.
+			for range seen {
+				was, ok := seen[s.From]
+				if !ok || here[s.From] {
+					break
+				}
+				s = was
 			}
-			a.Own = time.Time{}
+			a.Added = s.At
 			next[id] = a
-			r.addedUnsaved = true
 		}
 	}
-	if r.before != nil {
-		for id, was := range base {
-			to := moved[id]
-			if to != "" {
-				delete(next, id)
-			} else {
-				// Known again, should it come back or be found elsewhere.
-				to = id
-			}
-			a, ok := next[to]
-			if !ok {
-				a = was
-			}
-			a.Added = was.Added
-			next[to] = a
+	for id, was := range base {
+		to := moved[id]
+		if to != "" {
+			delete(next, id)
+		} else {
+			// Known again, should it come back or be found elsewhere.
+			to = id
 		}
-		r.before, r.addedUnsaved = nil, true
+		a, ok := next[to]
+		if !ok {
+			a = was
+		}
+		a.Added = was.Added
+		next[to] = a
 	}
+	r.before, r.addedUnsaved = nil, true
 	r.mu.Lock()
 	r.added = next
 	r.mu.Unlock()
@@ -179,6 +202,10 @@ func (r *running) dateFilms(found []Film, now time.Time) {
 		return // kept as it is, never written over
 	}
 	old, base := r.known(), r.baseline()
+	seen := maps.Clone(r.seen)
+	if seen == nil {
+		seen = map[string]firstSeen{}
+	}
 	next := make(map[string]addedFilm, len(old)+len(found))
 	for id, a := range old {
 		next[id] = a
@@ -200,7 +227,8 @@ func (r *running) dateFilms(found []Film, now time.Time) {
 	// Two new files alike could each be the one moved: none takes the date.
 	arrived := map[mark]int{}
 	for _, f := range found {
-		if _, ok := next[f.ID]; !ok {
+		_, ok := next[f.ID]
+		if _, back := base[f.ID]; !ok && !back {
 			arrived[markOf(f.Size, f.Modified)]++
 		}
 	}
@@ -210,20 +238,23 @@ func (r *running) dateFilms(found []Film, now time.Time) {
 		if ok && a.Size == f.Size && a.Modified.Equal(f.Modified) {
 			continue
 		}
-		if !ok {
-			a.Added, a.Own = now, time.Time{}
+		if was, back := base[f.ID]; !ok && back {
+			a.Added = was.Added // taken for moved, and not
+		} else if !ok {
+			s, again := seen[f.ID]
+			if !again {
+				s.At = now
+			}
+			a.Added = s.At
 			m := markOf(f.Size, f.Modified)
 			if ids := gone[m]; len(ids) == 1 && arrived[m] == 1 {
-				was := next[ids[0]]
-				a.Added, a.Own = was.Added, now
-				if _, ok := base[ids[0]]; !ok {
-					// Itself seen since the last whole scan: its own date.
-					if a.Own = was.Own; a.Own.IsZero() {
-						a.Own = was.Added
-					}
+				a.Added = next[ids[0]].Added
+				if !again {
+					s.From = ids[0]
 				}
 				delete(next, ids[0])
 			}
+			seen[f.ID] = s
 		}
 		a.Size, a.Modified = f.Size, f.Modified
 		next[f.ID] = a
@@ -244,7 +275,10 @@ func (r *running) dateFilms(found []Film, now time.Time) {
 	r.mu.Lock()
 	r.added = next
 	r.mu.Unlock()
-	r.addedUnsaved = true
+	if len(seen) > 2*r.limits.MaxFilms {
+		maps.DeleteFunc(seen, func(id string, _ firstSeen) bool { return !here[id] })
+	}
+	r.seen, r.addedUnsaved = seen, true
 }
 
 // saveAdded writes the dates if they are not yet. The caller holds r.scan.
@@ -255,7 +289,11 @@ func (r *running) saveAdded() {
 	r.mu.RLock()
 	next := r.added
 	r.mu.RUnlock()
-	raw, err := json.Marshal(savedAdded{Format: 1, Films: next, Before: r.before})
+	s := savedAdded{Format: 1, Films: next, Before: r.before}
+	if r.before != nil {
+		s.Seen = r.seen
+	}
+	raw, err := json.Marshal(s)
 	if err == nil {
 		err = writeFile(r.env.Data, addedFile, raw)
 	}

@@ -380,6 +380,9 @@ func (r *running) deleteManual(id string, revision int) error {
 	if err != nil {
 		return err
 	}
+	if _, waiting := s.pending[id]; waiting {
+		return errManualPending
+	}
 	if err := os.Remove(filepath.Join(r.env.Data, manualDir, id+".json")); err != nil && !errors.Is(err, fs.ErrNotExist) {
 		return err
 	}

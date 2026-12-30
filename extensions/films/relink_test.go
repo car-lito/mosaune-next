@@ -34,7 +34,7 @@ func bare(t *testing.T, data string) *running {
 	if err != nil {
 		t.Fatal(err)
 	}
-	r.added, r.before = added.Films, added.Before
+	r.added, r.before, r.seen = added.Films, added.Before, added.Seen
 	r.loadManual()
 	return r
 }
@@ -354,7 +354,14 @@ func TestDatesToldAgain(t *testing.T) {
 		"two could be":       {[][]Film{{x}}, []Film{x, y}, map[string]int64{filmA: 100, filmX: 200, filmY: 300}},
 		"moved twice":        {[][]Film{{x}, {y}}, []Film{y}, map[string]int64{filmY: 100}},
 		"copy itself moved":  {[][]Film{{x}, {y}}, []Film{a, y}, map[string]int64{filmA: 100, filmY: 200}},
-		"copy moved by then": {[][]Film{{x}}, []Film{a, y}, map[string]int64{filmA: 100, filmX: 200, filmY: 300}},
+		"copy moved by then": {[][]Film{{x}}, []Film{a, y}, map[string]int64{filmA: 100, filmY: 200}},
+		"original back":      {[][]Film{{x}, {a}}, []Film{a, x}, map[string]int64{filmA: 100, filmX: 200}},
+		"in turn":            {[][]Film{{x}, {a}, {x}, {a}}, []Film{a, x}, map[string]int64{filmA: 100, filmX: 200}},
+		"three in turn":      {[][]Film{{x}, {y}, {a}}, []Film{a, x, y}, map[string]int64{filmA: 100, filmX: 200, filmY: 210}},
+		"three, one gone":    {[][]Film{{x}, {y}, {x}}, []Film{a, x}, map[string]int64{filmA: 100, filmX: 200}},
+		"original kept":      {[][]Film{{x}, {a}}, []Film{a}, map[string]int64{filmA: 100}},
+		"moved after all":    {[][]Film{{x}, {a}}, []Film{x}, map[string]int64{filmX: 100}},
+		"new, not certain":   {[][]Film{{a, fileOf(filmX, 7, 7)}, {a, fileOf(filmY, 7, 7)}}, []Film{a, fileOf(filmY, 7, 7)}, map[string]int64{filmA: 100, filmY: 200}},
 	} {
 		for _, restart := range []bool{false, true} {
 			r := bare(t, t.TempDir())
@@ -374,9 +381,9 @@ func TestDatesToldAgain(t *testing.T) {
 			got := map[string]int64{}
 			for id, f := range r.added {
 				got[id] = f.Added.Unix()
-				if !f.Own.IsZero() {
-					t.Error(name, "still in doubt", id)
-				}
+			}
+			if r.before != nil || len(r.seen) > 0 {
+				t.Error(name, "still in doubt")
 			}
 			if !maps.Equal(got, c.want) {
 				t.Error(name, restart, got)
@@ -416,6 +423,12 @@ func TestRefusedWhilePending(t *testing.T) {
 	code, body, _ = submit(t, run, "/collections/"+c2+"/modifier", url.Values{"revision": {"2"}, "titre": {"Nouveau"}, "tri": {"Tri"}, "description": {"Texte"}, "titre-vu": {"Titre"}, "tri-vu": {""}, "description-vu": {""}})
 	refused(code, body)
 	contains(t, body, `value="Nouveau"`, `value="Tri"`, "Texte</textarea>", `name="revision" value="2"`)
+	// Neither is it deleted: what waits would be lost with it.
+	code, body, _ = submit(t, run, "/collections/"+c2+"/supprimer", url.Values{"revision": {"2"}})
+	refused(code, body)
+	if c, _ := r.manual.get(c2); c == nil || len(r.manual.pending) != 1 {
+		t.Fatal(c, r.manual.pending)
+	}
 	unblock()
 	after := bare(t, r.env.Data)
 	for _, id := range []string{c1, c2, c3} {

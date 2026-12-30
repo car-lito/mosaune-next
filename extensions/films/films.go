@@ -78,6 +78,7 @@ type running struct {
 	scan         sync.Mutex           // one scan at a time
 	addedBroken  bool                 // ajouts.json unreadable: kept as it is
 	addedUnsaved bool                 // ajouts.json is still to be written; held with scan
+	seen         map[string]firstSeen // as before
 	before       map[string]addedFilm // see savedAdded; nil: as added; held with scan
 
 	manual   manualStore // collections of the user (manual.go)
@@ -97,7 +98,7 @@ func (f films) Start(env extension.Env) (extension.Running, error) {
 		r.addedBroken = true
 		env.Log.Printf("dates d’ajout : %v", err)
 	}
-	r.added, r.before = added.Films, added.Before
+	r.added, r.before, r.seen = added.Films, added.Before, added.Seen
 	r.loadAuto()
 	r.loadManual()
 	r.mux.HandleFunc("GET /{$}", r.discover)
@@ -210,7 +211,7 @@ func (r *running) settle(found []Film, base map[string]addedFilm, now time.Time,
 	if err != nil {
 		r.env.Log.Printf("collections : films déplacés à suivre plus tard : %v", err)
 	}
-	r.followed(problem == "" && (err == nil || errors.Is(err, errManualLater)), base, moved)
+	r.followed(problem == "" && (err == nil || errors.Is(err, errManualLater)), base, moved, found)
 	r.saveAdded()
 }
 
