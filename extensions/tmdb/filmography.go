@@ -210,21 +210,33 @@ func releaseDate(s string) string {
 	return s
 }
 
-// limitFilms keeps at most limit films, those of the library first, then the
-// best known. FilmsTotal says how many there were.
+// limitFilms keeps at most limit films: those of the library first, then
+// those of Known, chosen before (rankKnown), then the best known. FilmsTotal says how many there were.
 func (p *Person) limitFilms(limit int, owned func(id int) bool) {
 	p.FilmsTotal = len(p.Films)
 	if len(p.Films) <= limit {
 		return
 	}
+	class := func(id int) int {
+		switch {
+		case owned(id):
+			return 0
+		case slices.Contains(p.Known, id):
+			return 1
+		}
+		return 2
+	}
 	sort.SliceStable(p.Films, func(i, j int) bool {
 		a, b := p.Films[i], p.Films[j]
-		if x, y := owned(a.ID), owned(b.ID); x != y {
-			return x
+		if x, y := class(a.ID), class(b.ID); x != y {
+			return x < y
 		}
 		return better(a, b)
 	})
 	p.Films = append([]PersonCredit(nil), p.Films[:limit]...)
+	p.Known = slices.DeleteFunc(p.Known, func(id int) bool {
+		return !slices.ContainsFunc(p.Films, func(f PersonCredit) bool { return f.ID == id })
+	})
 }
 
 // better: a is better known than b. The votes say it over the years, the
@@ -242,27 +254,35 @@ var departments = map[string]string{"Acting": castRole, "Directing": "Réalisati
 
 // rankKnown chooses the films the person is best known for: those released
 // before the others, in their main job before the others, then the best
-// known. A film where they only appear as themselves comes last.
-func (p *Person) rankKnown(today string) {
+// known. A film where they only appear as themselves comes last. release is
+// the date shown for a film (releaseOf).
+func (p *Person) rankKnown(today string, release func(PersonCredit) string) {
 	main := departments[p.Department]
 	class := func(f PersonCredit) int {
 		part := f.part()
 		if part.Cast && len(part.Characters) > 0 && !slices.ContainsFunc(part.Characters, func(c string) bool { return !asThemselves(c) }) {
 			part.Cast = false
 		}
-		switch groups := part.groups(); {
-		case len(groups) == 0:
+		groups := part.groups()
+		if len(groups) == 0 {
 			return 3
-		case f.Released == "" || f.Released > today:
+		}
+		switch released := release(f); {
+		case released == "" || released > today:
 			return 2
 		case main != "" && !contains(groups, main):
 			return 1
 		}
 		return 0
 	}
+	// Once for each film: a date may be read from a saved file.
+	classes := make(map[int]int, len(p.Films))
+	for _, f := range p.Films {
+		classes[f.ID] = class(f)
+	}
 	films := slices.Clone(p.Films)
 	sort.SliceStable(films, func(i, j int) bool {
-		if x, y := class(films[i]), class(films[j]); x != y {
+		if x, y := classes[films[i].ID], classes[films[j].ID]; x != y {
 			return x < y
 		}
 		return better(films[i], films[j])
@@ -319,7 +339,9 @@ func (r *running) releaseOf(f PersonCredit) string {
 }
 
 // place finds the films of p that are in the library: confirmed matches,
-// then a single film of the same title and year. In an incomplete list, a
+// then a single film of the same title, whose year both sides know. A year
+// missing on either side still counts against the single match (placeAll),
+// never for it: a title alone gives no page. In an incomplete list, a
 // film may look single only because its homonym was left out: there, only
 // the confirmed matches count.
 func (r *running) place(p *Person, byID map[int]extension.Entry, loose []extension.Entry) map[int]extension.Entry {
@@ -330,7 +352,15 @@ func (r *running) place(p *Person, byID map[int]extension.Entry, loose []extensi
 	for i, f := range p.Films {
 		films[i] = tmdbFilm{ID: f.ID, Title: f.Title, Original: f.Original, Year: yearOf(r.releaseOf(f))}
 	}
-	return placeAll(byID, loose, films)
+	placed := placeAll(byID, loose, films)
+	for _, f := range films {
+		if e, ok := placed[f.ID]; ok && (e.Year == 0 || strconv.Itoa(e.Year) != f.Year) {
+			if _, confirmed := byID[f.ID]; !confirmed {
+				delete(placed, f.ID)
+			}
+		}
+	}
+	return placed
 }
 
 // addCredits completes the films of the library with what TMDB says of p:

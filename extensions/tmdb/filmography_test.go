@@ -278,7 +278,7 @@ func TestFilmographyHomonymLeftOut(t *testing.T) {
 		cast = append(cast, fmt.Sprintf(`{"id":%d,"title":"Autre %d","popularity":100}`, 10000+i, i))
 	}
 	cast = append(cast, `{"id":8001,"title":"Jumeaux","release_date":"2011-02-01","popularity":90}`, `{"id":8002,"title":"Jumeaux","release_date":"2011-09-01","popularity":1}`)
-	p.persons = map[string]string{"/3/person/888": `{"id":888,"name":"Test","movie_credits":{"cast":[` + strings.Join(cast, ",") + `]}}`}
+	p.persons = map[string]string{"/3/person/888": `{"id":888,"name":"Test","movie_credits":{"cast":[` + strings.Join(cast, ",") + `],"crew":[]}}`}
 	page := func() string {
 		_, body := personPage(t, run, "reference=888&en-ligne=1")
 		got := lines(body)
@@ -353,7 +353,7 @@ func TestFilmographyDateFromDetails(t *testing.T) {
 		st.Manual = true
 		run.films["films/a"] = st
 		run.fmu.Unlock()
-		p.persons = map[string]string{"/3/person/501": `{"id":501,"name":"Alex Martin","movie_credits":{"cast":[{"id":101,"title":"Premier","character":"Le juge"}]}}`}
+		p.persons = map[string]string{"/3/person/501": `{"id":501,"name":"Alex Martin","movie_credits":{"cast":[{"id":101,"title":"Premier","character":"Le juge"}],"crew":[]}}`}
 		_, body := personPage(t, run, "reference=501&en-ligne=1")
 		if got := lines(body); len(got) != 1 || got[0] != c.want+"|Premier|/x/films/fiche/a" {
 			t.Fatal(c, got)
@@ -422,12 +422,12 @@ func TestFilmographyDateBeforeMatch(t *testing.T) {
 			delete(run.credits.facts, 101)
 			run.credits.mu.Unlock()
 		}
-		short := `{"id":501,"name":"Alex Martin","movie_credits":{"cast":[{"id":101,"title":"Premier","character":"Le juge"}]}}`
+		short := `{"id":501,"name":"Alex Martin","movie_credits":{"cast":[{"id":101,"title":"Premier","character":"Le juge"}],"crew":[]}}`
 		p.persons = map[string]string{"/3/person/501": short}
 		for _, c := range []struct {
 			year int
 			want string
-		}{{2011, "2001-01-01|Premier|/x/films/externe/101"}, {2001, "2001-01-01|Premier|/x/films/fiche/z"}, {0, "2001-01-01|Premier|/x/films/fiche/z"}} {
+		}{{2011, "2001-01-01|Premier|/x/films/externe/101"}, {2001, "2001-01-01|Premier|/x/films/fiche/z"}, {0, "2001-01-01|Premier|/x/films/externe/101"}} {
 			lib.add("z", "Premier", c.year)
 			_, body := personPage(t, run, "reference=501&en-ligne=1")
 			if got := lines(body); len(got) != 1 || got[0] != c.want {
@@ -438,9 +438,9 @@ func TestFilmographyDateBeforeMatch(t *testing.T) {
 		// file of its year.
 		var cast []string
 		for i := range 600 {
-			cast = append(cast, fmt.Sprintf(`{"id":%d,"title":"Autre %d","popularity":9}`, 10000+i, i))
+			cast = append(cast, fmt.Sprintf(`{"id":%d,"title":"Autre %d","release_date":"1990-01-01","popularity":9}`, 10000+i, i))
 		}
-		long := `"movie_credits":{"cast":[` + strings.Join(cast, ",") + `,{"id":101,"title":"Premier","popularity":1}]}}`
+		long := `"movie_credits":{"cast":[` + strings.Join(cast, ",") + `,{"id":101,"title":"Premier","popularity":1}],"crew":[]}}`
 		p.persons = map[string]string{"/3/person/888": `{"id":888,"name":"Un",` + long, "/3/person/889": `{"id":889,"name":"Deux",` + long}
 		for _, c := range []struct {
 			id, year int
@@ -458,7 +458,7 @@ func TestFilmographyDateBeforeMatch(t *testing.T) {
 // spelling, from TMDB as from the saved page.
 func TestFilmographyCharacterOnce(t *testing.T) {
 	run, p, _ := startPeople(t)
-	p.persons = map[string]string{"/3/person/800": `{"id":800,"name":"Essai","movie_credits":{"cast":[{"id":1,"title":"Un","character":"La voix"},{"id":1,"title":"Un","character":"la voix"},{"id":1,"title":"Un","character":"LE JUGE"}]}}`}
+	p.persons = map[string]string{"/3/person/800": `{"id":800,"name":"Essai","movie_credits":{"cast":[{"id":1,"title":"Un","character":"La voix"},{"id":1,"title":"Un","character":"la voix"},{"id":1,"title":"Un","character":"LE JUGE"}],"crew":[]}}`}
 	for range 2 {
 		if _, body := personPage(t, run, "reference=800"); !strings.Contains(body, `role">La voix / LE JUGE</span>`) {
 			t.Fatal(body)

@@ -429,6 +429,11 @@ func (c *client) person(ctx context.Context, key Key, id int) (Person, error) {
 	if p.ID != id {
 		return Person{}, errors.New("Réponse TMDB inattendue.")
 	}
+	// An empty career has both lists, empty. Without them, the answer says
+	// nothing of the films: it must not replace those already known.
+	if p.Credits.Cast == nil || p.Credits.Crew == nil {
+		return Person{}, errors.New("Réponse TMDB incomplète.")
+	}
 	trimPerson(&p)
 	return p, nil
 }

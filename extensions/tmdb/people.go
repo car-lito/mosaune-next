@@ -441,12 +441,12 @@ func (r *running) loadPersonFrom(ctx context.Context, id int, saved cachedPerson
 	fetched, err := r.client.person(c, *s.key, id)
 	if err == nil {
 		answered()
+		fetched.rankKnown(r.env.Zone.In(now).Format(time.DateOnly), r.releaseOf)
 		if len(fetched.Films) > maxPersonFilms {
 			byID, loose := r.library()
 			owned := r.place(&fetched, byID, loose)
 			fetched.limitFilms(maxPersonFilms, func(id int) bool { _, ok := owned[id]; return ok })
 		}
-		fetched.rankKnown(r.env.Zone.In(now).Format(time.DateOnly))
 		accepted := false
 		if raw, jerr := json.Marshal(cachedPerson{Format: personFormat, Fetched: now.UTC(), Person: &fetched}); jerr == nil {
 			accepted = r.saveNewer(s.rev, peopleDir, personName(id), raw, now, func() time.Time {

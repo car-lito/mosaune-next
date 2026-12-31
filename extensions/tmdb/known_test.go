@@ -46,7 +46,7 @@ func TestRankKnown(t *testing.T) {
 	}
 	rank := func(department string, cast, crew []PersonFilm) string {
 		p := Person{Department: department, Films: gatherFilms(cast, crew)}
-		p.rankKnown("2026-01-01")
+		p.rankKnown("2026-01-01", func(f PersonCredit) string { return f.Released })
 		return fmt.Sprint(p.Known)
 	}
 	cast := []PersonFilm{
@@ -98,7 +98,7 @@ func TestKnownCards(t *testing.T) {
 		for i := range c.outside {
 			add(8000+i, fmt.Sprintf("Dehors %02d", i), 5000-i)
 		}
-		p.persons = map[string]string{"/3/person/880": `{"id":880,"name":"Test","known_for_department":"Acting","movie_credits":{"cast":[` + strings.Join(credits, ",") + `]}}`}
+		p.persons = map[string]string{"/3/person/880": `{"id":880,"name":"Test","known_for_department":"Acting","movie_credits":{"cast":[` + strings.Join(credits, ",") + `],"crew":[]}}`}
 		for range 2 { // from TMDB, then from the saved page
 			_, body := personPage(t, run, "reference=880")
 			got := cards(body)
@@ -135,7 +135,7 @@ func TestKnownHomonyms(t *testing.T) {
 	} {
 		run, p, _ := startPeople(t)
 		run.env.Services.(*services).add("d", "Jumeaux", 2011)
-		p.persons = map[string]string{"/3/person/888": `{"id":888,"name":"Test","movie_credits":{"cast":[` + c.credits + `]}}`}
+		p.persons = map[string]string{"/3/person/888": `{"id":888,"name":"Test","movie_credits":{"cast":[` + c.credits + `],"crew":[]}}`}
 		_, body := personPage(t, run, "reference=888&en-ligne=1")
 		if got := strings.Join(cards(body), " "); got != c.card {
 			t.Fatal(got)
@@ -185,5 +185,111 @@ func TestKnownRenewed(t *testing.T) {
 	}
 	if raw, _ := os.ReadFile(file); json.Unmarshal(raw, &c) != nil || len(c.Person.Known) != 2 {
 		t.Fatal(c)
+	}
+}
+
+// An answer without both lists of credits says nothing of the films: the
+// saved page stays, byte for byte. Two empty lists are an answer.
+func TestPersonIncompleteCredits(t *testing.T) {
+	for _, c := range []struct {
+		credits string
+		valid   bool
+	}{
+		{"", false}, {`,"movie_credits":null`, false}, {`,"movie_credits":{}`, false}, {`,"movie_credits":{"success":false,"status_code":34}`, false},
+		{`,"movie_credits":{"cast":[]}`, false}, {`,"movie_credits":{"cast":null,"crew":[]}`, false}, {`,"movie_credits":{"cast":[],"crew":null}`, false},
+		{`,"movie_credits":{"cast":[],"crew":[]}`, true},
+	} {
+		run, p, _ := startPeople(t)
+		file := filepath.Join(run.env.Data, peopleDir, personName(888))
+		if err := os.MkdirAll(filepath.Dir(file), 0o700); err != nil {
+			t.Fatal(err)
+		}
+		// Of the current form, and too old.
+		former := `{"format":3,"fetched":"2020-01-01T00:00:00Z","person":{"id":888,"name":"Test","biography":"Ancienne.","images":{"profiles":[]},"mosaune_films":[{"id":999,"title":"Dehors","date":"2010-01-01","cast":true}],"mosaune_films_total":1,"mosaune_known":[999]}}`
+		if err := os.WriteFile(file, []byte(former), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		p.persons = map[string]string{
+			"/3/person/888": `{"id":888,"name":"Test","biography":"Nouvelle."` + c.credits + `}`,
+			"/3/person/889": `{"id":889,"name":"Test"` + c.credits + `}`,
+		}
+		_, body := personPage(t, run, "reference=888&en-ligne=1")
+		raw, _ := os.ReadFile(file)
+		if kept := string(raw) == former && strings.Contains(body, "Dehors") && strings.Contains(body, "mise à jour impossible"); kept == c.valid {
+			t.Error(c.credits, "former page kept:", kept)
+		}
+		// Never seen before: nothing is saved, and the page says why.
+		_, body = personPage(t, run, "reference=889&en-ligne=1")
+		if _, err := os.Stat(filepath.Join(run.env.Data, peopleDir, personName(889))); (err == nil) != c.valid || strings.Contains(body, "Réponse TMDB incomplète") == c.valid {
+			t.Error(c.credits, err, body)
+		}
+	}
+}
+
+// Without a confirmed match, a film of the library is recognised by its
+// title and a year known on both sides; an unknown year still makes a
+// homonym doubtful.
+func TestPersonYearsKnown(t *testing.T) {
+	const undated = `,{"id":8002,"title":"Jumeaux","character":"B"}`
+	for _, c := range []struct {
+		name        string
+		year, other int // of the files; other: -1 without a second one
+		date, more  string
+		confirmed   bool
+		want        bool
+	}{
+		{"same", 2011, -1, "2011-02-01", "", false, true},
+		{"other year", 2012, -1, "2011-02-01", "", false, false},
+		{"file unknown", 0, -1, "2011-02-01", "", false, false},
+		{"TMDB unknown", 2011, -1, "", "", false, false},
+		{"both unknown", 0, -1, "", "", false, false},
+		{"undated homonym on TMDB", 2011, -1, "2011-02-01", undated, false, false},
+		{"undated homonym file", 2011, 0, "2011-02-01", "", false, false},
+		{"confirmed, unknown", 0, -1, "", "", true, true},
+		{"confirmed, other year", 1950, -1, "2011-02-01", undated, true, true},
+	} {
+		run, p, _ := startPeople(t)
+		lib := run.env.Services.(*services)
+		lib.add("d", "Jumeaux", c.year)
+		if c.other >= 0 {
+			lib.add("e", "Jumeaux", c.other)
+		}
+		if c.confirmed {
+			run.fmu.Lock()
+			run.films["films/d"] = filmState{ID: 8001, Title: "Jumeaux", Year: c.year, Checked: time.Now(), Manual: true}
+			run.fmu.Unlock()
+		}
+		p.persons = map[string]string{"/3/person/888": `{"id":888,"name":"Test","movie_credits":{"cast":[{"id":8001,"title":"Jumeaux","character":"A","release_date":"` + c.date + `"}` + c.more + `],"crew":[]}}`}
+		for range 2 {
+			_, body := personPage(t, run, "reference=888&en-ligne=1")
+			card, line := strings.Contains(strings.Join(cards(body), " "), "✓|/x/films/fiche/d"), strings.Contains(strings.Join(lines(body), " "), "/fiche/d")
+			if card != c.want || line != c.want || strings.Contains(body, "1 film dans la bibliothèque") != c.want {
+				t.Error(c.name, card, line)
+			}
+		}
+	}
+}
+
+// The date of the saved details ranks a film the credits leave undated, and
+// the best roles are chosen before the longest lists are cut.
+func TestRankBeforeCut(t *testing.T) {
+	run, p, _ := startPeople(t)
+	lib := run.env.Services.(*services)
+	lib.mu.Lock()
+	lib.entries = lib.entries[1:] // film 101 is no longer in the library
+	lib.mu.Unlock()
+	var cast []string
+	for i := range 700 {
+		cast = append(cast, fmt.Sprintf(`{"id":%d,"title":"Archive %d","character":"Self","vote_count":100,"release_date":"2000-01-01"}`, 2000+i, i))
+	}
+	cast = append(cast, `{"id":101,"title":"Premier","character":"Le juge","vote_count":9}`, `{"id":801,"title":"Futur","character":"Anne","release_date":"2099-01-01","vote_count":50}`,
+		`{"id":102,"title":"Second","character":"Lui-même","release_date":"2002-01-01"}`)
+	p.persons = map[string]string{"/3/person/888": `{"id":888,"name":"Test","known_for_department":"Acting","movie_credits":{"cast":[` + strings.Join(cast, ",") + `],"crew":[]}}`}
+	for range 2 {
+		_, body := personPage(t, run, "reference=888")
+		got := cards(body)
+		if len(got) != knownFilms || got[0] != "Second✓|/x/films/fiche/b" || got[1] != "Premier|/x/films/externe/101" || got[2] != "Futur|/x/films/externe/801" || len(lines(body)) != maxPersonFilms {
+			t.Fatal(len(got), got[:3], len(lines(body)))
+		}
 	}
 }
