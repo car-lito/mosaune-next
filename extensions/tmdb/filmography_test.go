@@ -20,7 +20,7 @@ var lineForm = regexp.MustCompile(`<li data-date="([^"]*)"[^>]*><a class="mosaun
 func lines(body string) []string {
 	var out []string
 	for _, m := range lineForm.FindAllStringSubmatch(body, -1) {
-		out = append(out, m[1]+"|"+m[3]+"|"+m[2])
+		out = append(out, m[1]+"|"+strings.TrimSpace(m[3])+"|"+m[2])
 	}
 	return out
 }
@@ -325,7 +325,7 @@ func TestFilmographyRolesMerged(t *testing.T) {
 				t.Fatal(c, part)
 			}
 		}
-		if c.id == "600" && (strings.Count(above, "<li>Réalisation</li>") != 1 || strings.Count(list, `fonction">Réalisation<`) != 1) {
+		if c.id == "600" && (strings.Count(above, "<li>Réalisation</li>") != 1 || strings.Count(list, `La voix · Réalisation</span>`) != 1) {
 			t.Fatal(body)
 		}
 		// The character replaces the part without a name.
@@ -373,14 +373,14 @@ func TestFilmographyDamagedCache(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	write(`{"id":800,"name":"Essai","profile_path":"/../cle.json","mosaune_films_total":-7,"mosaune_films":[
+	write(`{"id":800,"name":"Essai","profile_path":"/../cle.json","mosaune_films_total":-7,"mosaune_known":[6,99,6,1,-1],"mosaune_films":[
 {"id":1,"title":"Un","date":"?","poster":"/../cle.json","cast":true,"characters":[" ","Vey","vey"]},
 {"id":2,"title":"Deux","date":"2001-02-31","jobs":["Interprétation","Inconnu","Réalisation","Réalisation"]},
 {"id":1,"title":"Un","jobs":["Production"]},
 {"id":3,"title":"Sans rôle","date":"2003-01-01","jobs":["Inconnu"]},{"id":0,"title":"Zéro","cast":true},{"id":-4,"title":"Moins","cast":true},{"id":5,"title":" ","cast":true},
 {"id":2000000000,"title":"Trop grand","cast":true},{"id":6,"title":"Six","date":"2006-06-06","cast":true}]}`)
 	c, ok := run.readPerson(800)
-	if !ok || len(c.Person.Films) != 3 || c.Person.ProfilePath != "" || c.Person.FilmsTotal != unknownTotal || c.Person.complete() {
+	if !ok || len(c.Person.Films) != 3 || c.Person.ProfilePath != "" || c.Person.FilmsTotal != unknownTotal || c.Person.complete() || fmt.Sprint(c.Person.Known) != "[6 1]" {
 		t.Fatalf("%v %+v", ok, c.Person)
 	}
 	_, body := personPage(t, run, "reference=800")
@@ -388,7 +388,7 @@ func TestFilmographyDamagedCache(t *testing.T) {
 		t.Fatal(got)
 	}
 	has(t, body, "Date inconnue", `data-fonctions="Interprétation|Production"`, `data-fonctions="Réalisation"`, "Filmographie incomplète")
-	if strings.Contains(body, "cle.json") || strings.Contains(body, "Inconnu<") || strings.Count(body, "Vey") != 1 || strings.Contains(body, "vey") {
+	if strings.Contains(body, "cle.json") || strings.Contains(body, "Inconnu<") || strings.Count(body, "Vey") != 2 || strings.Contains(body, "vey") {
 		t.Fatal(body)
 	}
 

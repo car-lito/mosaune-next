@@ -1906,10 +1906,9 @@ html:has([data-mosaune-glisse]) { cursor: grabbing; user-select: none; }
   text-transform: uppercase;
 }
 
-/* Liste chronologique compacte (filmographie) : année, petite affiche,
-   titre, rôle, présence dans la bibliothèque. L'année n'est écrite qu'à la
-   première ligne qui la porte (data-repete ensuite) ; elle revient au survol
-   et reste lue par les lecteurs d'écran. */
+/* Liste chronologique (filmographie) : l'année à gauche, puis ses films, une
+   ligne de texte chacun. Le rôle suit le titre et passe à la ligne sous
+   lui-même ; sur un écran étroit, il est sous le titre. */
 .mosaune-chronologie-tete {
   display: flex;
   flex-wrap: wrap;
@@ -1920,55 +1919,39 @@ html:has([data-mosaune-glisse]) { cursor: grabbing; user-select: none; }
 }
 .mosaune-chronologie-tete h2 { margin: 0; }
 .mosaune-chronologie-compte { margin-left: 0.4rem; color: var(--mosaune-texte-doux); font: 400 0.95rem var(--mosaune-police); }
-.mosaune-chronologie-commandes { display: flex; flex-wrap: wrap; align-items: center; gap: 0.6rem; }
-.mosaune-chronologie { list-style: none; margin: 0; padding: 0; container-type: inline-size; }
-.mosaune-chronologie > li { border-top: 1px solid var(--mosaune-bordure); }
-.mosaune .mosaune-chronologie-ligne {
+/* Boutons sans cadre : leur texte, pas leur marge, s'aligne sur la page. */
+.mosaune-chronologie-commandes { display: flex; flex-wrap: wrap; align-items: center; gap: 0.25rem; margin: 0 -0.75rem; }
+.mosaune .mosaune-chronologie-commandes .mosaune-bouton { padding: 0.45rem 0.75rem; border-color: transparent; background: none; color: var(--mosaune-texte-doux); }
+.mosaune .mosaune-chronologie-commandes .mosaune-bouton:is(:hover, [aria-expanded="true"]) { background: var(--mosaune-surface); color: var(--mosaune-texte); }
+.mosaune-chronologie-filtres { display: flex; flex: 1 0 100%; flex-wrap: wrap; align-items: center; justify-content: end; gap: 0.6rem; }
+.mosaune-chronologie-filtres[hidden] { display: none; }
+.mosaune-chronologie, .mosaune-chronologie ul { list-style: none; margin: 0; padding: 0; }
+.mosaune-chronologie { container-type: inline-size; }
+.mosaune-chronologie > li {
   display: grid;
-  grid-template: "annee vignette titre role etat" auto / 3.4rem 2.9rem minmax(0, 1.2fr) minmax(0, 1fr) 7.5rem;
-  gap: 0 1rem;
-  align-items: center;
-  padding: 0.5rem 0.6rem;
+  grid-template-columns: 4rem minmax(0, 1fr);
+  padding: 0.4rem 0;
+  border-top: 1px solid var(--mosaune-bordure);
+}
+.mosaune-chronologie > li[hidden] { display: none; }
+.mosaune-chronologie-annee { padding: 0.35rem 0 0.35rem 0.6rem; color: var(--mosaune-texte-doux); font-weight: 600; font-variant-numeric: tabular-nums; }
+.mosaune .mosaune-chronologie-ligne {
+  display: flex;
+  align-items: baseline;
+  gap: 0.75rem;
+  padding: 0.35rem 0.6rem;
   border-radius: var(--mosaune-rayon);
   color: inherit;
   text-decoration: none;
 }
 .mosaune-chronologie-ligne:hover { background: var(--mosaune-surface); }
-.mosaune-chronologie-annee { grid-area: annee; color: var(--mosaune-texte-doux); font-weight: 600; font-variant-numeric: tabular-nums; }
-.mosaune-chronologie > li[data-repete] .mosaune-chronologie-annee { opacity: 0; }
-.mosaune-chronologie > li[data-repete] .mosaune-chronologie-ligne:is(:hover, :focus-visible) .mosaune-chronologie-annee { opacity: 0.7; }
-.mosaune-chronologie .mosaune-jaquette { grid-area: vignette; padding: 0; border-radius: calc(var(--mosaune-rayon-affiche) * 0.45); font-size: 0; }
-.mosaune-chronologie-titre { grid-area: titre; font-weight: 600; overflow-wrap: anywhere; }
-.mosaune-chronologie-titre small { display: block; color: var(--mosaune-texte-doux); font-weight: 400; }
-.mosaune-chronologie-role { grid-area: role; color: var(--mosaune-texte-doux); overflow-wrap: anywhere; }
-.mosaune-chronologie-fonction {
-  display: inline-block;
-  padding: 0.05rem 0.5rem;
-  border: 1px solid var(--mosaune-bordure);
-  border-radius: var(--mosaune-rayon);
-  font-size: 0.82em;
-}
-.mosaune-chronologie-etat {
-  grid-area: etat;
-  display: inline-flex;
-  align-items: center;
-  justify-content: end;
-  gap: 0.35rem;
-  color: var(--mosaune-accent);
-  font-size: 0.88rem;
-  font-weight: 600;
-}
-.mosaune-chronologie-etat::before { width: 1.05em; height: 1.05em; }
+.mosaune-chronologie-titre { flex: 0 1 auto; max-width: 60%; font-weight: 600; overflow-wrap: anywhere; }
+.mosaune-chronologie-role { flex: 1 1 0; min-width: 0; color: var(--mosaune-texte-doux); overflow-wrap: anywhere; }
 @container (max-width: 42rem) {
-  .mosaune .mosaune-chronologie-ligne {
-    grid-template: "annee vignette titre etat" auto "annee vignette role etat" auto / 2.9rem 2.9rem minmax(0, 1fr) 1.3rem;
-    gap: 0.1rem 0.7rem;
-  }
-  .mosaune-chronologie-titre { align-self: end; }
-  .mosaune-chronologie-role { align-self: start; }
-  .mosaune-chronologie-etat::before { width: 1.2rem; height: 1.2rem; }
-  /* Encore lu par les lecteurs d'écran. */
-  .mosaune-chronologie-etat > span { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+  .mosaune-chronologie > li { grid-template-columns: 3.4rem minmax(0, 1fr); }
+  .mosaune-chronologie-annee { padding-left: 0; }
+  .mosaune .mosaune-chronologie-ligne { display: block; }
+  .mosaune-chronologie-titre, .mosaune-chronologie-role { display: block; max-width: none; }
 }
 
 /* Bouton Modifier posé dans le coin du portrait d'une personne : discret,

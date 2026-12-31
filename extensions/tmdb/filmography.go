@@ -1,7 +1,6 @@
 package tmdb
 
 import (
-	"context"
 	"hash/fnv"
 	"slices"
 	"sort"
@@ -19,7 +18,12 @@ import (
 const maxPersonFilms = 600
 
 // firstFilms is the number of lines shown before « Afficher davantage ».
-const firstFilms = 20
+const firstFilms = 30
+
+// knownFilms is the number of cards of « Films connus »: more only when the
+// library has more films of the person. As many are saved: a film of the
+// library takes the place of at most one of them.
+const knownFilms = 20
 
 // PersonCredit is a film a person took part in, with everything they did in
 // it. TMDB gives one credit for each role and each job.
@@ -33,7 +37,9 @@ type PersonCredit struct {
 	Characters []string `json:"characters,omitempty"`
 	Jobs       []string `json:"jobs,omitempty"` // among the groups of crewJobs
 
-	popularity float64 // only to choose the films kept
+	// Only to rank the films when TMDB answers: not saved.
+	votes      int
+	popularity float64
 }
 
 func (c PersonCredit) part() participation {
@@ -127,6 +133,15 @@ func (p *Person) checkFilms() {
 		at[f.ID] = len(p.Films)
 		p.Films = append(p.Films, f)
 	}
+	known := p.Known
+	if p.Known = nil; known != nil {
+		p.Known = []int{}
+	}
+	for _, id := range known {
+		if _, ok := at[id]; ok && len(p.Known) < knownFilms && !slices.Contains(p.Known, id) {
+			p.Known = append(p.Known, id)
+		}
+	}
 	// The number of films written is told by FilmsTotal: fewer read, or an
 	// impossible number, and the list is not known to be complete.
 	if written := min(p.FilmsTotal, maxPersonFilms); written != len(p.Films) {
@@ -165,7 +180,7 @@ func gatherFilms(cast, crew []PersonFilm) []PersonCredit {
 		if c.Poster == "" {
 			c.Poster = imagePath(f.PosterPath)
 		}
-		c.popularity = max(c.popularity, f.Popularity)
+		c.votes, c.popularity = max(c.votes, f.Votes), max(c.popularity, f.Popularity)
 		return c
 	}
 	for _, f := range cast {
@@ -207,9 +222,68 @@ func (p *Person) limitFilms(limit int, owned func(id int) bool) {
 		if x, y := owned(a.ID), owned(b.ID); x != y {
 			return x
 		}
-		return a.popularity > b.popularity
+		return better(a, b)
 	})
 	p.Films = append([]PersonCredit(nil), p.Films[:limit]...)
+}
+
+// better: a is better known than b. The votes say it over the years, the
+// popularity only over the last days: it decides without votes.
+func better(a, b PersonCredit) bool {
+	if a.votes != b.votes {
+		return a.votes > b.votes
+	}
+	return a.popularity > b.popularity
+}
+
+// departments gives the group of what TMDB says a person is known for. The
+// other departments (music, editing…) have no group: no film goes first.
+var departments = map[string]string{"Acting": castRole, "Directing": "Réalisation", "Writing": "Scénario", "Production": "Production"}
+
+// rankKnown chooses the films the person is best known for: those released
+// before the others, in their main job before the others, then the best
+// known. A film where they only appear as themselves comes last.
+func (p *Person) rankKnown(today string) {
+	main := departments[p.Department]
+	class := func(f PersonCredit) int {
+		part := f.part()
+		if part.Cast && len(part.Characters) > 0 && !slices.ContainsFunc(part.Characters, func(c string) bool { return !asThemselves(c) }) {
+			part.Cast = false
+		}
+		switch groups := part.groups(); {
+		case len(groups) == 0:
+			return 3
+		case f.Released == "" || f.Released > today:
+			return 2
+		case main != "" && !contains(groups, main):
+			return 1
+		}
+		return 0
+	}
+	films := slices.Clone(p.Films)
+	sort.SliceStable(films, func(i, j int) bool {
+		if x, y := class(films[i]), class(films[j]); x != y {
+			return x < y
+		}
+		return better(films[i], films[j])
+	})
+	p.Known = make([]int, 0, knownFilms)
+	for _, f := range films[:min(len(films), knownFilms)] {
+		p.Known = append(p.Known, f.ID)
+	}
+}
+
+// asThemselves: the character is the person (« Self - Host », « Lui-même
+// (archives) »), not a role whose name begins the same way.
+func asThemselves(character string) bool {
+	c := strings.ToLower(strings.ReplaceAll(character, "’", "'"))
+	for _, self := range []string{"self", "himself", "herself", "themselves", "themself", "lui-même", "elle-même", "soi-même", "eux-mêmes", "elles-mêmes"} {
+		if rest, ok := strings.CutPrefix(c, self); ok {
+			rest = strings.TrimSpace(rest)
+			return rest == "" || strings.ContainsAny(rest[:1], "(-,:[") || strings.HasPrefix(rest, "–")
+		}
+	}
+	return false
 }
 
 // formerFilms gives a page saved before format 3 the films of the current
@@ -261,16 +335,16 @@ func (r *running) place(p *Person, byID map[int]extension.Entry, loose []extensi
 
 // addCredits completes the films of the library with what TMDB says of p:
 // the saved details of a film keep only the first names of its cast, so that
-// a film may be missing, or a role of a film already there. Only confirmed
-// matches count, as for the details.
-func (l *personInLibrary) addCredits(p *Person, byID map[int]extension.Entry) {
+// a film may be missing, or a role of a film already there. placed: the films
+// of p in the library (place), the same as in the filmography.
+func (l *personInLibrary) addCredits(p *Person, placed map[int]extension.Entry) {
 	at := map[int]int{}
 	for i, f := range l.Films {
 		at[f.TMDB] = i
 	}
 	added := false
 	for _, f := range p.Films {
-		e, ok := byID[f.ID]
+		e, ok := placed[f.ID]
 		if !ok {
 			continue
 		}
@@ -289,7 +363,8 @@ func (l *personInLibrary) addCredits(p *Person, byID map[int]extension.Entry) {
 // filmography is the chronological list of a person's page. Sorting and
 // filtering are done in the page (fiche.js).
 type filmography struct {
-	Films []filmLine
+	Years []filmYear
+	Count int
 	Roles []roleCount // for the filter; nil when there is only one kind
 	// Mixed: some films are in the library and others are not.
 	Mixed bool
@@ -305,15 +380,18 @@ type roleCount struct {
 	Count int
 }
 
+// filmYear groups the films of a year, "" for those without a date.
+type filmYear struct {
+	Year   string
+	Films  []filmLine
+	Hidden bool // none of its films is among the first lines
+}
+
 type filmLine struct {
 	ID         int
 	Title      string
 	Href       string // the film's page in the library, "" when it is not there
-	Image      string
-	Tint       int
 	Date       string // "2001-12-19", "2001", or "" when unknown: the order
-	Year       string
-	Repeated   bool   // same year as the line above
 	Upcoming   string // "À venir · 14 avril 2027"
 	Characters []string
 	Jobs       []string
@@ -323,27 +401,22 @@ type filmLine struct {
 
 // filmographyOf lists the films TMDB gives for p with those of the library,
 // the most recent first. What the user chose for a film of the library, its
-// title, year and poster, goes before what TMDB says.
-func (r *running) filmographyOf(ctx context.Context, p *Person, lib []libraryFilm, byID map[int]extension.Entry, loose []extension.Entry) *filmography {
-	placed := r.place(p, byID, loose)
+// title and year, goes before what TMDB says.
+func (r *running) filmographyOf(p *Person, lib []libraryFilm, placed map[int]extension.Entry) *filmography {
 	today := r.env.Zone.Now().Format(time.DateOnly)
 	o := &filmography{Total: p.FilmsTotal, Limit: p.FilmsTotal > len(p.Films), Partial: p.FilmsTotal == unknownTotal}
 	count := map[string]int{}
+	var films []filmLine
 	add := func(l filmLine, date string, e *extension.Entry, part participation) {
 		if e != nil {
-			l.Title, l.Href, l.Tint = e.Title, e.Href, teinte(e.ID)
-			if image := r.Image(ctx, *e); image != "" {
-				l.Image = image
-			}
+			l.Title, l.Href = e.Title, e.Href
 			if year := strconv.Itoa(e.Year); e.Year != 0 && !strings.HasPrefix(date, year) {
 				date = year
 			} else if e.Year == 0 && e.YearChosen {
 				date = ""
 			}
 		}
-		if l.Date = date; date != "" {
-			l.Year = date[:4]
-		}
+		l.Date = date
 		if e == nil && date > today {
 			l.Upcoming = "À venir · " + frenchDate(date)
 		}
@@ -353,7 +426,7 @@ func (r *running) filmographyOf(ctx context.Context, p *Person, lib []libraryFil
 			count[g]++
 		}
 		l.Groups = strings.Join(groups, "|")
-		o.Films = append(o.Films, l)
+		films = append(films, l)
 	}
 	listed := map[string]bool{}
 	// The same roles as in the films of the library above.
@@ -363,10 +436,7 @@ func (r *running) filmographyOf(ctx context.Context, p *Person, lib []libraryFil
 	}
 	present := 0
 	for _, f := range p.Films {
-		l := filmLine{ID: f.ID, Title: f.Title, Tint: f.ID % 6}
-		if file := strings.TrimPrefix(f.Poster, "/"); file != "" {
-			l.Image = prefix + "affiche/w92/" + file
-		}
+		l := filmLine{ID: f.ID, Title: f.Title}
 		var in *extension.Entry
 		if e, ok := placed[f.ID]; ok {
 			in = &e
@@ -385,7 +455,8 @@ func (r *running) filmographyOf(ctx context.Context, p *Person, lib []libraryFil
 			add(filmLine{ID: f.TMDB}, r.releaseOf(PersonCredit{ID: f.TMDB}), &f.Entry, f.participation)
 		}
 	}
-	o.Mixed = present > 0 && present < len(o.Films)
+	o.Count = len(films)
+	o.Mixed = present > 0 && present < len(films)
 	if len(count) > 1 {
 		for _, g := range roleGroups {
 			if count[g] > 0 {
@@ -393,18 +464,53 @@ func (r *running) filmographyOf(ctx context.Context, p *Person, lib []libraryFil
 			}
 		}
 	}
-	sort.SliceStable(o.Films, func(i, j int) bool {
-		a, b := o.Films[i], o.Films[j]
+	sort.SliceStable(films, func(i, j int) bool {
+		a, b := films[i], films[j]
 		if a.Date != b.Date {
 			return a.Date > b.Date // "" last
 		}
 		return extension.Fold(a.Title) < extension.Fold(b.Title)
 	})
-	for i := range o.Films {
-		o.Films[i].Repeated = i > 0 && o.Films[i].Year == o.Films[i-1].Year
-		o.Films[i].Hidden = i >= firstFilms
+	for i, l := range films {
+		l.Hidden = i >= firstFilms
+		year := l.Date[:min(len(l.Date), 4)]
+		if n := len(o.Years); n == 0 || o.Years[n-1].Year != year {
+			o.Years = append(o.Years, filmYear{Year: year, Hidden: l.Hidden})
+		}
+		y := &o.Years[len(o.Years)-1]
+		y.Films = append(y.Films, l)
 	}
 	return o
+}
+
+// knownCards completes the cards of the library, n of them, with the films p
+// is best known for that are not in it.
+func (r *running) knownCards(p *Person, placed map[int]extension.Entry, n int) []personFilm {
+	at := make(map[int]PersonCredit, len(p.Films))
+	for _, f := range p.Films {
+		at[f.ID] = f
+	}
+	today := r.env.Zone.Now().Format(time.DateOnly)
+	var out []personFilm
+	for _, id := range p.Known {
+		if n+len(out) >= knownFilms {
+			break
+		}
+		if _, ok := placed[id]; ok {
+			continue
+		}
+		f := at[id]
+		c := personFilm{ID: id, Title: f.Title, Tint: id % 6}
+		if released := r.releaseOf(f); released != "" {
+			c.Year, c.Upcoming = released[:4], released > today
+		}
+		if file := strings.TrimPrefix(f.Poster, "/"); file != "" {
+			c.Image = prefix + "affiche/w342/" + file
+		}
+		c.Characters, c.Jobs = f.part().shown()
+		out = append(out, c)
+	}
+	return out
 }
 
 // peopleState changes when the people of the library may have: another film

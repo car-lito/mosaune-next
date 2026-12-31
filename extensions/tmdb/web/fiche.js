@@ -189,22 +189,33 @@ async function remplir(el, debut) {
     if (page.hasAttribute("data-mosaune-arrive")) page.dataset.mosauneTitre = titre.textContent.trim();
     else document.title = titre.textContent.trim();
   }
+  // Films connus : une affiche introuvable, ou hors ligne, laisse le titre sur
+  // la jaquette du thème.
+  page.querySelector('[data-tmdb-personne-cible="bibliotheque"]')?.addEventListener("error", (ev) => {
+    if (!(ev.target instanceof HTMLImageElement)) return;
+    const titre = document.createElement("span");
+    titre.setAttribute("aria-hidden", "true");
+    titre.textContent = ev.target.closest("a")?.querySelector(".mosaune-carte-titre")?.textContent.trim() || "";
+    ev.target.replaceWith(titre);
+  }, true);
   await Promise.all([...page.querySelectorAll("[data-tmdb-personne-suite]")].map((suite) => completer(suite, debut + DELAI_FICHE)));
   if (el.isConnected) for (const section of page.querySelectorAll("[data-tmdb-filmographie]")) filmographie(section, el);
 }
 
-// Filmographie d’une personne : ordre, filtres et longueur changent sur
-// place, sans rien demander. Toutes les lignes sont dans la page ; celles qui
-// ne sont pas montrées ne chargent pas leur affiche. Les réglages sont gardés
+// Filmographie d’une personne, par année : ordre, filtres et longueur
+// changent sur place, sans rien demander. Toutes les lignes sont dans la
+// page. Les réglages sont gardés
 // par le noyau avec la position de la page (data-mosaune-garde).
-const PREMIERS = 20;
+const PREMIERS = 30;
 
 function filmographie(section, el) {
   const liste = section.querySelector(".mosaune-chronologie");
-  const lignes = [...liste.children]; // les plus récents d’abord
+  const lignes = [...liste.querySelectorAll("li[data-date]")]; // les plus récentes d’abord
   const fonction = section.querySelector("[data-tmdb-fonction]");
   const tri = section.querySelector("[data-tmdb-tri]");
   const presents = section.querySelector("[data-tmdb-presents]");
+  const filtrer = section.querySelector("[data-tmdb-filtrer]");
+  const filtres = section.querySelector("#tmdb-filtres");
   const compte = section.querySelector("[data-tmdb-compte]");
   const plus = section.querySelector("[data-tmdb-plus]");
   const aucun = section.querySelector("[data-tmdb-aucun]");
@@ -214,6 +225,15 @@ function filmographie(section, el) {
     const [x, y] = [a.dataset.date, b.dataset.date];
     return x === y ? 0 : !x ? 1 : !y ? -1 : x < y ? -1 : 1;
   });
+  // Les lignes de chaque année, dans l’ordre donné.
+  const parAnnee = (ordre) => {
+    const annees = new Map();
+    for (const l of ordre) annees.set(l.parentElement, [...(annees.get(l.parentElement) || []), l]);
+    return annees;
+  };
+  const ranger = (parent, ordre) => {
+    if (ordre.some((l, i) => parent.children[i] !== l)) parent.replaceChildren(...ordre);
+  };
   const gardes = new URLSearchParams(el.dataset.mosauneGarde || "");
   let montres = Math.min(Math.max(Number.parseInt(gardes.get("montres"), 10) || PREMIERS, PREMIERS), lignes.length);
   let inverse = Boolean(tri) && gardes.get("tri") === "anciens";
@@ -230,15 +250,13 @@ function filmographie(section, el) {
     const ordre = inverse ? anciens : lignes;
     const retenues = ordre.filter((l) => (!seuls || l.hasAttribute("data-present")) && (!voulue || l.dataset.fonctions.split("|").includes(voulue)));
     const vues = new Set(retenues.slice(0, montres));
-    let annee = null;
-    for (const l of ordre) {
-      l.hidden = !vues.has(l);
-      if (l.hidden) continue;
-      const sienne = l.dataset.date.slice(0, 4);
-      l.toggleAttribute("data-repete", sienne === annee);
-      annee = sienne;
+    for (const l of ordre) l.hidden = !vues.has(l);
+    const annees = parAnnee(ordre);
+    ranger(liste, [...annees.keys()].map((films) => films.parentElement));
+    for (const [films, siennes] of annees) {
+      ranger(films, siennes);
+      films.parentElement.hidden = siennes.every((l) => l.hidden);
     }
-    if (ordre.some((l, i) => liste.children[i] !== l)) liste.replaceChildren(...ordre);
     compte.textContent = retenues.length === lignes.length ? films(lignes.length) : `${retenues.length} sur ${films(lignes.length)}`;
     aucun.hidden = retenues.length > 0;
     const reste = retenues.length - vues.size;
@@ -249,6 +267,10 @@ function filmographie(section, el) {
       tri.lastElementChild.textContent = inverse ? "Plus anciens" : "Plus récents";
     }
     presents?.setAttribute("aria-pressed", String(seuls));
+    if (filtrer) {
+      const actifs = Number(seuls) + Number(Boolean(voulue));
+      filtrer.textContent = actifs ? `Filtrer (${actifs})` : "Filtrer";
+    }
     return retenues;
   }
 
@@ -264,8 +286,11 @@ function filmographie(section, el) {
     return retenues;
   }
 
-  // Une affiche introuvable, ou hors ligne : la jaquette du thème reste.
-  liste.addEventListener("error", (ev) => ev.target instanceof HTMLImageElement && ev.target.remove(), true);
+  const ouvrir = (oui) => {
+    filtres.hidden = !oui;
+    filtrer.setAttribute("aria-expanded", String(oui));
+  };
+  filtrer?.addEventListener("click", () => ouvrir(filtres.hidden));
   tri?.addEventListener("click", () => ((inverse = !inverse), changer()));
   presents?.addEventListener("click", () => ((seuls = !seuls), changer()));
   fonction?.addEventListener("change", changer);
@@ -277,6 +302,8 @@ function filmographie(section, el) {
     changer()[avant]?.querySelector("a").focus({ preventScroll: true });
   });
   montrer();
+  // Un filtre retrouvé au retour se voit.
+  if (filtrer) ouvrir(seuls || Boolean(fonction?.value));
 }
 
 // Page d’une personne : après les films de la bibliothèque, ce que TMDB sait

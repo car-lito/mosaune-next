@@ -395,6 +395,9 @@ type Person struct {
 	// limitFilms, or unknownTotal.
 	Films      []PersonCredit `json:"mosaune_films,omitempty"`
 	FilmsTotal int            `json:"mosaune_films_total,omitempty"`
+	// Known are the best known of Films, the first first (rankKnown). nil: a
+	// page saved before 0.16.2, asked again when it is opened.
+	Known []int `json:"mosaune_known"`
 	// Portraits offered in the edit window of the person, TMDB's order
 	// (best rated first).
 	Images struct {
@@ -413,6 +416,7 @@ type PersonFilm struct {
 	Character     string  `json:"character,omitempty"`
 	Job           string  `json:"job,omitempty"`
 	Popularity    float64 `json:"popularity,omitempty"`
+	Votes         int     `json:"vote_count,omitempty"`
 }
 
 // person fetches what the page of a person shows, with every film.
@@ -545,8 +549,8 @@ func imagePath(p string) string {
 // same names and sizes on TMDB's image server.
 var (
 	posterFile = regexp.MustCompile(`^[A-Za-z0-9_-]{1,64}\.(jpg|png)$`)
-	// h632: portraits on the page of a person; w92: lines of a filmography.
-	posterSizes = map[string]bool{"w92": true, "w185": true, "w300": true, "w342": true, "w500": true, "w780": true, "h632": true}
+	// h632: portraits on the page of a person.
+	posterSizes = map[string]bool{"w185": true, "w300": true, "w342": true, "w500": true, "w780": true, "h632": true}
 )
 
 // poster downloads a poster image. Images need no key.

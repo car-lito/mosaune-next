@@ -383,9 +383,9 @@ type cachedPerson struct {
 	Person  *Person   `json:"person"`
 }
 
-// fresh: of the current format, and recent.
+// fresh: of the current format, with the best known films, and recent.
 func (c cachedPerson) fresh(now time.Time) bool {
-	return c.Format == personFormat && now.Sub(c.Fetched) < personTTL
+	return c.Format == personFormat && c.Person.Known != nil && now.Sub(c.Fetched) < personTTL
 }
 
 func personName(id int) string { return "p" + strconv.Itoa(id) + ".json" }
@@ -446,6 +446,7 @@ func (r *running) loadPersonFrom(ctx context.Context, id int, saved cachedPerson
 			owned := r.place(&fetched, byID, loose)
 			fetched.limitFilms(maxPersonFilms, func(id int) bool { _, ok := owned[id]; return ok })
 		}
+		fetched.rankKnown(r.env.Zone.In(now).Format(time.DateOnly))
 		accepted := false
 		if raw, jerr := json.Marshal(cachedPerson{Format: personFormat, Fetched: now.UTC(), Person: &fetched}); jerr == nil {
 			accepted = r.saveNewer(s.rev, peopleDir, personName(id), raw, now, func() time.Time {
@@ -484,6 +485,7 @@ type personView struct {
 	Portrait string
 	Jobs     string // "Interprétation · Réalisation"
 	Library  []personFilm
+	Known    []personFilm // outside the library, after it
 
 	// The edit window: the changes of the user (Custom, the name TMDB
 	// gives when changed, the sort name), their revision, and the portraits
@@ -523,12 +525,15 @@ type onlineView struct {
 	Films     *filmography
 }
 
-// personFilm is a film of the library in a person's page: the characters
+// personFilm is a card of « Films connus » in a person's page, of the
+// library (Href) or not: the characters
 // played, and the jobs (Réalisation, Production…) apart, so that the page
 // shows them differently. Acts without a known character: "Interprétation"
 // among the jobs.
 type personFilm struct {
+	ID                       int // on TMDB, outside the library
 	Title, Year, Href, Image string
+	Upcoming                 bool
 	Characters               []string
 	Jobs                     []string
 	Tint                     int
@@ -581,8 +586,10 @@ func (r *running) personDetails(w http.ResponseWriter, req *http.Request) {
 		v.TMDB = r.online(p, note, err)
 		if p != nil {
 			tmdbPerson = p
-			inLibrary.addCredits(p, byID)
-			v.TMDB.Films = r.filmographyOf(ctx, p, inLibrary.Films, byID, loose)
+			placed := r.place(p, byID, loose)
+			inLibrary.addCredits(p, placed)
+			v.TMDB.Films = r.filmographyOf(p, inLibrary.Films, placed)
+			v.Known = r.knownCards(p, placed, len(inLibrary.Films))
 			if v.Name == "" {
 				v.Name = strings.TrimSpace(p.Name)
 			}
@@ -799,12 +806,19 @@ var personTemplate = template.Must(template.New("person").Funcs(fragmentFuncs).P
 {{- with .Note}}
 <p class="mosaune-discret tmdb-message">{{.}}</p>
 {{- end}}
-{{- with .Films}}{{if .Films}}
+{{- with .Films}}{{if .Count}}
 <section class="mosaune-section" aria-labelledby="tmdb-filmographie" data-tmdb-filmographie>
 <div class="mosaune-chronologie-tete">
-<h2 id="tmdb-filmographie">Filmographie <small class="mosaune-chronologie-compte" role="status" data-tmdb-compte>{{len .Films}} film{{if gt (len .Films) 1}}s{{end}}</small></h2>
-{{- if gt (len .Films) 1}}
+<h2 id="tmdb-filmographie">Filmographie <small class="mosaune-chronologie-compte" role="status" data-tmdb-compte>{{.Count}} film{{if gt .Count 1}}s{{end}}</small></h2>
+{{- if gt .Count 1}}
 <div class="mosaune-chronologie-commandes">
+<button type="button" class="mosaune-bouton" data-tmdb-tri title="Inverser l’ordre"><span aria-hidden="true">↓</span> <span>Plus récents</span></button>
+{{- if or .Roles .Mixed}}
+<button type="button" class="mosaune-bouton" data-tmdb-filtrer data-icone="filtre" aria-expanded="false" aria-controls="tmdb-filtres">Filtrer</button>
+{{- end}}
+</div>
+{{- if or .Roles .Mixed}}
+<div class="mosaune-chronologie-filtres" id="tmdb-filtres" role="group" aria-label="Filtres de la filmographie" hidden>
 {{- if .Roles}}
 <select data-mosaune-deroulant data-tmdb-fonction aria-label="Participation">
 <option value="">Toutes les participations</option>
@@ -813,22 +827,26 @@ var personTemplate = template.Must(template.New("person").Funcs(fragmentFuncs).P
 {{- end}}
 </select>
 {{- end}}
-<button type="button" class="mosaune-bouton" data-tmdb-tri title="Inverser l’ordre"><span aria-hidden="true">↓</span> <span>Plus récents</span></button>
 {{- if .Mixed}}
 <button type="button" class="mosaune-bouton" data-tmdb-presents data-icone="present" aria-pressed="false">Dans ma bibliothèque</button>
 {{- end}}
 </div>
 {{- end}}
+{{- end}}
 </div>
 <ul class="mosaune-chronologie">
-{{- range .Films}}
-<li data-date="{{.Date}}" data-fonctions="{{.Groups}}"{{if .Href}} data-present{{end}}{{if .Repeated}} data-repete{{end}}{{if .Hidden}} hidden{{end}}><a class="mosaune-chronologie-ligne" {{if .Href}}href="{{.Href}}"{{else if $.Films}}href="{{$.Films}}{{.ID}}"{{else}}href="https://www.themoviedb.org/movie/{{.ID}}" target="_blank" rel="noopener noreferrer"{{end}}><span class="mosaune-chronologie-annee">{{if .Year}}{{.Year}}{{else}}<span aria-hidden="true">—</span><span class="mosaune-invisible">Date inconnue</span>{{end}}</span><span class="mosaune-jaquette" data-teinte="{{.Tint}}">{{if .Image}}<img src="{{.Image}}" alt="" width="92" height="138" loading="lazy">{{end}}</span><span class="mosaune-chronologie-titre">{{.Title}}{{with .Upcoming}}<small>{{.}}</small>{{end}}</span><span class="mosaune-chronologie-role">{{range $i, $c := .Characters}}{{if $i}} / {{end}}{{$c}}{{end}}{{range .Jobs}} <span class="mosaune-chronologie-fonction">{{.}}</span>{{end}}</span>{{if .Href}}<span class="mosaune-chronologie-etat" data-icone="present"><span>Bibliothèque</span></span>{{end}}</a></li>
+{{- range .Years}}
+<li{{if .Hidden}} hidden{{end}}><span class="mosaune-chronologie-annee">{{if .Year}}{{.Year}}{{else}}<span aria-hidden="true">—</span><span class="mosaune-invisible">Date inconnue</span>{{end}}</span><ul>
+{{- range $l := .Films}}
+<li data-date="{{.Date}}" data-fonctions="{{.Groups}}"{{if .Href}} data-present{{end}}{{if .Hidden}} hidden{{end}}><a class="mosaune-chronologie-ligne" {{if .Href}}href="{{.Href}}"{{else if $.Films}}href="{{$.Films}}{{.ID}}"{{else}}href="https://www.themoviedb.org/movie/{{.ID}}" target="_blank" rel="noopener noreferrer"{{end}}><span class="mosaune-chronologie-titre">{{.Title}}{{if .Href}}{{template "coche"}}{{end}}</span> <span class="mosaune-chronologie-role">{{range $i, $c := .Characters}}{{if $i}} / {{end}}{{$c}}{{end}}{{range $i, $j := .Jobs}}{{if or $i $l.Characters}} · {{end}}{{$j}}{{end}}{{with .Upcoming}} · {{.}}{{end}}</span></a></li>
+{{- end}}
+</ul></li>
 {{- end}}
 </ul>
 <p class="mosaune-discret" data-tmdb-aucun hidden>Aucun film avec ces réglages.</p>
-<p class="mosaune-suite" data-tmdb-plus{{if le (len .Films) 20}} hidden{{end}}><button type="button" class="mosaune-bouton">Afficher davantage</button></p>
+<p class="mosaune-suite" data-tmdb-plus{{if le .Count 30}} hidden{{end}}><button type="button" class="mosaune-bouton">Afficher davantage</button></p>
 {{- if .Limit}}
-<p class="mosaune-discret">Les {{len .Films}} films les plus connus sur {{.Total}}, ceux de la bibliothèque d’abord.</p>
+<p class="mosaune-discret">Les {{.Count}} films les plus connus sur {{.Total}}, ceux de la bibliothèque d’abord.</p>
 {{- else if .Partial}}
 <p class="mosaune-discret">Filmographie incomplète, complétée à la prochaine réponse de TMDB.</p>
 {{- end}}
@@ -841,13 +859,19 @@ var personTemplate = template.Must(template.New("person").Funcs(fragmentFuncs).P
 {{- end}}
 {{- define "fonctions"}}{{.Jobs}}{{if and .Jobs .TMDBName}} · {{end}}{{end}}
 {{- define "compte"}}{{with .Library}}{{len .}} film{{if gt (len .) 1}}s{{end}} dans la bibliothèque{{end}}{{end}}
+{{- define "coche"}} <span class="mosaune-present" data-icone="present" role="img" aria-label="Dans la bibliothèque" title="Dans la bibliothèque"></span>{{end}}
+{{- define "carte"}}<span class="mosaune-jaquette" data-teinte="{{.Tint}}">{{if .Image}}<img src="{{.Image}}" alt="" loading="lazy">{{else}}<span aria-hidden="true">{{.Title}}</span>{{end}}</span><span class="mosaune-carte-sous"><span class="mosaune-carte-titre">{{.Title}}{{if .Href}}{{template "coche"}}{{end}}</span>{{with .Year}}<span class="mosaune-carte-annee">{{.}}</span>{{end}}</span>
+{{- range .Characters}}<span class="mosaune-invisible">Personnage : </span><span class="mosaune-carte-personnage">{{.}}</span>{{end}}
+{{- with .Jobs}}<span class="mosaune-invisible">Fonctions : </span><ul class="mosaune-carte-fonctions">{{range .}}<li>{{.}}</li>{{end}}</ul>{{end}}
+{{- if .Upcoming}}<span class="mosaune-suggestion-etat">À venir</span>{{end}}{{end}}
 {{- define "bibliotheque"}}
-{{- if .Library}}
+{{- if or .Library .Known}}
 <ul id="personne-films" class="mosaune-rangee mosaune-rangee-affiches">
 {{- range .Library}}
-<li class="mosaune-suggestion"><a class="mosaune-carte" href="{{.Href}}"><span class="mosaune-jaquette" data-teinte="{{.Tint}}">{{if .Image}}<img src="{{.Image}}" alt="" loading="lazy">{{else}}<span aria-hidden="true">{{.Title}}</span>{{end}}</span><span class="mosaune-carte-sous"><span class="mosaune-carte-titre">{{.Title}}</span>{{with .Year}}<span class="mosaune-carte-annee">{{.}}</span>{{end}}</span>
-{{- range .Characters}}<span class="mosaune-invisible">Personnage : </span><span class="mosaune-carte-personnage">{{.}}</span>{{end}}
-{{- with .Jobs}}<span class="mosaune-invisible">Fonctions : </span><ul class="mosaune-carte-fonctions">{{range .}}<li>{{.}}</li>{{end}}</ul>{{end}}</a></li>
+<li class="mosaune-suggestion"><a class="mosaune-carte" href="{{.Href}}">{{template "carte" .}}</a></li>
+{{- end}}
+{{- range .Known}}
+<li class="mosaune-suggestion"><a class="mosaune-carte" {{if $.Films}}href="{{$.Films}}{{.ID}}"{{else}}href="https://www.themoviedb.org/movie/{{.ID}}" target="_blank" rel="noopener noreferrer"{{end}}>{{template "carte" .}}</a></li>
 {{- end}}
 </ul>
 {{- else}}
@@ -909,7 +933,7 @@ var personTemplate = template.Must(template.New("person").Funcs(fragmentFuncs).P
 </div>
 <div data-mosaune-place="suite">
 <section class="mosaune-section" aria-labelledby="personne-bibliotheque">
-<h2 id="personne-bibliotheque">Dans la bibliothèque</h2>
+<h2 id="personne-bibliotheque">Films connus</h2>
 <div data-tmdb-personne-cible="bibliotheque">{{template "bibliotheque" .}}</div>
 </section>
 {{- if .Later}}
