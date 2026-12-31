@@ -914,16 +914,6 @@ html[data-mosaune-lecteur="bandeau"] .mosaune-pied-fixe { bottom: calc(var(--lec
 .mosaune-categorie-affiches .mosaune-jaquette:nth-child(2) { z-index: 1; }
 .mosaune-categorie-affiches .mosaune-jaquette + .mosaune-jaquette { margin-left: -3.4rem; }
 
-/* Personnes en grille, au lieu d'une rangée. */
-.mosaune-personnes {
-  list-style: none;
-  margin: 0;
-  padding: 0;
-  display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(calc(var(--mosaune-portrait-taille) + 0.75rem), 1fr));
-  gap: 1.5rem 0.75rem;
-}
-
 /* ---- Bibliothèque : grille de jaquettes et fiche ---- */
 
 .mosaune-grille {

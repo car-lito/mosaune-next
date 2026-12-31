@@ -7,20 +7,18 @@ import (
 	"sort"
 	"strconv"
 	"strings"
-	"unicode/utf8"
 
 	"mosaune/internal/extension"
 )
 
-// Catégories: the library by genre, period, person, country and studio. Each
-// category opens Bibliothèque with its filter, so that both always count the
-// same films: a category is a choice of a dimension (library.go).
+// Catégories: the library by genre, period and country. Each category has
+// its own page with its films. It is a choice of a dimension of Bibliothèque
+// (library.go): both always count the same films.
 
 // Ways to show the categories of a section.
 const (
-	asTiles  = "tuiles"    // a few posters
-	asChips  = "puces"     // the name only
-	asPeople = "personnes" // portraits
+	asTiles = "tuiles" // a few posters
+	asChips = "puces"  // the name only
 )
 
 type section struct {
@@ -31,14 +29,13 @@ type section struct {
 	first       int  // shown on the first page; 0: all
 }
 
+// The people are found by the search and by the filters of Bibliothèque, the
+// studios by its filters.
 var sections = []section{
 	{Name: "genre", Title: "Genres", Shape: asTiles},
 	{Name: "decennie", Title: "Décennies", Shape: asTiles, recent: true},
 	{Name: "annee", Title: "Années", Shape: asChips, recent: true},
-	{Name: "acteur", Title: "Acteurs", All: "Tous les acteurs", Search: "Chercher un acteur", Shape: asPeople, first: 20},
-	{Name: "realisateur", Title: "Réalisateurs", All: "Tous les réalisateurs", Search: "Chercher un réalisateur", Shape: asPeople, first: 20},
 	{Name: "pays", Title: "Pays", All: "Tous les pays", Search: "Chercher un pays", Shape: asTiles, first: 8},
-	{Name: "studio", Title: "Studios", All: "Tous les studios", Search: "Chercher un studio", Shape: asTiles, first: 8},
 }
 
 func dimensionOf(name string) dimension {
@@ -177,7 +174,6 @@ type tile struct {
 	Name, Href, Count string
 	Number            int
 	Posters           []poster
-	Portrait, Initial string
 }
 
 type sectionView struct {
@@ -189,40 +185,18 @@ type sectionView struct {
 
 func (r *running) tiles(ctx context.Context, s section, list []*group, l *illustrator) []tile {
 	out := make([]tile, len(list))
-	var portraits map[string]string
-	if s.Shape == asPeople && r.env.Services != nil {
-		ids := make([]string, len(list))
-		for i, g := range list {
-			ids[i] = g.id
-		}
-		portraits = r.env.Services.Portraits(ctx, ids)
-	}
 	for i, g := range list {
 		out[i] = tile{Name: g.name, Number: g.count, Count: plural(g.count, "film", "films"),
-			Href: "bibliotheque?" + url.Values{s.Name: {g.id}}.Encode()}
-		switch s.Shape {
-		case asTiles:
+			Href: categoryAddress(s.Name, g.id)}
+		if s.Shape == asTiles {
 			out[i].Posters = l.posters(ctx, g.films)
-		case asPeople:
-			if out[i].Portrait = portraits[g.id]; out[i].Portrait == "" {
-				out[i].Initial = initials(g.name)
-			}
 		}
 	}
 	return out
 }
 
-func initials(name string) string {
-	words := strings.Fields(name)
-	if len(words) > 2 {
-		words = []string{words[0], words[len(words)-1]}
-	}
-	out := ""
-	for _, w := range words {
-		c, _ := utf8.DecodeRuneInString(w)
-		out += strings.ToUpper(string(c))
-	}
-	return out
+func categoryAddress(section, value string) string {
+	return "categories?" + url.Values{section: {value}}.Encode()
 }
 
 // withCategories: the tab Catégories comes with the first film of which
@@ -238,12 +212,24 @@ func withCategories(all []entry) bool {
 	return false
 }
 
-// categoriesView is the page of all the sections, or of one (Only).
+// categoryView is the page of a category.
+type categoryView struct {
+	Title, Count    string
+	Size            string
+	Cards           []card
+	Next            string
+	Before, Ranking string
+}
+
+// categoriesView is the page of all the sections, of one (Only) or of a
+// category.
 type categoriesView struct {
 	Shell    extension.Shell
 	Tabs     []extension.Tab
 	Problem  string
 	Sections []sectionView
+
+	Category *categoryView
 
 	Only            *sectionView
 	Query           string
@@ -261,6 +247,15 @@ func (r *running) categories(w http.ResponseWriter, req *http.Request) {
 	data := categoriesView{Problem: r.problem}
 	r.mu.RUnlock()
 	data.Tabs = tabs("Catégories", r.withCollections(all), true)
+	for _, s := range sections {
+		if value := strings.TrimSpace(q.Get(s.Name)); value != "" && len(value) <= maxFilterValue {
+			data.Category = r.category(ctx, all, s, value, q, readDisplay(req).Size)
+			data.Shell = extension.NewShell(req, r.env.Services, data.Category.Title+" · Films")
+			w.Header().Set("Content-Type", "text/html; charset=utf-8")
+			_ = categoriesTemplate.Execute(w, data)
+			return
+		}
+	}
 	l := &illustrator{r: r, all: all, images: map[int]string{}, used: map[int]bool{}}
 	order := bestKnown(all)
 	title := "Catégories"
@@ -298,13 +293,37 @@ func (r *running) categories(w http.ResponseWriter, req *http.Request) {
 	_ = categoriesTemplate.Execute(w, data)
 }
 
+// category is the page of the films of a category, by title, 120 at a time
+// as those of Bibliothèque. The size of the posters is the one chosen there;
+// a grid in any case.
+func (r *running) category(ctx context.Context, all []entry, s section, value string, q url.Values, size string) *categoryView {
+	d := dimensionOf(s.Name)
+	var kept []entry
+	for _, e := range all {
+		if has(d.values(e), value) {
+			kept = append(kept, e)
+		}
+	}
+	v := &categoryView{Title: "Catégorie", Count: plural(len(kept), "film", "films"), Size: size}
+	if len(kept) > 0 {
+		v.Title = valueName(kept, d, value)
+	}
+	if v.Size == asList {
+		v.Size = defaultSize
+	}
+	from, until := portion(q, len(kept))
+	v.Before, v.Ranking = rankings(kept, from, until)
+	v.Cards = r.cards(ctx, kept[from:until])
+	if until < len(kept) {
+		v.Next = categoryAddress(s.Name, value) + "&jusqua=" + strconv.Itoa(until+pageSize)
+	}
+	return v
+}
+
 // oneSection fills the page of a section with all its categories, sent by
 // 120 as the films of the library are.
 func (r *running) oneSection(ctx context.Context, data *categoriesView, s section, q url.Values, l *illustrator, order []int) {
 	const byName = "nom"
-	if s.Shape != asTiles {
-		order = nil
-	}
 	list := groupBy(l.all, dimensionOf(s.Name), order)
 	total := len(list)
 	data.Query = cleanQuery(q.Get("q"))
@@ -343,10 +362,7 @@ func (r *running) oneSection(ctx context.Context, data *categoriesView, s sectio
 	data.Sorts = []extension.Tab{
 		{Title: "Les plus présents", Href: address("", 0), Current: data.Sort == ""},
 		{Title: "De A à Z", Href: address(byName, 0), Current: data.Sort == byName}}
-	asked, _ := strconv.Atoi(q.Get("jusqua"))
-	until := min(max(asked, pageSize), len(list))
-	from, _ := strconv.Atoi(q.Get("depuis"))
-	from = min(max(from, 0), until)
+	from, until := portion(q, len(list))
 	data.Before, data.Ranking = ranking(from, until, func(i int) string {
 		// All that a card says: one already sent is replaced when it changed.
 		return list[i].id + "\x00" + list[i].name + "\x00" + strconv.Itoa(list[i].count)
@@ -366,14 +382,25 @@ var categoriesTemplate = extension.Page("categories", funcs, `
 {{- range .Tiles}}
 <li><a class="mosaune-categorie" href="{{.Href}}"><span class="mosaune-categorie-texte"><span class="mosaune-categorie-nom">{{.Name}}</span> <span class="mosaune-categorie-nombre">{{.Count}}</span></span><span class="mosaune-categorie-affiches" aria-hidden="true">{{range .Posters}}<span class="mosaune-jaquette" data-teinte="{{.Tint}}">{{with .Image}}<img src="{{.}}" alt="" loading="lazy" decoding="async">{{end}}</span>{{end}}</span></a></li>
 {{- end}}
-{{- end}}
-{{- define "categorie-personnes"}}
-{{- range .Tiles}}
-<li class="mosaune-personne"><a class="mosaune-personne-lien" href="{{.Href}}"><span class="mosaune-portrait" aria-hidden="true">{{if .Portrait}}<img src="{{.Portrait}}" alt="" width="185" height="278" loading="lazy" decoding="async">{{else}}{{.Initial}}{{end}}</span><span class="mosaune-personne-nom">{{.Name}}</span> <span class="mosaune-personne-role">{{.Count}}</span></a></li>
-{{- end}}
 {{- end}}`+cardTemplate+`
 {{- template "debut" .Shell}}
 {{- template "tete" .}}
+{{- with .Category}}
+<p class="mosaune-fil"><a href="categories" data-icone="retour">Catégories</a></p>
+<h2 id="titre-categorie">{{.Title}} <small id="nombre" class="mosaune-discret" role="status" data-mosaune-suivi>{{.Count}}</small></h2>
+{{- if .Cards}}
+<ul id="films" class="mosaune-grille" data-taille="{{.Size}}" aria-labelledby="titre-categorie" data-mosaune-avant="{{.Before}}" data-mosaune-classement="{{.Ranking}}">
+{{- range .Cards}}
+<li>{{template "carte" .}}</li>
+{{- end}}
+</ul>
+{{- with .Next}}
+<p class="mosaune-suite" data-mosaune-suite="films"><a class="mosaune-bouton" href="{{.}}">Afficher la suite</a></p>
+{{- end}}
+{{- else}}
+<p class="mosaune-panneau">Aucun film de la bibliothèque dans cette catégorie.</p>
+{{- end}}
+{{- else}}
 {{- with .Only}}
 <p class="mosaune-fil"><a href="categories" data-icone="retour">Catégories</a></p>
 <div class="mosaune-section-tete">
@@ -390,8 +417,8 @@ var categoriesTemplate = extension.Page("categories", funcs, `
 <p class="mosaune-champs-bouton"><button type="submit" class="mosaune-bouton">Chercher</button></p>
 </form>
 {{- if .Tiles}}
-<ul id="categories" class="{{if eq .Shape "personnes"}}mosaune-personnes{{else}}mosaune-categories{{end}}" aria-labelledby="titre-{{.Name}}" data-mosaune-avant="{{$.Before}}" data-mosaune-classement="{{$.Ranking}}">
-{{- if eq .Shape "personnes"}}{{template "categorie-personnes" .}}{{else}}{{template "categorie-tuiles" .}}{{end}}
+<ul id="categories" class="mosaune-categories" aria-labelledby="titre-{{.Name}}" data-mosaune-avant="{{$.Before}}" data-mosaune-classement="{{$.Ranking}}">
+{{- template "categorie-tuiles" .}}
 </ul>
 {{- with $.Next}}
 <p class="mosaune-suite" data-mosaune-suite="categories"><a class="mosaune-bouton" href="{{.}}">Afficher la suite</a></p>
@@ -407,10 +434,7 @@ var categoriesTemplate = extension.Page("categories", funcs, `
 {{- else}}
 <h2 id="titre-{{.Name}}">{{.Title}}</h2>
 {{- end}}
-{{- if eq .Shape "personnes"}}
-<ul id="categories-{{.Name}}" class="mosaune-rangee">{{template "categorie-personnes" .}}
-</ul>
-{{- else if eq .Shape "puces"}}
+{{- if eq .Shape "puces"}}
 <ul id="categories-{{.Name}}" class="mosaune-puces">
 {{- range .Tiles}}
 <li><a class="mosaune-puce" href="{{.Href}}"><span>{{.Name}} <small class="mosaune-discret" aria-hidden="true">{{.Number}}</small><span class="mosaune-invisible"> : {{.Count}}</span></span></a></li>
@@ -423,6 +447,7 @@ var categoriesTemplate = extension.Page("categories", funcs, `
 </section>
 {{- else}}
 <p class="mosaune-panneau">Aucune catégorie pour l’instant : elles viennent de l’année du dossier de chaque film et de sa fiche.</p>
+{{- end}}
 {{- end}}
 {{- end}}
 {{- template "fin" .Shell}}`)

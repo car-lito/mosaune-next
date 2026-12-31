@@ -102,8 +102,8 @@ Passer à `0.16.0`. Même volume. Retour arrière possible vers `0.15.3` : elle 
 
 **Catégories**
 
-15. Films › Catégories : genres, décennies, années, acteurs, réalisateurs, pays et studios. Regarder les affiches et les portraits. Un choix ouvre la Bibliothèque filtrée, avec le même nombre de films.
-16. « Tous les acteurs », puis « De A à Z » : la personne du point 4 est à son nom pour le tri. Chercher un nom sans ses accents.
+15. Films › Catégories : genres, décennies, années et pays. Regarder les affiches. Un choix ouvre sa page, avec son titre, sa grille et le nombre de films annoncé ; la Bibliothèque filtrée de même en donne autant.
+16. Dans une catégorie, ouvrir un film loin dans la liste, puis revenir : la page est à la même hauteur. Avec plus de 8 pays, « Tous les pays » : chercher un nom sans ses accents.
 17. Sur téléphone : l’onglet en cours est visible, les pages ne débordent pas.
 
 **Performances**
@@ -111,7 +111,7 @@ Passer à `0.16.0`. Même volume. Retour arrière possible vers `0.15.3` : elle 
 18. Dans un terminal du serveur, une fois l’indexation finie, chaque ligne donne une page et son temps en secondes. Lancer deux fois et garder le second résultat :
 
     ```sh
-    for p in "" bibliotheque collections categories "categories?par=acteur"; do curl -s -o /dev/null -w "%{time_total} s  /x/films/$p\n" "http://127.0.0.1:47841/x/films/$p"; done
+    for p in "" bibliotheque collections categories "categories?genre=Drame"; do curl -s -o /dev/null -w "%{time_total} s  /x/films/$p\n" "http://127.0.0.1:47841/x/films/$p"; done
     ```
 
 19. Mémoire et processeur, après cinq minutes sans activité, puis après avoir parcouru les pages :

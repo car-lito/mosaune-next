@@ -1,13 +1,14 @@
 # Historique
 
-## Non publié — pages des personnes
+## Non publié — personnes et catégories
 
 **Mise à jour** : même volume, même format de données. La page enregistrée d’une personne est redemandée une fois à TMDB, à son ouverture ; elle reste montrée si TMDB ne répond pas. Retour arrière possible vers la 0.16.1.
 
 - **Films connus** : tous vos films d’abord, puis les plus connus de la personne, jusqu’à 20 cartes. Remplace « Dans la bibliothèque ».
 - **Coche** près du titre des films de la bibliothèque, comme dans la recherche, à la place de la mention répétée.
 - **Filmographie** en texte, rangée par année, 30 films au départ. L’ordre s’inverse d’un bouton discret ; les filtres sont derrière « Filtrer ».
-- **Contrat** : `mosaune-chronologie` groupe ses lignes par année ; classe `mosaune-chronologie-filtres` ajoutée ; `-fonction`, `-etat` et `data-repete` retirés.
+- **Catégories** : chacune a sa page, avec son titre, son nombre de films et sa grille, au lieu d’ouvrir la Bibliothèque filtrée. L’onglet garde genres, décennies, années et pays. Acteurs, réalisateurs et studios restent dans la recherche ou les filtres de la Bibliothèque.
+- **Contrat** : `mosaune-chronologie` groupe ses lignes par année ; classe `mosaune-chronologie-filtres` ajoutée ; `-fonction`, `-etat` et `data-repete` retirés, comme `mosaune-personnes`.
 
 ## 0.16.1 — saisie des collections manuelles
 

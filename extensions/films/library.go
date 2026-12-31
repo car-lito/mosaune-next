@@ -26,11 +26,14 @@ const (
 // its details.
 type sizeOption struct{ Value, Title, Icon, Href string }
 
-const asList = "liste"
+const (
+	asList      = "liste"
+	defaultSize = "normale"
+)
 
 var sizes = []sizeOption{
 	{Value: "petite", Title: "Petites affiches", Icon: "grille-petite"},
-	{Value: "normale", Title: "Moyennes affiches", Icon: "grille-moyenne"},
+	{Value: defaultSize, Title: "Moyennes affiches", Icon: "grille-moyenne"},
 	{Value: "grande", Title: "Grandes affiches", Icon: "grille-grande"},
 	{Value: asList, Title: "Liste", Icon: "liste"},
 }
@@ -53,7 +56,7 @@ func (d *display) valid() {
 			return
 		}
 	}
-	d.Size = "normale"
+	d.Size = defaultSize
 }
 
 // readDisplay: what the address asks goes before what was kept.
@@ -344,6 +347,15 @@ func ranking(from, until int, id func(int) string) (string, string) {
 	}
 }
 
+// portion says which of the n elements of a list are sent: up to jusqua, from
+// depuis when the page asks for the next ones only.
+func portion(q url.Values, n int) (from, until int) {
+	asked, _ := strconv.Atoi(q.Get("jusqua"))
+	until = min(max(asked, pageSize), n)
+	from, _ = strconv.Atoi(q.Get("depuis"))
+	return min(max(from, 0), until), until
+}
+
 func (r *running) library(w http.ResponseWriter, req *http.Request) {
 	q := req.URL.Query()
 	shows, filters := readDisplay(req), readFilters(q)
@@ -369,12 +381,8 @@ func (r *running) library(w http.ResponseWriter, req *http.Request) {
 	kept, views := applyFilters(all, filters)
 	sortEntries(kept, shows.Sort, shows.Order)
 
-	// Films up to jusqua are shown, from depuis when the page asks for the
-	// next ones only.
 	asked, _ := strconv.Atoi(q.Get("jusqua"))
-	until := min(max(asked, pageSize), len(kept))
-	from, _ := strconv.Atoi(q.Get("depuis"))
-	from = min(max(from, 0), until)
+	from, until := portion(q, len(kept))
 
 	// The order of the films before from, and up to until: the page asking for
 	// the next ones sees whether the ranking changed since (interface.js).
