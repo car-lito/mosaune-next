@@ -52,6 +52,23 @@ Le fuseau utilisé est affiché dans Paramètres, Général (sur l’accueil ava
 
 Le fichier `instance.json` reste lisible par toutes les versions. Plus tard, quand Mosaune aura une vraie base de données, le retour arrière devra être vérifié séparément pour chaque changement de format.
 
+## Version 0.16.1 : saisie des collections manuelles
+
+Passer à `0.16.1`. Même volume, aucun format ne change. Retour arrière possible vers `0.16.0`.
+
+1. **Version.** Paramètres, Général : `0.16.1`, et « Démarrage précédent » `0.16.0`. Vos collections sont là.
+2. **Saisie gardée.** Films › Collections, ouvrir une de vos collections, « Modifier ». Changer le titre pour le tri et la description **sans enregistrer**. La barre du bas indique « Textes pas encore enregistrés ».
+3. « Ajouter des films », en cocher un, chercher un autre titre, en cocher un second, puis « Terminé ». Les deux films sont ajoutés et les textes saisis sont toujours là.
+4. Changer l’affiche, le fond, puis l’ordre des films ; ouvrir l’accueil et revenir. Les textes sont toujours là.
+5. « Annuler » remet les textes enregistrés, « Rétablir » rend la saisie. « Enregistrer », puis recharger la page : tout est enregistré.
+6. **Deux pages.** Ouvrir la même collection dans deux onglets du navigateur. Changer le titre dans le premier et enregistrer ; le changer autrement dans le second et enregistrer : les deux titres sont montrés, rien n’est écrasé.
+7. **Aperçu.** « Affiche », choisir une photo de l’appareil : elle s’affiche avant l’envoi.
+8. **Téléphone.** Sur une collection longue, « Enregistrer » reste en vue, et la barre ne cache pas la fin de la page. Lancer un film en bandeau : la barre se place au-dessus.
+
+Fermer l’onglet du navigateur perd ce qui n’est pas enregistré.
+
+À rapporter : un texte perdu, une barre qui cache quelque chose, un état affiché qui ne correspond pas à ce qui est enregistré.
+
 ## Version 0.16.0 : personnes, paramètres, collections et catégories
 
 Passer à `0.16.0`. Même volume. Retour arrière possible vers `0.15.3` : elle ignore les nouveaux fichiers, qui resservent ensuite avec la 0.16.0. **Ne pas y retirer d’extension** : voir [Changer de version](#changer-de-version).
