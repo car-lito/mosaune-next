@@ -108,9 +108,15 @@ try {
 
   await ecran(1280, 1100);
   await page.aller(`${base}/x/films/`);
-  // Les fiches sont lues en arrière-plan, peu après le démarrage.
-  for (let i = 0; i < 100; i++) {
-    if ((await fetch(`${base}/x/films/categories`).then((r) => r.text())).includes("Tous les pays (10)")) break;
+  // Les fiches sont lues en arrière-plan, peu après le démarrage : les dix pays
+  // peuvent être là avant toutes les fiches. Chaque film a un seul pays, donc
+  // tout est lu quand leurs nombres font le total.
+  let nombres = [];
+  for (let i = 0; i < 200; i++) {
+    const html = await fetch(`${base}/x/films/categories?par=pays`).then((r) => r.text());
+    nombres = [...html.matchAll(/class="mosaune-categorie-nombre">(\d+) film/g)].map((m) => Number(m[1]));
+    if (nombres.length === PAYS.length && nombres.reduce((a, b) => a + b, 0) === POSSEDES.length) break;
+    if (i === 199) throw new Error(`fiches incomplètes : ${nombres}`);
     await attendre(100);
   }
   await page.cliquer(ONGLET);
