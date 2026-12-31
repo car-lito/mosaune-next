@@ -5,7 +5,6 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
-	"net/url"
 	"sort"
 	"strconv"
 	"strings"
@@ -294,7 +293,14 @@ type collectionView struct {
 	Facts            []string
 	Heading          string
 	Cards            []card
-	Filter           string
+	Absents          *absentsView // nil without an absent film
+}
+
+// absentsView is the command for the absent films of a collection.
+type absentsView struct {
+	Count, Revision int
+	Hidden          bool
+	Broken          string
 }
 
 func (r *running) autoCollection(w http.ResponseWriter, req *http.Request) {
@@ -336,16 +342,28 @@ func (r *running) renderAuto(w http.ResponseWriter, req *http.Request, code int,
 			break
 		}
 		data.C, data.Image = c, r.picture(req.Context(), c)
-		data.Facts, data.Cards = c.facts(), r.memberCards(req.Context(), c, data.Up)
-		if c.owned() > 0 {
-			data.Filter = data.Up + "bibliotheque?" + url.Values{"collection": {ref}}.Encode()
+		data.Facts = c.facts()
+		if here, absents := c.withoutAbsents(); absents > 0 {
+			choice, readable := r.display.absents(ref)
+			data.Absents = &absentsView{Count: absents, Revision: choice.Revision, Hidden: choice.Hidden}
+			if !readable {
+				data.Absents.Broken = errDisplayBroken.Error()
+			}
+			if choice.Hidden {
+				c.Members = here
+			}
 		}
+		data.Cards = r.memberCards(req.Context(), c, data.Up)
 	}
 	title := data.C.Title
 	if title == "" {
 		title = "Collection"
 	}
 	data.Shell = extension.NewShell(req, r.env.Services, title+" · Films")
+	if data.State == "" {
+		// Hiding the absent films changes the page in place.
+		data.Shell.View = "films/collections/auto/" + ref
+	}
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
 	w.WriteHeader(code)
 	_ = collectionTemplate.Execute(w, data)
@@ -439,10 +457,10 @@ func (r *running) memberCards(ctx context.Context, c collection, up string) []ca
 			k.Hint = "Un film de la bibliothèque porte ce titre, mais n’est pas encore associé à cette fiche."
 		case m.upcoming:
 			k.Date, k.State = fullDay(m.date), "À venir"
-		case m.date == "":
-			k.Date = "Date inconnue"
-		default:
+		case m.absent():
 			k.State = "Absent"
+		default:
+			k.Date = "Date inconnue"
 		}
 		out = append(out, k)
 	}
@@ -459,7 +477,7 @@ func revisionField(s string) (int, bool) {
 // logged and said without its details.
 func (r *running) autoCode(err error) (int, string) {
 	switch {
-	case errors.Is(err, errAutoOld), errors.Is(err, errAutoBroken):
+	case errors.Is(err, errAutoOld), errors.Is(err, errAutoBroken), errors.Is(err, errDisplayBroken):
 		return http.StatusConflict, err.Error()
 	case errors.Is(err, errForm):
 		return http.StatusBadRequest, err.Error()
@@ -550,6 +568,7 @@ func (r *running) renderSettings(w http.ResponseWriter, req *http.Request, code 
 		Shell            extension.Shell
 		Message, Problem string
 		Broken           string
+		Display          string // why the choices of display cannot be read
 		On               bool
 		Revision         int
 		Hidden           []hiddenRow
@@ -562,6 +581,9 @@ func (r *running) renderSettings(w http.ResponseWriter, req *http.Request, code 
 		data.Broken, data.Problem = errAutoBroken.Error(), ""
 	} else {
 		data.Hidden = r.hiddenRows(req.Context(), choices)
+	}
+	if _, ok := r.display.absents(""); !ok {
+		data.Display = errDisplayBroken.Error()
 	}
 	data.Shell = extension.NewShell(req, r.env.Services, "Films · Paramètres")
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
@@ -764,9 +786,6 @@ var collectionTemplate = extension.Page("collection", funcs, cardTemplate+notice
 <p id="collection-description" class="mosaune-resume mosaune-texte-libre">{{.}}</p>
 {{- end}}
 <div class="mosaune-actions">
-{{- with .Filter}}
-<a class="mosaune-bouton" id="voir-bibliotheque" href="{{.}}">Voir dans la Bibliothèque</a>
-{{- end}}
 {{- if .Manual}}
 <a class="mosaune-bouton" id="modifier-collection" href="{{.Ref}}/modifier" data-icone="modifier">Modifier</a>
 {{- else}}
@@ -776,7 +795,25 @@ var collectionTemplate = extension.Page("collection", funcs, cardTemplate+notice
 </div>
 </article>
 <section class="mosaune-section mosaune-fiche-suite" aria-labelledby="titre-films">
-{{- if .Cards}}
+{{- if .Absents}}
+<div class="mosaune-section-tete">
+<h2 id="titre-films">{{.Heading}}</h2>
+{{- with .Absents}}
+{{- if .Broken}}
+<small id="absents-illisible" class="mosaune-discret">{{.Broken}}</small>
+{{- else}}
+<form id="absents" method="post" action="{{$.Up}}collections/auto/{{$.Ref}}/absents">
+<input type="hidden" name="revision" value="{{.Revision}}">
+<input type="hidden" name="etat" value="{{if .Hidden}}visibles{{else}}masques{{end}}">
+<button type="submit" class="mosaune-bouton">{{if .Hidden}}Afficher{{else}}Masquer{{end}} les absents ({{.Count}})</button>
+</form>
+{{- end}}
+{{- end}}
+</div>
+{{- if not .Cards}}
+<p id="tous-masques" class="mosaune-panneau">Aucun film de cette collection n’est dans la bibliothèque. Les films absents sont masqués.</p>
+{{- end}}
+{{- else if .Cards}}
 <h2 id="titre-films">{{.Heading}}</h2>
 {{- else}}
 <h2 id="titre-films">Films</h2>
@@ -810,6 +847,9 @@ var settingsTemplate = extension.Page("reglages", funcs, noticeTemplate+`
 {{- template "avis" .}}
 {{- with .Broken}}
 <p id="illisible" class="mosaune-alerte mosaune-bloc" role="alert"><strong>Problème :</strong> {{.}}</p>
+{{- end}}
+{{- with .Display}}
+<p id="affichage-illisible" class="mosaune-alerte mosaune-bloc" role="alert"><strong>Problème :</strong> {{.}}</p>
 {{- end}}
 <section class="mosaune-panneau mosaune-bloc" aria-labelledby="auto-titre">
 <div class="mosaune-reglage">

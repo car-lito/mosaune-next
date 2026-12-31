@@ -79,10 +79,10 @@ try {
   const film = (id, title, date) => ({ id, title, release_date: date, poster_path: "/film.jpg" });
   ecrire(join(tmdb, "collections", "c501.json"), { format: 1, fetched: maintenant, id: 501, title: NOMS[501], overview: "Une description fictive de la saga.", poster: "/saga.jpg", backdrop: "/fond.jpg", complete: true, films: [
     film(17, "Le Dernier Cap", "2199-04-01"), film(18, "Sans date", ""), film(16, "Le Retour", "2021-05-05"), film(15, "La Carte perdue", "2017-05-05"), film(14, "Les Eaux noires", "2013-05-05"),
-    film(13, "Le Commandant", "2009-05-05"), film(12, "La Route du nord", "2006-05-05"), film(11, "L’Archipel", "2003-05-05")] });
+    { ...film(13, "Le Commandant", "2009-05-05"), poster_path: "/absent.jpg" }, film(12, "La Route du nord", "2006-05-05"), film(11, "L’Archipel", "2003-05-05")] });
   ecrire(join(tmdb, "collections", "c502.json"), { format: 1, fetched: maintenant, id: 502, title: NOMS[502], complete: true, films: [film(21, "Horizon perdu", "1999-05-05"), film(22, "Horizon trouvé", "2002-05-05")] });
   const PIXEL = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==", "base64");
-  for (const n of ["w342-saga.jpg", "w342-film.jpg", "w780-fond.jpg"]) writeFileSync(join(tmdb, "affiches", n), PIXEL);
+  for (const n of ["w342-saga.jpg", "w342-film.jpg", "w342-absent.jpg", "w780-fond.jpg"]) writeFileSync(join(tmdb, "affiches", n), PIXEL);
   await lancer();
 
   const ouvert = await ouvrir("Collections", process.argv[2]);
@@ -136,8 +136,54 @@ try {
   await page.cliquer(`document.querySelector("#tmdb-collection a")`);
   await arrive(VEY, "Chroniques de Vey");
 
-  // Bibliothèque filtrée.
-  await page.cliquer(`document.querySelector("#voir-bibliotheque")`);
+  // Films absents : masqués sur place, sans rien recharger, la vidéo continue.
+  await page.cliquer(`document.querySelector("#collection-films a")`);
+  await page.jusqua(`location.pathname.startsWith("/x/films/fiche/") && !!document.querySelector("#lire") && !!document.querySelector("#tmdb-collection a") && ${MONTREE}`, "fiche à lire");
+  await page.cliquer(`document.querySelector("#lire")`);
+  await page.jusqua(`document.querySelector("mosaune-lecteur")?.getAttribute("mode") === "grand"`, "lecteur ouvert");
+  await page.touche("Escape");
+  await page.jusqua(`document.querySelector("mosaune-lecteur")?.getAttribute("mode") === "bandeau"`, "lecteur en bandeau");
+  await page.cliquer(`document.querySelector("#tmdb-collection a")`);
+  await arrive(VEY, "Chroniques de Vey");
+  const ABSENTS = `document.querySelector("#absents button")`;
+  const titres = `[...document.querySelectorAll("#collection-films .mosaune-carte-titre")].map((x) => x.textContent).join()`;
+  const COMPTES = `[...document.querySelectorAll("#collection-comptes li")].map((x) => x.textContent).join()`;
+  const tous = await page.eval(titres);
+  const comptes = await page.eval(COMPTES);
+  await page.eval(`(${ABSENTS}.scrollIntoView({ block: "center", behavior: "instant" }), true)`);
+  await attendre(300);
+  await page.eval(`(window.__y = scrollY, window.__pages = history.length, window.__garde = [document.querySelector("mosaune-lecteur"), document.querySelector("main"), document.querySelector("h1"), ${ABSENTS}, ...document.querySelectorAll('#collection-films > li:not([data-absent]) img')], window.__vide = 0, new MutationObserver(() => { if (!document.querySelector("#collection-films > li") || document.querySelector("main[data-mosaune-preparation]")) window.__vide++; }).observe(document.body, { childList: true, subtree: true, attributes: true }), true)`);
+  const surPlace = `window.__garde.every((e) => e.isConnected) && Math.abs(scrollY - window.__y) < 2 && history.length === window.__pages && window.__vide === 0 && location.pathname === "${VEY}"`;
+  for (const fois of [1, 2]) {
+    await page.cliquer(ABSENTS);
+    await page.jusqua(`${ABSENTS}?.textContent === "Afficher les absents (1)" && ${MONTREE}`, `absents masqués, ${fois}`);
+    page.verifier((await page.eval(titres)) === "L’Archipel,La Route du nord,Les Eaux noires,La Carte perdue,Le Retour,Le Dernier Cap,Sans date", "absents masqués : à vérifier, à venir et sans date restent", await page.eval(titres));
+    page.verifier((await page.eval(COMPTES)) === comptes, "absents masqués : mêmes comptes");
+    page.verifier(await page.eval(surPlace), "absents masqués : même position, mêmes éléments, lecteur gardé", await page.eval(`[scrollY, window.__y, window.__vide, window.__garde.map((e) => e.isConnected)]`));
+    if (fois === 1) await capture("saga-absents-1280");
+    // La seconde fois au clavier : le bouton a gardé le focus.
+    if (fois === 1) await page.touche("Enter");
+    else break;
+    await page.jusqua(`${ABSENTS}?.textContent === "Masquer les absents (1)" && ${MONTREE}`, "absents montrés, au clavier");
+    page.verifier((await page.eval(titres)) === tous && (await page.eval(surPlace)), "absents montrés : à leur place, sans bouger");
+  }
+  // Page ouverte de nouveau : l’affiche masquée n’est pas demandée.
+  await page.aller(base + VEY);
+  await page.eval(`(scrollTo(0, document.body.scrollHeight), true)`);
+  await attendre(500);
+  const vues = await page.eval(`performance.getEntriesByType("resource").map((r) => r.name).filter((n) => n.includes("/affiche/")).map((n) => n.split("/").pop()).join()`);
+  page.verifier(vues.includes("film.jpg") && !vues.includes("absent.jpg"), "affiche masquée : jamais demandée", vues);
+  // Changé ailleurs entre-temps : une page périmée est refusée, sans rien perdre.
+  const envoyer = (revision, etat) => fetch(`${base}${VEY}/absents`, { method: "POST", body: new URLSearchParams({ revision, etat }), redirect: "manual" }).then((r) => r.status);
+  page.verifier((await envoyer("3", "visibles")) === 303 && (await envoyer("4", "masques")) === 303 && (await envoyer("5", "visibles")) === 303 && (await envoyer("6", "masques")) === 303, "choix faits ailleurs");
+  await page.cliquer(ABSENTS);
+  await page.jusqua(`document.body.textContent.includes("a changé depuis l’affichage") && ${ABSENTS}?.textContent === "Afficher les absents (1)" && ${MONTREE}`, "page périmée refusée");
+  await page.cliquer(ABSENTS);
+  await page.jusqua(`location.pathname === "${VEY}" && ${ABSENTS}?.textContent === "Masquer les absents (1)" && ${MONTREE}`, "la page du refus permet de recommencer");
+
+  // Bibliothèque : le filtre reste, le bouton de la collection n’y est plus.
+  page.verifier(await page.eval(`!document.body.textContent.includes("Voir dans la Bibliothèque")`), "pas de bouton vers la Bibliothèque");
+  await page.aller(`${base}/x/films/bibliotheque?collection=tmdb:501`);
   await page.jusqua(`location.pathname === "/x/films/bibliotheque" && document.querySelectorAll("#films > li").length === 4 && ${MONTREE}`, "Bibliothèque filtrée par la saga");
   page.verifier(await page.eval(`document.querySelector("#puce-collection").textContent.includes("Collection : Chroniques de Vey") && document.querySelector("#filtre-collection").value === "tmdb:501"`), "filtre nommé, par identifiant");
   await page.aller(`${base}/x/films/bibliotheque?collection=${encodeURIComponent("Chroniques de Vey")}`);
@@ -229,7 +275,10 @@ try {
     await page.jusqua(`location.pathname === "${VEY}" && document.readyState === "complete" && !!document.querySelector("${attendu}")`, `sans script : ${attendu}`);
   };
   await ouvrirSaga("#collection-films");
+  await page.cliquer(`document.querySelector("#absents button")`);
+  await page.jusqua(`document.readyState === "complete" && location.pathname === "${VEY}" && document.querySelector("#absents button")?.textContent === "Afficher les absents (1)"`, "sans script : absents masqués");
   await page.cliquer(`document.querySelector('[popovertarget="modifier"]')`);
+  await page.jusqua(`document.querySelector("#modifier").matches(":popover-open")`, "sans script : fenêtre ouverte");
   await page.cliquer(`document.querySelector('#modifier button[type="submit"]')`);
   await page.jusqua(`location.pathname === "/x/films/collections" && document.querySelector("#message")?.textContent.includes("Collection masquée")`, "sans script : masquée");
   await ouvrirSaga("#collection-etat button");

@@ -5,9 +5,10 @@ Ce qui vient ensuite, dans l’ordre. Les versions publiées sont dans le [CHANG
 ## En cours
 
 - **Personnes** : [films connus](tmdb.md#films-connus) en carrousel, ceux du serveur d’abord, et [filmographie](tmdb.md#filmographie) allégée ; relu, à publier.
-- **Catégories** : [une page propre](films.md#catégories) avec sa grille ; genres, décennies, années et pays seulement ; codé, en relecture avant publication.
+- **Catégories** : [une page propre](films.md#catégories) avec sa grille ; genres, décennies, années et pays seulement ; relu, à publier.
+- **Films absents** : [les masquer ou les montrer](films.md#films-absents) sur la page d’une collection automatique ; codé, en relecture avant publication.
 - **Lots suivants**, dans un ordre à confirmer :
-  - collections automatiques : montrer ou cacher les films absents, choisir la couverture dans une fenêtre commune, retirer « Voir dans la Bibliothèque » ;
+  - collections automatiques : choisir la couverture dans une fenêtre commune ;
   - lecteur : l’icône Lecture/Pause de la fiche suit l’état réel ;
   - file de lecture réutilisable, puis lecture d’une collection entière, puis aléatoire.
 - **Accueil Films** ([films.md](films.md)) : personnalisation des rangées (0.17.0).

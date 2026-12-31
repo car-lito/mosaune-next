@@ -72,8 +72,9 @@ type running struct {
 	scanned time.Time
 	problem string
 
-	day  dayLists    // lists of the source shown today (cinema.go)
-	auto autoChoices // automatic collections off or hidden (hidden.go)
+	day     dayLists       // lists of the source shown today (cinema.go)
+	auto    autoChoices    // automatic collections off or hidden (hidden.go)
+	display displayChoices // their absent films (collection_display.go)
 
 	scan         sync.Mutex           // one scan at a time
 	addedBroken  bool                 // ajouts.json unreadable: kept as it is
@@ -100,6 +101,7 @@ func (f films) Start(env extension.Env) (extension.Running, error) {
 	}
 	r.added, r.before, r.seen = added.Films, added.Before, added.Seen
 	r.loadAuto()
+	r.loadDisplay()
 	r.loadManual()
 	r.mux.HandleFunc("GET /{$}", r.discover)
 	r.mux.HandleFunc("GET /bibliotheque", r.library)
@@ -131,6 +133,7 @@ func (f films) Start(env extension.Env) (extension.Running, error) {
 	r.mux.HandleFunc("GET /collections/auto/{ref}", r.autoCollection)
 	r.mux.HandleFunc("POST /collections/auto/{ref}/masquer", r.hideAuto)
 	r.mux.HandleFunc("POST /collections/auto/{ref}/afficher", r.showAuto)
+	r.mux.HandleFunc("POST /collections/auto/{ref}/absents", r.setAbsents)
 	r.mux.HandleFunc("GET /reglages", r.settings)
 	r.mux.HandleFunc("POST /reglages/collections", r.switchAuto)
 	r.mux.HandleFunc("POST /reglages/afficher", r.showHidden)
@@ -139,6 +142,7 @@ func (f films) Start(env extension.Env) (extension.Running, error) {
 	}
 	r.mux.HandleFunc("GET /collections/auto/{ref}/masquer", up)
 	r.mux.HandleFunc("GET /collections/auto/{ref}/afficher", up)
+	r.mux.HandleFunc("GET /collections/auto/{ref}/absents", up)
 	toSettings := func(w http.ResponseWriter, _ *http.Request) { seeOther(w, "../reglages") }
 	r.mux.HandleFunc("GET /reglages/collections", toSettings)
 	r.mux.HandleFunc("GET /reglages/afficher", toSettings)

@@ -116,7 +116,8 @@ func TestManualCollection(t *testing.T) {
 	}
 	submit(t, run, at+"/ordre", url.Values{"revision": {"4"}, "ordre": {"choisi"}})
 	_, body = get(t, run, at)
-	contains(t, body, "Dans votre ordre", "2001 – 2003", "../bibliotheque?collection="+manualKind+"%3A"+c1)
+	contains(t, body, "Dans votre ordre", "2001 – 2003")
+	lacks(t, body, "Voir dans la Bibliothèque")
 	if got := strings.Join(titlesOf(body), ","); got != "Charlie,Alpha,Bravo" {
 		t.Fatal(got)
 	}

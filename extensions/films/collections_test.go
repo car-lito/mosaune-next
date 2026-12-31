@@ -109,7 +109,8 @@ func TestCollectionPages(t *testing.T) {
 		t.Fatal(code)
 	}
 	contains(t, body, `<li>3 films sur 5</li><li>2001 – 2012</li><li>1 film à venir</li><li>1 film à vérifier</li>`, `Une &lt;b&gt;description&lt;/b&gt;.`,
-		`<img src="/x/tmdb/affiche/w780/f.jpg" alt="">`, `href="../../bibliotheque?collection=tmdb%3A1"`)
+		`<img src="/x/tmdb/affiche/w780/f.jpg" alt="">`)
+	lacks(t, body, "Voir dans la Bibliothèque")
 	list := between(body, `<ul id="collection-films"`, `</ul>`)
 	at := -1
 	for _, want := range []string{

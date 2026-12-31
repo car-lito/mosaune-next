@@ -145,9 +145,6 @@ func (r *running) manualPage(w http.ResponseWriter, req *http.Request) {
 	if c.ByDate {
 		data.Heading = "Dans l’ordre de sortie"
 	}
-	if model.owned() > 0 {
-		data.Filter = "../bibliotheque?" + url.Values{"collection": {manualKind + ":" + id}}.Encode()
-	}
 	data.Shell = extension.NewShell(req, r.env.Services, c.Title+" · Films")
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
 	_ = collectionTemplate.Execute(w, data)

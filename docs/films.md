@@ -60,7 +60,7 @@ Code : `categories.go`. Genres, décennies, années et pays. Une catégorie est 
 
 ## Collections
 
-Code : `collections.go` (pages) et `hidden.go` (choix). Une seule structure, `collection`, sert aussi aux [manuelles](#collections-manuelles) : même grille, même page, mêmes cartes. Adresses `collections/auto/<identifiant>` pour les automatiques, `collections/<id>` pour les manuelles.
+Code : `collections.go` (pages), `hidden.go` (masquer, désactiver) et `collection_display.go` (films absents). Une seule structure, `collection`, sert aussi aux [manuelles](#collections-manuelles) : même grille, même page, mêmes cartes. Adresses `collections/auto/<identifiant>` pour les automatiques, `collections/<id>` pour les manuelles.
 
 - **Films d’une saga** : ceux que la source liste, plus ceux de la bibliothèque que leur fiche y rattache. Deux fichiers du même film comptent une fois.
 - **Présent** seulement avec une correspondance établie. **À vérifier** : un film de la bibliothèque porte ce titre sans être associé, qu’il reste à chercher ou que la recherche n’ait rien trouvé ; il n’est relié à rien pour autant. **À venir** : date de sortie future. Sans date, le film n’est dit ni absent ni à venir. **Absent** : tous les autres.
@@ -75,6 +75,15 @@ Les choix sont dans les données de **Films** (`collections-auto.json`), pas dan
 - Une révision par collection et une pour l’interrupteur, vérifiées sous le verrou qui couvre l’écriture. Une page périmée est refusée. Un masquage en cours est refusé aussi si l’interrupteur a changé entre-temps, même remis dans le même état.
 - Le formulaire envoie l’état voulu, pas « l’inverse » : envoyé deux fois, il ne change pas deux fois. Le nom gardé vient du serveur.
 - **Fichier illisible** : jamais écrasé. Les collections automatiques et leurs demandes sont suspendues, avec un message, car une collection masquée pourrait sinon réapparaître.
+
+### Films absents
+
+« Masquer les absents (3) », sur la page d’une collection automatique, retire les films **Absent** de la grille ; « Afficher les absents (3) » les remet. Présents, à vérifier, à venir et sans date restent, et les nombres sous le titre ne changent pas. Sans film absent, pas de bouton ; le choix est gardé.
+
+- **Un choix par collection**, commun à tous les appareils, dans `collections-affichage.json`, par identifiant qualifié (`tmdb:123`) sous `shared`. Des choix par compte se rangeront à côté. Le fichier est à part de `collections-auto.json`, qu’une version antérieure réécrit en entier : un retour arrière ne perd donc rien.
+- **Révision** propre à ce choix, vérifiée sous le verrou qui couvre l’écriture ; le formulaire envoie l’état voulu. Demander l’état déjà en place n’écrit rien. Refusé si la collection est masquée entre-temps.
+- **Fichier illisible** : jamais écrasé. Tous les films sont montrés, les collections aussi ; Paramètres › Films le dit.
+- **Sur place** : la page garde ses éléments, sa position et le lecteur. Les cartes masquées ne sont pas envoyées, donc leurs affiches ne sont pas demandées.
 
 ## Collections manuelles
 
