@@ -77,8 +77,9 @@ type running struct {
 	options savedOptions // also under mu (options.go)
 	broken  bool         // reglages.json unreadable: kept as it is
 
-	lists listStore // lists of films in cinemas (lists.go)
-	sagas sagaStore // sagas of the library (collections.go)
+	lists listStore   // lists of films in cinemas (lists.go)
+	sagas sagaStore   // sagas of the library (collections.go)
+	asks  pictureAsks // for the pictures of a saga (collection_pictures.go)
 
 	// failed: the pass in progress could not have what it asked of TMDB.
 	failed atomic.Bool

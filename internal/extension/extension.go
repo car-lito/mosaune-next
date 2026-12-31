@@ -254,6 +254,16 @@ type Services interface {
 	// is of use: a source checks it before each call it makes for one. False
 	// without an owner. It must not be called from Start.
 	CollectionWanted(kind, id string) bool
+	// CollectionTitle is the title the user gave to a collection, "" without
+	// one (CollectionNamer). It must not be called from Start.
+	CollectionTitle(kind, id string) string
+	// CollectionPictures asks the source of a collection for the pictures it
+	// offers (CollectionIllustrator), every one checked. It may wait for the
+	// network. ErrNoPictures without such a source.
+	CollectionPictures(ctx context.Context, kind, id string) (CollectionPictures, error)
+	// CollectionPicture is the path of one of them, "" when its source is not
+	// running. It answers at once.
+	CollectionPicture(kind, id, name string, wide bool) string
 	// Sources lists the running Searchers, for the search filters.
 	Sources() []Source
 }

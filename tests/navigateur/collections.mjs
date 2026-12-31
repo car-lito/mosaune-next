@@ -1,7 +1,7 @@
 // Collections automatiques, dans un vrai navigateur : le vrai programme,
 // Films et TMDB sans clé, sur des fiches synthétiques déjà enregistrées.
 // Rien ne peut donc être demandé à TMDB. Onglet, page d’une saga, filtre,
-// masquage, réglage global, petit écran, sans script.
+// masquage, fenêtre Modifier, réglage global, petit écran, sans script.
 //
 //   node tests/navigateur/collections.mjs [navigateur]
 //
@@ -82,7 +82,10 @@ try {
     { ...film(13, "Le Commandant", "2009-05-05"), poster_path: "/absent.jpg" }, film(12, "La Route du nord", "2006-05-05"), film(11, "L’Archipel", "2003-05-05")] });
   ecrire(join(tmdb, "collections", "c502.json"), { format: 1, fetched: maintenant, id: 502, title: NOMS[502], complete: true, films: [film(21, "Horizon perdu", "1999-05-05"), film(22, "Horizon trouvé", "2002-05-05")] });
   const PIXEL = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==", "base64");
-  for (const n of ["w342-saga.jpg", "w342-film.jpg", "w342-absent.jpg", "w780-fond.jpg"]) writeFileSync(join(tmdb, "affiches", n), PIXEL);
+  // Images proposées, déjà reçues ; la grande p2 ne peut pas l’être.
+  mkdirSync(join(tmdb, "collections-images"));
+  ecrire(join(tmdb, "collections-images", "c501.json"), { format: 1, fetched: maintenant, id: 501, posters: [{ file_path: "/p1.jpg", iso_639_1: "fr" }, { file_path: "/p2.jpg" }], backdrops: [{ file_path: "/b1.jpg" }] });
+  for (const n of ["w185-p1.jpg", "w185-p2.jpg", "w342-p1.jpg", "w300-b1.jpg", "w780-b1.jpg", "w342-saga.jpg", "w342-film.jpg", "w342-absent.jpg", "w780-fond.jpg"]) writeFileSync(join(tmdb, "affiches", n), PIXEL);
   await lancer();
 
   const ouvert = await ouvrir("Collections", process.argv[2]);
@@ -189,13 +192,139 @@ try {
   await page.aller(`${base}/x/films/bibliotheque?collection=${encodeURIComponent("Chroniques de Vey")}`);
   page.verifier((await page.eval(`document.querySelectorAll("#films > li").length`)) === 4, "ancienne adresse par nom : comprise");
 
+  // Fenêtre Modifier : textes et images, sans jamais perdre la saisie.
+  const FENETRE = `document.querySelector("#modifier").matches(":popover-open")`;
+  const onglet = (nom) => `[...document.querySelectorAll("#modifier [role=tab]")].find((b) => b.textContent === "${nom}")`;
+  const val = (q, quoi = "value") => page.eval(`document.querySelector(${JSON.stringify(q)})?.${quoi}`);
+  const taper = async (q, texte) => {
+    await page.eval(`(document.querySelector("${q}").focus(), document.querySelector("${q}").select(), true)`);
+    if (texte) await page.saisir(texte);
+    else await page.touche("Backspace");
+  };
+  const fichier = async (q, chemin) => {
+    const { root } = await page.envoyer("DOM.getDocument");
+    const { nodeId } = await page.envoyer("DOM.querySelector", { nodeId: root.nodeId, selector: q });
+    await page.envoyer("DOM.setFileInputFiles", { nodeId, files: [chemin] });
+  };
+  const listes = `performance.getEntriesByType("resource").filter((r) => r.name.includes("/images/")).map((r) => r.name.split("/").pop()).join()`;
+  const image = join(dossier, "image.png");
+  writeFileSync(image, PIXEL);
+
+  await page.aller(base + VEY);
+  await page.eval(`(window.__doc = 1, true)`);
+  await page.cliquer(`document.querySelector('[popovertarget="modifier"]')`);
+  await page.jusqua(FENETRE, "fenêtre Modifier ouverte");
+  page.verifier((await page.eval(`[...document.querySelectorAll("#modifier [role=tab]")].map((b) => b.textContent).join()`)) === "Général,Affiche,Fond,Visibilité" && (await page.eval(`!!document.querySelector("#absents button") && !document.querySelector("#modifier #absents")`)), "quatre onglets ; les absents restent sur la grille");
+  await attendre(200);
+  page.verifier((await page.eval(listes)) === "", "aucune image demandée avant d’ouvrir un onglet");
+  await taper("#titre", "Mes chroniques");
+  await taper("#description", "");
+  await page.cliquer(onglet("Affiche"));
+  await page.jusqua(`document.querySelectorAll("#images-affiche input").length > 2`, "affiches proposées");
+  page.verifier(await page.eval(`document.querySelector("#images-affiche label").textContent.trim() === "Automatique (TMDB)" && document.querySelector("#images-affiche label img").naturalWidth > 0 && document.querySelector('#images-affiche input[value="auto"]').checked`), "Automatique (TMDB), avec sa vignette");
+  await fichier("#fichier-affiche", image);
+  await page.jusqua(`!document.querySelector("#apercu-affiche").hidden && !document.querySelector("#apercu-affiche canvas").hidden && !document.querySelector("#images-affiche input:checked")`, "fichier choisi : aperçu à côté, plus rien de coché");
+  await page.cliquer(`document.querySelector('#images-affiche input[value="source:p1.jpg"]')`);
+  page.verifier(await page.eval(`document.querySelector("#fichier-affiche").files.length === 0 && document.querySelector("#apercu-affiche canvas").hidden && document.querySelector("#apercu-affiche img").src.endsWith("p1.jpg") && !document.querySelector("#apercu-affiche img").hidden`), "image proposée : aperçu, fichier oublié");
+  await capture("modifier-affiche-1280");
+  await page.cliquer(onglet("Fond"));
+  await page.jusqua(`document.querySelectorAll("#images-fond input").length > 1`, "fonds proposés");
+  await page.cliquer(`document.querySelector('#images-fond input[value="source:b1.jpg"]')`);
+  await page.cliquer(onglet("Général"));
+  page.verifier((await val("#titre")) === "Mes chroniques" && (await val("#description")) === "", "saisie gardée d’un onglet à l’autre");
+  await page.cliquer(onglet("Affiche"));
+  page.verifier((await page.eval(`document.querySelector("#images-affiche input:checked").value`)) === "source:p1.jpg", "choix gardé d’un onglet à l’autre");
+  await page.cliquer(`document.querySelector("#utiliser-affiche")`);
+  await page.jusqua(`document.querySelector("#choix-affiche [name=revision]").value === "1" && ${MONTREE}`, "affiche enregistrée");
+  page.verifier(await page.eval(`window.__doc === 1 && ${FENETRE} && !document.querySelector("#onglet-affiche").hidden && document.querySelector("#apercu-affiche").hidden && document.querySelector(".mosaune-fiche-affiche img").src.endsWith("/w342/p1.jpg")`), "fenêtre et onglet gardés, affiche changée derrière");
+  page.verifier((await val("#titre")) === "Mes chroniques" && (await val("#description")) === "" && (await page.eval(`document.querySelector("#images-fond input:checked").value`)) === "source:b1.jpg" && (await val("h1", "textContent")) === "Chroniques de Vey", "textes et fond en attente gardés, pas enregistrés");
+  await page.cliquer(onglet("Fond"));
+  await page.cliquer(`document.querySelector("#utiliser-fond")`);
+  await page.jusqua(`document.querySelector(".mosaune-fiche-fond img").src.endsWith("/w780/b1.jpg") && ${MONTREE}`, "fond enregistré");
+  page.verifier((await page.eval(listes)) === "affiche,fond", "chaque liste lue une fois", await page.eval(listes));
+  await page.cliquer(onglet("Général"));
+  await page.cliquer(`document.querySelector("#enregistrer-textes")`);
+  await page.jusqua(`document.querySelector("main h1").textContent === "Mes chroniques" && ${MONTREE}`, "textes enregistrés");
+  page.verifier(await page.eval(`${FENETRE} && !document.querySelector("#collection-description") && document.querySelector("#textes").textContent.includes("Sur TMDB : Chroniques de Vey") && document.querySelector("#textes").textContent.includes("ne montrer aucune description") && !document.querySelector('#textes [data-mosaune-si="propre"]').hidden`), "description vide voulue, titre de TMDB rappelé, rien en attente");
+  await capture("modifier-general-1280");
+
+  // Deux pages ouvertes : la saisie de la seconde reste, l’autre est montrée.
+  await taper("#titre", "Ma saisie");
+  const autre = await fetch(`${base}${VEY}/textes`, { method: "POST", redirect: "manual", body: new URLSearchParams({ revision: "1", titre: "Ailleurs", "titre-vu": "Mes chroniques", "titre-repris": "", tri: "", "tri-vu": "", "tri-repris": "", description: "", "description-vu": "", "description-repris": "" }) });
+  page.verifier(autre.status === 303, "titre changé ailleurs", autre.status);
+  await page.cliquer(`document.querySelector("#enregistrer-textes")`);
+  await page.jusqua(`document.querySelector("#textes")?.textContent.includes("Enregistré entre-temps") && ${MONTREE}`, "titre changé ailleurs : refus");
+  page.verifier((await val("#titre")) === "Ma saisie" && (await val("#textes", "textContent")).includes("Ailleurs"), "saisie gardée, l’autre titre montré");
+  if (!(await page.eval(FENETRE))) await page.cliquer(`document.querySelector('[popovertarget="modifier"]')`);
+  await taper("#titre", "Mes chroniques");
+  await page.cliquer(`document.querySelector("#enregistrer-textes")`);
+  await page.jusqua(`document.querySelector("main h1")?.textContent === "Mes chroniques" && ${MONTREE}`, "enregistré après vérification");
+
+  // Le titre choisi, partout.
+  await page.aller(`${base}/x/films/bibliotheque?collection=tmdb:501`);
+  page.verifier(await page.eval(`document.querySelector("#puce-collection").textContent.includes("Mes chroniques") && document.querySelector('#filtre-collection option[value="tmdb:501"]').textContent.includes("Mes chroniques")`), "titre choisi : filtre");
+  await page.aller(`${base}/x/films/fiche/${films.find((f) => f.year === 2003).id}`);
+  await page.jusqua(`document.querySelector("#tmdb-collection a")?.textContent.includes("Mes chroniques")`, "titre choisi : fiche d’un film");
+  page.verifier(!(await val("main", "textContent")).includes("Chroniques de Vey"), "titre choisi : l’ancien n’y est plus");
+
+  // Une image qui ne vient plus : l’automatique la remplace, le choix reste.
+  await page.aller(base + VEY);
+  await page.cliquer(`document.querySelector('[popovertarget="modifier"]')`);
+  await page.cliquer(onglet("Affiche"));
+  await page.jusqua(`!!document.querySelector('#images-affiche input[value="source:p2.jpg"]')`, "affiches proposées de nouveau");
+  await page.cliquer(`document.querySelector('#images-affiche input[value="source:p2.jpg"]')`);
+  await page.cliquer(`document.querySelector("#utiliser-affiche")`);
+  await page.jusqua(`document.querySelector("#choix-affiche [name=revision]").value === "2" && document.querySelector(".mosaune-fiche-affiche img").src.endsWith("/saga.jpg") && document.querySelector(".mosaune-fiche-affiche img").naturalWidth > 0`, "image indisponible : l’automatique la remplace");
+  page.verifier(await page.eval(`getComputedStyle(document.querySelector("#onglet-affiche .mosaune-si-repli")).display !== "none" && getComputedStyle(document.querySelector("#onglet-fond .mosaune-si-repli")).display === "none"`), "image indisponible : dit dans la fenêtre, sans erreur ailleurs");
+  await capture("modifier-repli-1280");
+  await page.aller(`${base}/x/films/collections`);
+  await page.jusqua(`document.querySelector('a[href$="tmdb:501"] img').src.endsWith("/saga.jpg") && document.querySelector('a[href$="tmdb:501"] img').naturalWidth > 0`, "image indisponible : repli aussi sur les cartes");
+
+  // Liste impossible à lire : le reste marche, et elle se redemande.
+  await page.envoyer("Network.enable");
+  await page.envoyer("Network.setBlockedURLs", { urls: ["*/images/fond"] });
+  await page.aller(base + VEY);
+  await page.cliquer(`document.querySelector('[popovertarget="modifier"]')`);
+  await page.cliquer(onglet("Fond"));
+  await page.jusqua(`document.querySelector("#images-fond button")?.textContent === "Réessayer"`, "liste injoignable : dit, sans bloquer");
+  await page.envoyer("Network.setBlockedURLs", { urls: [] });
+  await page.cliquer(`document.querySelector("#images-fond button")`);
+  await page.jusqua(`document.querySelectorAll("#images-fond input").length > 1`, "liste redemandée");
+  // Une image de l’appareil, puis tout revient à TMDB.
+  await page.cliquer(onglet("Affiche"));
+  await fichier("#fichier-affiche", image);
+  await page.jusqua(`!document.querySelector("#apercu-affiche canvas").hidden`, "aperçu du fichier");
+  await page.cliquer(`document.querySelector("#utiliser-affiche")`);
+  await page.jusqua(`document.querySelector(".mosaune-fiche-affiche img").src.includes("tmdb:501/image/") && document.querySelector(".mosaune-fiche-affiche img").naturalWidth === 1 && document.querySelector("#fichier-affiche").files.length === 0`, "image de l’appareil enregistrée");
+  for (const [largeur, haut] of [[390, 844], [320, 640]]) {
+    await ecran(largeur, haut);
+    for (const [nom, bouton] of [["Général", "#enregistrer-textes"], ["Affiche", "#utiliser-affiche"], ["Fond", "#utiliser-fond"], ["Visibilité", "#masquer button"]]) {
+      await page.cliquer(onglet(nom));
+      await attendre(100);
+      page.verifier(await page.eval(`(() => { const f = document.querySelector("#modifier"), r = f.getBoundingClientRect(), b = document.querySelector("${bouton}").getBoundingClientRect(); const larges = [...f.querySelectorAll("*")].filter((e) => e.getClientRects().length && !e.closest(".mosaune-onglets-liste") && e.getBoundingClientRect().right > r.right + 1); return larges.length === 0 && r.right <= innerWidth && b.top >= r.top && b.bottom <= r.bottom + 1; })()`), `${largeur} px, ${nom} : rien ne dépasse, le bouton reste visible`);
+      if (largeur === 390) await capture(`modifier-${bouton.slice(1).split(" ")[0]}-390`);
+    }
+  }
+  await ecran(1280, 1100);
+  for (const [nom, sorte] of [["Affiche", "affiche"], ["Fond", "fond"]]) {
+    await page.cliquer(onglet(nom));
+    await page.jusqua(`!!document.querySelector('#images-${sorte} input[value="auto"]')`, `${nom} : choix`);
+    await page.cliquer(`document.querySelector('#images-${sorte} input[value="auto"]')`);
+    await page.cliquer(`document.querySelector("#utiliser-${sorte}")`);
+    await page.jusqua(`document.querySelector("#choix-${sorte} figcaption").textContent.includes("automatique") && ${MONTREE}`, `${nom} : automatique de nouveau`);
+  }
+  await page.cliquer(onglet("Général"));
+  await page.cliquer(`document.querySelector("#textes-origine button")`);
+  await page.jusqua(`document.querySelector("main h1").textContent === "Chroniques de Vey" && !!document.querySelector("#collection-description") && !document.querySelector("#textes-origine") && ${MONTREE}`, "textes de TMDB rendus");
+
   // Masquer depuis le menu, au clavier.
   await page.aller(base + VEY);
   await page.eval(`(window.__doc = 1, document.querySelector('[popovertarget="modifier"]').focus(), true)`);
   await page.touche("Enter");
   await page.jusqua(`document.querySelector("#modifier").matches(":popover-open")`, "menu de la collection ouvert");
   await capture("saga-menu-1280");
-  await page.cliquer(`document.querySelector('#modifier button[type="submit"]')`);
+  await page.cliquer(onglet("Visibilité"));
+  await page.cliquer(`document.querySelector("#masquer button")`);
   await arrive("/x/films/collections", "Films");
   page.verifier(await page.eval(`window.__doc === 1 && !document.querySelector('a[href$="tmdb:501"]') && document.body.textContent.includes("Collection masquée.")`), "masquée : partie de l’onglet, annoncé");
   await page.aller(`${base}/x/films/bibliotheque`);
@@ -277,9 +406,19 @@ try {
   await ouvrirSaga("#collection-films");
   await page.cliquer(`document.querySelector("#absents button")`);
   await page.jusqua(`document.readyState === "complete" && location.pathname === "${VEY}" && document.querySelector("#absents button")?.textContent === "Afficher les absents (1)"`, "sans script : absents masqués");
-  await page.cliquer(`document.querySelector('[popovertarget="modifier"]')`);
-  await page.jusqua(`document.querySelector("#modifier").matches(":popover-open")`, "sans script : fenêtre ouverte");
-  await page.cliquer(`document.querySelector('#modifier button[type="submit"]')`);
+  const ouvrirFenetre = async () => {
+    await page.cliquer(`document.querySelector('[popovertarget="modifier"]')`);
+    await page.jusqua(FENETRE, "sans script : fenêtre ouverte");
+  };
+  await ouvrirFenetre();
+  await page.cliquer(`document.querySelector("#images-affiche a")`);
+  await page.jusqua(`location.search === "?images=1" && document.readyState === "complete" && !!document.querySelector('#images-affiche input[value="source:p1.jpg"]')`, "sans script : images à choisir dans la page");
+  await ouvrirFenetre();
+  await page.cliquer(`document.querySelector('#images-affiche input[value="source:p1.jpg"]')`);
+  await page.cliquer(`document.querySelector("#utiliser-affiche")`);
+  await page.jusqua(`document.readyState === "complete" && document.querySelector(".mosaune-fiche-affiche img")?.src.endsWith("/w342/p1.jpg")`, "sans script : affiche choisie");
+  await ouvrirFenetre();
+  await page.cliquer(`document.querySelector("#masquer button")`);
   await page.jusqua(`location.pathname === "/x/films/collections" && document.querySelector("#message")?.textContent.includes("Collection masquée")`, "sans script : masquée");
   await ouvrirSaga("#collection-etat button");
   await page.cliquer(`document.querySelector("#collection-etat button")`);

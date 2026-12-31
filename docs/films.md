@@ -60,7 +60,7 @@ Code : `categories.go`. Genres, décennies, années et pays. Une catégorie est 
 
 ## Collections
 
-Code : `collections.go` (pages), `hidden.go` (masquer, désactiver) et `collection_display.go` (films absents). Une seule structure, `collection`, sert aussi aux [manuelles](#collections-manuelles) : même grille, même page, mêmes cartes. Adresses `collections/auto/<identifiant>` pour les automatiques, `collections/<id>` pour les manuelles.
+Code : `collections.go` (pages), `hidden.go` (masquer, désactiver), `collection_display.go` (films absents, fichier des choix) et `collection_custom.go` (textes et images). Une seule structure, `collection`, sert aussi aux [manuelles](#collections-manuelles) : même grille, même page, mêmes cartes. Adresses `collections/auto/<identifiant>` pour les automatiques, `collections/<id>` pour les manuelles.
 
 - **Films d’une saga** : ceux que la source liste, plus ceux de la bibliothèque que leur fiche y rattache. Deux fichiers du même film comptent une fois.
 - **Présent** seulement avec une correspondance établie. **À vérifier** : un film de la bibliothèque porte ce titre sans être associé, qu’il reste à chercher ou que la recherche n’ait rien trouvé ; il n’est relié à rien pour autant. **À venir** : date de sortie future. Sans date, le film n’est dit ni absent ni à venir. **Absent** : tous les autres.
@@ -82,8 +82,20 @@ Les choix sont dans les données de **Films** (`collections-auto.json`), pas dan
 
 - **Un choix par collection**, commun à tous les appareils, dans `collections-affichage.json`, par identifiant qualifié (`tmdb:123`) sous `shared`. Des choix par compte se rangeront à côté. Le fichier est à part de `collections-auto.json`, qu’une version antérieure réécrit en entier : un retour arrière ne perd donc rien.
 - **Révision** propre à ce choix, vérifiée sous le verrou qui couvre l’écriture ; le formulaire envoie l’état voulu. Demander l’état déjà en place n’écrit rien. Refusé si la collection est masquée entre-temps.
-- **Fichier illisible** : jamais écrasé. Tous les films sont montrés, les collections aussi ; Paramètres › Films le dit.
+- **Fichier illisible** : jamais écrasé. Les collections sont montrées telles que la source les donne, avec tous leurs films ; Paramètres › Films le dit. Un bloc présent doit être complet : `absent` sans `hidden` vrai ou faux rend le fichier illisible.
 - **Sur place** : la page garde ses éléments, sa position et le lecteur. Les cartes masquées ne sont pas envoyées, donc leurs affiches ne sont pas demandées.
+
+### Personnaliser une collection automatique
+
+« Modifier », sur sa page, ouvre une fenêtre à quatre onglets : Général (titre, titre pour le tri, description), Affiche, Fond et Visibilité. Chaque onglet s’enregistre seul ; la saisie des autres reste, et la fenêtre aussi.
+
+- **Seul ce qui a changé est gardé**, dans `collections-affichage.json`, à côté des films absents : `texts`, `poster` et `backdrop`, chacun avec sa révision. Une écriture garde les autres blocs. Le reste suit la source, y compris ses corrections.
+- **Description** : absente du fichier, elle suit la source ; `""`, l’utilisateur n’en veut aucune. Remettre le texte de la source la fait suivre de nouveau. « Revenir aux textes de TMDB » le fait pour les trois.
+- **Titre choisi** : partout, y compris les filtres, le tri, les collections masquées et la fiche d’un film, écrite par TMDB (`Services.CollectionTitle`). Les adresses par ancien nom restent comprises.
+- **Images** : « Automatique (TMDB) » suit la source. Une image proposée par la source (vérifiée dans sa liste à l’enregistrement), celle d’un film présent ou un fichier est un choix : il ne change plus tout seul. Un film déplacé est suivi.
+- **Image indisponible** : l’automatique la remplace et la fenêtre le dit ; le choix reste. Elle revient avec le film, la source ou le réseau.
+- **Fichiers envoyés** : mêmes règles que ceux des [manuelles](#images-envoyées), dans `collections-auto/images/`, un dossier que la 0.16.1 ne nettoie pas. Rien n’y est effacé si `collections-affichage.json` est illisible.
+- **Coût** : aucune demande de plus pour montrer une collection. La liste des images se charge à l’ouverture de l’onglet ([TMDB](tmdb.md#sagas)).
 
 ## Collections manuelles
 
@@ -124,6 +136,8 @@ Bibliothèque de 3 000 films, sur un PC de développement, pas sur un Raspberry 
 ## Contrat avec la source
 
 `extension.Collector` : `Collections` (résumés, pour les identifiants demandés) et `Collection` (une, avec description et fond), sans réseau. Le noyau n’interroge une source que sur ses propres identifiants, vérifie titres, adresses et présence ; un film refusé rend la collection incomplète (`Complete`), donc sans total. `extension.CollectionOwner` : l’extension propriétaire dit par `CollectionWanted` si une collection est utile. La source consulte `Services.CollectionWanted` avant **chaque** demande, et de nouveau juste avant l’envoi ; sans propriétaire, la réponse est non.
+
+Deux ajouts facultatifs. `extension.CollectionIllustrator`, pour la source : `CollectionPictures` donne les images à choisir (elle peut attendre le réseau) et `CollectionPicture` l’adresse de l’une d’elles, de mémoire. `extension.CollectionNamer`, pour le propriétaire : `CollectionTitle`, le titre choisi par l’utilisateur. Une extension qui ne les a pas marche comme avant : aucune image proposée, titre de la source.
 
 `extension.Lister` : `Lists`, les listes de cinéma que la source garde déjà, demandées par `Services.Lists`. `Generation` change quand une liste montrée doit disparaître aussitôt (autre région, autre clé). Chaque film d’une liste garde son titre et sa page extérieure ; `Local` donne la page du film du serveur au moment de la réponse. Films n’ouvre ce lien que si l’identifiant actuel du fichier ne le contredit pas. Les saisons lisent des thèmes communs (`Facts.Themes`), pas les mots-clés ni les numéros d’une source.
 

@@ -9,17 +9,22 @@
 // - data-mosaune-genere : ajouté par un script, absent du serveur : gardé ;
 // - data-mosaune-garder : contenu et attributs laissés tels quels ;
 // - data-mosaune-suite : toujours remplacé (interface.js) ;
+// - form[data-mosaune-brouillon] : de même ; sa saisie y revient
+//   (brouillon.js) ;
+// Un onglet garde son état (interface.js), un champ de fichier son fichier.
 // Un <details> ouvert le reste. Après l’accord, un <select> reçoit
 // l’événement « mosaune:accorde ».
 
 // Posés par les scripts, le serveur ne les envoie pas toujours.
 const LAISSES = new Set(["id", "tabindex", "aria-hidden", "aria-busy", "open", "style", "data-mosaune-equipee", "data-mosaune-onglets"]);
 
+const ONGLET = new Set(["role", "hidden", "aria-labelledby"]);
+
 const genere = (n) => n.nodeType === Node.ELEMENT_NODE && n.hasAttribute("data-mosaune-genere");
 
 function cle(n) {
   if (n.nodeType !== Node.ELEMENT_NODE) return `#${n.nodeType}`;
-  if (n.dataset?.mosauneSuite !== undefined) return n; // jamais la même
+  if (n.dataset?.mosauneSuite !== undefined || (n.tagName === "FORM" && n.dataset.mosauneBrouillon !== undefined)) return n; // jamais la même
   if (n.id) return `${n.tagName}#${n.id}`;
   if (n.tagName === "LI") {
     const lien = n.querySelector("a[href]");
@@ -45,7 +50,8 @@ function retirer(n) {
 export function accorder(ancien, neuf) {
   if (ancien.hasAttribute("data-mosaune-garder")) return;
   for (const { name, value } of neuf.attributes) if (ancien.getAttribute(name) !== value) ancien.setAttribute(name, value);
-  for (const { name } of [...ancien.attributes]) if (!neuf.hasAttribute(name) && !LAISSES.has(name)) ancien.removeAttribute(name);
+  const onglet = ancien.getAttribute("role") === "tabpanel" && !neuf.hasAttribute("role");
+  for (const { name } of [...ancien.attributes]) if (!neuf.hasAttribute(name) && !LAISSES.has(name) && !(onglet && ONGLET.has(name))) ancien.removeAttribute(name);
   enfants(ancien, neuf);
   if (ancien instanceof HTMLSelectElement) {
     const choix = [...ancien.options].findIndex((o) => o.hasAttribute("selected"));
@@ -53,7 +59,7 @@ export function accorder(ancien, neuf) {
     ancien.dispatchEvent(new CustomEvent("mosaune:accorde"));
   } else if (ancien instanceof HTMLInputElement) {
     if (ancien.type === "checkbox" || ancien.type === "radio") ancien.checked = neuf.hasAttribute("checked");
-    else if (ancien !== document.activeElement) ancien.value = neuf.getAttribute("value") || "";
+    else if (ancien.type !== "file" && ancien !== document.activeElement) ancien.value = neuf.getAttribute("value") || "";
   }
 }
 

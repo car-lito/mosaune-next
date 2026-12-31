@@ -9,6 +9,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"testing/fstest"
 	"time"
@@ -212,13 +213,34 @@ func (p player) Collection(_ context.Context, _, id string) (extension.Collectio
 	c, ok := testCollections[id]
 	return c, ok
 }
-func (player) CollectionWanted(string, string) bool { panic("asked by a source only") }
+func (player) CollectionWanted(string, string) bool  { panic("asked by a source only") }
+func (player) CollectionTitle(string, string) string { panic("asked by a source only") }
+
+func (player) CollectionPictures(_ context.Context, _, id string) (extension.CollectionPictures, error) {
+	testPictureCalls.Add(1)
+	p, ok := testPictures[id]
+	if !ok {
+		return p, extension.ErrNoPictures
+	}
+	return p, nil
+}
+func (player) CollectionPicture(_, id, name string, wide bool) string {
+	if _, ok := testPictures[id]; !ok {
+		return ""
+	}
+	if wide {
+		return "/x/tmdb/affiche/w780/" + name
+	}
+	return "/x/tmdb/affiche/w342/" + name
+}
 
 var (
-	testCollections map[string]extension.Collection
-	testLists       []extension.List
-	testFacts       map[string]extension.Facts
-	testSuggested   []extension.Result
+	testCollections  map[string]extension.Collection
+	testPictures     map[string]extension.CollectionPictures
+	testPictureCalls atomic.Int64
+	testLists        []extension.List
+	testFacts        map[string]extension.Facts
+	testSuggested    []extension.Result
 )
 
 // Portraits: a person has one when their number is even.

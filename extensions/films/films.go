@@ -102,6 +102,7 @@ func (f films) Start(env extension.Env) (extension.Running, error) {
 	r.added, r.before, r.seen = added.Films, added.Before, added.Seen
 	r.loadAuto()
 	r.loadDisplay()
+	r.sweepAutoPictures()
 	r.loadManual()
 	r.mux.HandleFunc("GET /{$}", r.discover)
 	r.mux.HandleFunc("GET /bibliotheque", r.library)
@@ -134,6 +135,9 @@ func (f films) Start(env extension.Env) (extension.Running, error) {
 	r.mux.HandleFunc("POST /collections/auto/{ref}/masquer", r.hideAuto)
 	r.mux.HandleFunc("POST /collections/auto/{ref}/afficher", r.showAuto)
 	r.mux.HandleFunc("POST /collections/auto/{ref}/absents", r.setAbsents)
+	r.mux.HandleFunc("POST /collections/auto/{ref}/{action}", r.customAuto)
+	r.mux.HandleFunc("GET /collections/auto/{ref}/image/{name}", r.serveAutoPicture)
+	r.mux.HandleFunc("GET /collections/auto/{ref}/images/{kind}", r.autoPictures)
 	r.mux.HandleFunc("GET /reglages", r.settings)
 	r.mux.HandleFunc("POST /reglages/collections", r.switchAuto)
 	r.mux.HandleFunc("POST /reglages/afficher", r.showHidden)
@@ -142,7 +146,9 @@ func (f films) Start(env extension.Env) (extension.Running, error) {
 	}
 	r.mux.HandleFunc("GET /collections/auto/{ref}/masquer", up)
 	r.mux.HandleFunc("GET /collections/auto/{ref}/afficher", up)
-	r.mux.HandleFunc("GET /collections/auto/{ref}/absents", up)
+	for _, form := range []string{"absents", "textes", "textes-origine", "affiche", "fond"} {
+		r.mux.HandleFunc("GET /collections/auto/{ref}/"+form, up)
+	}
 	toSettings := func(w http.ResponseWriter, _ *http.Request) { seeOther(w, "../reglages") }
 	r.mux.HandleFunc("GET /reglages/collections", toSettings)
 	r.mux.HandleFunc("GET /reglages/afficher", toSettings)
@@ -213,6 +219,9 @@ func (r *running) settle(found []Film, base map[string]addedFilm, now time.Time,
 	r.manual.writing.Lock()
 	err := r.relink(moved)
 	r.manual.writing.Unlock()
+	if e := r.followDisplay(moved); e != nil && (err == nil || errors.Is(err, errManualLater)) {
+		err = e // found again from the same state at the next scan
+	}
 	if err != nil {
 		r.env.Log.Printf("collections : films déplacés à suivre plus tard : %v", err)
 	}

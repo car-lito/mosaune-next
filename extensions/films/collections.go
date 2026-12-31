@@ -26,6 +26,12 @@ type collection struct {
 	Image, Backdrop  string
 	Members          []member
 	Total            int // films released, 0 when not known
+
+	// Of an automatic one: the source, whether it answered, and its texts
+	// under those of the user.
+	Source string
+	Known  bool
+	Theirs struct{ Title, Overview string }
 }
 
 const kindAuto = "auto"
@@ -80,11 +86,11 @@ func groupCollections(all []entry) map[string][]entry {
 // films of the library it gives to it (mine). f finds the films of the
 // library; the user's titles, years and posters are kept.
 func makeAuto(f *finder, ref string, c extension.Collection, known bool, mine []entry, today string) collection {
-	out := collection{Ref: ref, Kind: kindAuto, Title: c.Title, Overview: c.Overview, Image: c.Image, Backdrop: c.Backdrop}
+	out := collection{Ref: ref, Kind: kindAuto, Title: c.Title, Overview: c.Overview, Image: c.Image, Backdrop: c.Backdrop, Source: c.Source, Known: known}
 	if !known && len(mine) > 0 {
 		out.Title = mine[0].Facts.Collection
 	}
-	out.SortTitle = out.Title
+	out.customize(collectionDisplay{})
 	here := map[string]bool{} // films by ID, and by ID of the source: two files count once
 	add := func(e entry) {
 		if here[e.ID] || (e.Facts.ID != "" && here[e.Facts.ID]) {
@@ -145,18 +151,20 @@ func (r *running) autoCollections(ctx context.Context, all []entry) []collection
 	sort.Strings(ids)
 	known := r.env.Services.Collections(ctx, extension.KindFilm, ids)
 	f, today := &finder{h: &home{all: all}}, r.today()
+	shared, _ := r.display.all()
 	out := make([]collection, len(ids))
 	keys := make(map[string]string, len(ids))
 	for i, id := range ids {
 		c, ok := known[id]
 		out[i] = makeAuto(f, id, c, ok, groups[id], today)
+		out[i].customize(shared[id])
 		keys[id] = SortKey(out[i].SortTitle)
 	}
 	sort.SliceStable(out, func(i, j int) bool { return keys[out[i].Ref] < keys[out[j].Ref] })
 	return out
 }
 
-// picture is the image of the collection, or that of its first film here.
+// picture is the image the source gives to the collection, or that of its first film here.
 func (r *running) picture(ctx context.Context, c collection) string {
 	if c.Image != "" || r.env.Services == nil {
 		return c.Image
@@ -201,9 +209,11 @@ func (r *running) collections(w http.ResponseWriter, req *http.Request) {
 	groups := []collectionGroup{{ID: "sagas", Title: "Vos sagas"}, {ID: "seuls", Title: "Un seul film"}}
 	// Both come by title: they are merged as they are.
 	var first []titled
+	shared, _ := r.display.all()
 	if origin != originManual {
 		for _, c := range r.autoCollections(ctx, all) {
-			k := card{Title: c.Title, Href: "collections/auto/" + c.Ref, Image: r.picture(ctx, c), Date: c.Count(), Tint: teinte(c.Ref)}
+			img := r.posterOf(ctx, c, shared[c.Ref])
+			k := card{Title: c.Title, Href: "collections/auto/" + c.Ref, Image: img.Image, Fallback: img.Fallback, Date: c.Count(), Tint: teinte(c.Ref)}
 			if c.owned() < 2 {
 				groups[1].Cards = append(groups[1].Cards, k)
 				continue
@@ -289,7 +299,9 @@ type collectionView struct {
 	Revision, Tint   int
 	Manual           bool
 	C                collection
-	Image            string
+	Image, Fallback  string // the poster (shownPicture)
+	Behind           string // Fallback of the backdrop
+	Edit             *autoEdit
 	Facts            []string
 	Heading          string
 	Cards            []card
@@ -305,8 +317,11 @@ type absentsView struct {
 
 func (r *running) autoCollection(w http.ResponseWriter, req *http.Request) {
 	message := ""
-	if req.URL.Query().Get("etat") == "affichee" {
+	switch req.URL.Query().Get("etat") {
+	case "affichee":
 		message = "Collection affichée de nouveau."
+	case "textes", "affiche", "fond":
+		message = "Modifications enregistrées."
 	}
 	r.renderAuto(w, req, http.StatusOK, message, "")
 }
@@ -325,11 +340,14 @@ func (r *running) renderAuto(w http.ResponseWriter, req *http.Request, code int,
 	choices, ok := r.auto.choices()
 	data.Revision = choices.revisionOf(ref)
 	hidden, isHidden := choices.Hidden[ref]
+	shared, readable := r.display.all()
+	custom := shared[ref]
 	switch {
 	case !ok:
 		data.State = stateBroken
 	case isHidden:
 		data.State, data.C.Title = stateHidden, hidden.Name
+		data.C.customize(custom)
 	case !*choices.Enabled:
 		data.State = stateOff
 	default:
@@ -341,15 +359,20 @@ func (r *running) renderAuto(w http.ResponseWriter, req *http.Request, code int,
 			}
 			break
 		}
-		data.C, data.Image = c, r.picture(req.Context(), c)
+		poster, backdrop := r.posterOf(req.Context(), c, custom), r.backdropOf(req.Context(), c, custom)
+		data.C, data.Image, data.Fallback = c, poster.Image, poster.Fallback
+		data.C.Backdrop, data.Behind = backdrop.Image, backdrop.Fallback
+		data.Edit = r.autoEditView(req, c, custom, poster, backdrop, problem)
+		if !readable {
+			data.Edit.Problem = errDisplayBroken.Error()
+		}
 		data.Facts = c.facts()
 		if here, absents := c.withoutAbsents(); absents > 0 {
-			choice, readable := r.display.absents(ref)
-			data.Absents = &absentsView{Count: absents, Revision: choice.Revision, Hidden: choice.Hidden}
+			data.Absents = &absentsView{Count: absents, Revision: custom.Absent.revision(), Hidden: custom.Absent.hidden()}
 			if !readable {
 				data.Absents.Broken = errDisplayBroken.Error()
 			}
-			if choice.Hidden {
+			if data.Absents.Hidden {
 				c.Members = here
 			}
 		}
@@ -381,7 +404,10 @@ func (r *running) findAuto(ctx context.Context, ref string) (collection, bool) {
 	if !known && len(mine) == 0 {
 		return collection{}, false
 	}
-	return makeAuto(&finder{h: &home{all: all}}, ref, c, known, mine, r.today()), true
+	out := makeAuto(&finder{h: &home{all: all}}, ref, c, known, mine, r.today())
+	shared, _ := r.display.all()
+	out.customize(shared[ref])
+	return out, true
 }
 
 // facts are the short line under the title.
@@ -477,9 +503,12 @@ func revisionField(s string) (int, bool) {
 // logged and said without its details.
 func (r *running) autoCode(err error) (int, string) {
 	switch {
-	case errors.Is(err, errAutoOld), errors.Is(err, errAutoBroken), errors.Is(err, errDisplayBroken):
+	case errors.Is(err, errAutoOld), errors.Is(err, errAutoBroken), errors.Is(err, errDisplayBroken), errors.Is(err, errManualFilm), errors.Is(err, errPictureGone):
 		return http.StatusConflict, err.Error()
-	case errors.Is(err, errForm):
+	case errors.Is(err, errPictureBig):
+		return http.StatusRequestEntityTooLarge, err.Error()
+	case errors.Is(err, errForm), errors.Is(err, errManualTitle), errors.Is(err, errManualSort), errors.Is(err, errAutoOverview),
+		errors.Is(err, errPictureChoice), errors.Is(err, errPictureType), errors.Is(err, errPictureSize):
 		return http.StatusBadRequest, err.Error()
 	}
 	r.env.Log.Printf("collections automatiques : %v", err)
@@ -509,7 +538,7 @@ func (r *running) hideAuto(w http.ResponseWriter, req *http.Request) {
 		r.renderAuto(w, req, http.StatusNotFound, "", "")
 		return
 	} else {
-		err = r.hideCollection(ref, c.Title, revision, choices.Revision)
+		err = r.hideCollection(ref, c.Theirs.Title, revision, choices.Revision)
 	}
 	if err != nil {
 		code, text := r.autoCode(err)
@@ -548,8 +577,9 @@ func seeOther(w http.ResponseWriter, to string) {
 // ——— Paramètres › Films ———
 
 type hiddenRow struct {
-	Ref, Name, Image, Count string
-	Revision, Tint          int
+	Ref, Name, Count string
+	Image, Fallback  string
+	Revision, Tint   int
 }
 
 var settingsMessages = map[string]string{
@@ -582,7 +612,7 @@ func (r *running) renderSettings(w http.ResponseWriter, req *http.Request, code 
 	} else {
 		data.Hidden = r.hiddenRows(req.Context(), choices)
 	}
-	if _, ok := r.display.absents(""); !ok {
+	if _, ok := r.display.all(); !ok {
 		data.Display = errDisplayBroken.Error()
 	}
 	data.Shell = extension.NewShell(req, r.env.Services, "Films · Paramètres")
@@ -599,12 +629,19 @@ func (r *running) hiddenRows(ctx context.Context, s savedAuto) []hiddenRow {
 	ids := make([]string, 0, len(s.Hidden))
 	films := make(map[string]map[string]bool, len(s.Hidden))
 	first := map[string]string{}
+	shared, _ := r.display.all()
+	name := func(id string) string {
+		if own := shared[id].Texts.own().Title; own != "" {
+			return own
+		}
+		return s.Hidden[id].Name
+	}
 	for id := range s.Hidden {
 		ids = append(ids, id)
 		films[id] = map[string]bool{}
 	}
 	sort.Slice(ids, func(i, j int) bool {
-		a, b := SortKey(s.Hidden[ids[i]].Name), SortKey(s.Hidden[ids[j]].Name)
+		a, b := SortKey(name(ids[i])), SortKey(name(ids[j]))
 		if a != b {
 			return a < b
 		}
@@ -631,12 +668,15 @@ func (r *running) hiddenRows(ctx context.Context, s savedAuto) []hiddenRow {
 	out := make([]hiddenRow, len(ids))
 	for i, id := range ids {
 		h := s.Hidden[id]
-		row := hiddenRow{Ref: id, Name: h.Name, Image: known[id].Image, Revision: h.Revision, Tint: teinte(id), Count: "Aucun film dans la bibliothèque"}
+		row := hiddenRow{Ref: id, Name: name(id), Image: known[id].Image, Revision: h.Revision, Tint: teinte(id), Count: "Aucun film dans la bibliothèque"}
 		if n := len(films[id]); n > 0 {
 			row.Count = plural(n, "film", "films") + " dans la bibliothèque"
 			if row.Image == "" {
 				row.Image = r.env.Services.Image(ctx, extID+"/"+first[id])
 			}
+		}
+		if img, _ := r.chosenPicture(ctx, id, shared[id], false); img != "" && img != row.Image {
+			row.Image, row.Fallback = img, row.Image
 		}
 		if row.Name == "" {
 			row.Name = id
@@ -741,7 +781,7 @@ var collectionsTemplate = extension.Page("collections", funcs, cardTemplate+`
 {{- end}}
 {{- template "fin" .Shell}}`)
 
-var collectionTemplate = extension.Page("collection", funcs, cardTemplate+noticeTemplate+`
+var collectionTemplate = extension.Page("collection", funcs, cardTemplate+noticeTemplate+otherTemplate+autoEditTemplate+`
 {{- template "debut" .Shell}}
 {{- if .State}}
 <p class="mosaune-fil"><a href="{{.Up}}collections" data-icone="retour">Collections</a></p>
@@ -768,7 +808,7 @@ var collectionTemplate = extension.Page("collection", funcs, cardTemplate+notice
 </div>
 {{- else}}
 <article class="mosaune-fiche">
-<div class="mosaune-fiche-fond" aria-hidden="true">{{with .C.Backdrop}}<img src="{{.}}" alt="">{{end}}</div>
+<div class="mosaune-fiche-fond" aria-hidden="true">{{with .C.Backdrop}}<img src="{{.}}" alt=""{{with $.Behind}} data-mosaune-repli="{{.}}"{{end}}>{{end}}</div>
 <p class="mosaune-fil"><a href="{{.Up}}collections" data-icone="retour" data-mosaune-retour>Collections</a></p>
 {{- with .Message}}
 <p id="message" class="mosaune-alerte mosaune-fiche-avis" role="status" data-mosaune-notification="info" data-mosaune-retirer="etat">{{.}}</p>
@@ -777,7 +817,7 @@ var collectionTemplate = extension.Page("collection", funcs, cardTemplate+notice
 <p id="probleme" class="mosaune-alerte mosaune-fiche-avis" role="alert" data-mosaune-notification="erreur" data-mosaune-retirer="probleme"><strong>Problème :</strong> {{.}}</p>
 {{- end}}
 <div class="mosaune-fiche-affiche">
-<span class="mosaune-jaquette" data-teinte="{{.Tint}}" aria-hidden="true">{{if .Image}}<img src="{{.Image}}" alt="" width="342" height="513">{{else}}{{.C.Title}}{{end}}</span>
+<span class="mosaune-jaquette" data-teinte="{{.Tint}}" aria-hidden="true">{{if .Image}}<img src="{{.Image}}" alt="" width="342" height="513"{{with .Fallback}} data-mosaune-repli="{{.}}"{{end}}>{{else}}{{.C.Title}}{{end}}</span>
 </div>
 <div class="mosaune-fiche-corps">
 <h1 id="title">{{.C.Title}}</h1>
@@ -826,17 +866,7 @@ var collectionTemplate = extension.Page("collection", funcs, cardTemplate+notice
 </ul>
 </section>
 {{- if not .Manual}}
-<div id="modifier" class="mosaune-fenetre" popover aria-labelledby="modifier-titre">
-<div class="mosaune-fenetre-tete">
-<h2 id="modifier-titre" data-icone="modifier">Modifier la collection</h2>
-<button type="button" class="mosaune-fermer" data-icone="fermer" popovertarget="modifier" popovertargetaction="hide" aria-label="Fermer"></button>
-</div>
-<form method="post" action="{{.Up}}collections/auto/{{.Ref}}/masquer">
-<input type="hidden" name="revision" value="{{.Revision}}">
-<p>Masquée, elle disparaît de l’onglet Collections, des filtres et des fiches de ses films. Elle le reste, même si vous ajoutez d’autres films de la saga. Paramètres › Films permet de l’afficher de nouveau.</p>
-<p class="mosaune-fenetre-pied"><button type="submit" class="mosaune-bouton">Masquer cette collection</button></p>
-</form>
-</div>
+{{- template "modifier-auto" .}}
 {{- end}}
 {{- end}}
 {{- template "fin" .Shell}}`)
@@ -876,7 +906,7 @@ var settingsTemplate = extension.Page("reglages", funcs, noticeTemplate+`
 <ul id="masquees" class="mosaune-liste">
 {{- range .Hidden}}
 <li>
-<div class="mosaune-ligne-affiche"><span class="mosaune-jaquette" data-teinte="{{.Tint}}" aria-hidden="true">{{with .Image}}<img src="{{.}}" alt="" loading="lazy">{{end}}</span>
+<div class="mosaune-ligne-affiche"><span class="mosaune-jaquette" data-teinte="{{.Tint}}" aria-hidden="true">{{if .Image}}<img src="{{.Image}}" alt="" loading="lazy"{{with .Fallback}} data-mosaune-repli="{{.}}"{{end}}>{{end}}</span>
 <span><strong>{{.Name}}</strong><small class="mosaune-discret">{{.Count}}</small></span></div>
 <form method="post" action="{{$.Base}}/afficher">
 <input type="hidden" name="revision" value="{{.Revision}}">

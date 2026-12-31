@@ -42,6 +42,7 @@ type fakeTMDB struct {
 	byV3, byToken atomic.Int32
 	images        atomic.Int32
 	collections   atomic.Int32
+	pictures      atomic.Int32 // lists of the pictures of a saga
 	// sagas are the answers to /3/collection/<id>; "" for a failure.
 	sagas map[string]string
 	// hold, when set, blocks the next call until it is closed.
@@ -140,7 +141,15 @@ func (f *fakeTMDB) serve(w http.ResponseWriter, r *http.Request) {
 		}
 	default:
 		if id, ok := strings.CutPrefix(r.URL.Path, "/3/collection/"); ok {
-			f.collections.Add(1)
+			if strings.HasSuffix(id, "/images") {
+				f.pictures.Add(1)
+				if q.Get("include_image_language") != "fr,en,null" {
+					http.Error(w, "paramètres", 400)
+					return
+				}
+			} else {
+				f.collections.Add(1)
+			}
 			f.mu.Lock()
 			body, known := f.sagas[id]
 			f.mu.Unlock()
@@ -188,6 +197,18 @@ func (*services) Collections(context.Context, string, []string) map[string]exten
 }
 func (*services) Collection(context.Context, string, string) (extension.Collection, bool) {
 	return extension.Collection{}, false
+}
+func (*services) CollectionPictures(context.Context, string, string) (extension.CollectionPictures, error) {
+	return extension.CollectionPictures{}, extension.ErrNoPictures
+}
+func (*services) CollectionPicture(string, string, string, bool) string { return "" }
+
+// CollectionTitle: the user gave another title to the saga 77 only.
+func (s *services) CollectionTitle(_, id string) string {
+	if id == "tmdb:77" {
+		return "Titre choisi"
+	}
+	return ""
 }
 func (s *services) CollectionWanted(kind, id string) bool {
 	s.mu.Lock()

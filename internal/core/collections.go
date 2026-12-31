@@ -15,11 +15,19 @@ const (
 	maxCollectionItems    = 200
 	maxCollectionTitle    = 200
 	maxCollectionOverview = 5000
+	maxCollectionPictures = 60 // of each kind
+	maxPictureName        = 100
 )
 
 func isCollector(r extension.Running) bool { _, ok := r.(extension.Collector); return ok }
 func isCollectionOwner(r extension.Running) bool {
 	_, ok := r.(extension.CollectionOwner)
+	return ok
+}
+
+func isCollectionNamer(r extension.Running) bool { _, ok := r.(extension.CollectionNamer); return ok }
+func isCollectionIllustrator(r extension.Running) bool {
+	_, ok := r.(extension.CollectionIllustrator)
 	return ok
 }
 
@@ -97,11 +105,87 @@ func (e *Extensions) CollectionWanted(kind, id string) bool {
 	return false
 }
 
+// CollectionTitle implements extension.Services.
+func (e *Extensions) CollectionTitle(kind, id string) string {
+	for _, owner := range e.wanted(isCollectionNamer) {
+		h, ok := e.holdOne(context.Background(), owner, isCollectionNamer)
+		if !ok {
+			continue
+		}
+		title := cleanLabel(h.run.(extension.CollectionNamer).CollectionTitle(kind, id), maxCollectionTitle, "")
+		h.release()
+		if title != "" {
+			return title
+		}
+	}
+	return ""
+}
+
+// CollectionPictures implements extension.Services.
+func (e *Extensions) CollectionPictures(ctx context.Context, kind, id string) (extension.CollectionPictures, error) {
+	for _, source := range e.wanted(isCollectionIllustrator) {
+		if qualified(source, id) == "" {
+			continue
+		}
+		h, ok := e.holdOne(ctx, source, isCollectionIllustrator)
+		if !ok {
+			continue
+		}
+		found, err := h.run.(extension.CollectionIllustrator).CollectionPictures(h.ctx, kind, id)
+		gone := h.ctx.Err() != nil
+		h.release()
+		switch {
+		case ctx.Err() != nil:
+			return extension.CollectionPictures{}, ctx.Err()
+		case gone:
+			return extension.CollectionPictures{}, extension.ErrNoPictures
+		case err != nil:
+			return extension.CollectionPictures{}, err
+		}
+		return extension.CollectionPictures{Posters: checkPictures(found.Posters), Backdrops: checkPictures(found.Backdrops), Note: cleanLabel(found.Note, maxCollectionTitle, "")}, nil
+	}
+	return extension.CollectionPictures{}, extension.ErrNoPictures
+}
+
+func checkPictures(list []extension.CollectionPicture) []extension.CollectionPicture {
+	var out []extension.CollectionPicture
+	seen := map[string]bool{}
+	for _, p := range list {
+		img, ok := localPath(p.Image)
+		if !ok || p.Name == "" || len(p.Name) > maxPictureName || !cleanText(p.Name) || seen[p.Name] {
+			continue
+		}
+		seen[p.Name] = true
+		out = append(out, extension.CollectionPicture{Name: p.Name, Image: img, Label: cleanLabel(p.Label, maxCollectionTitle, "")})
+		if len(out) == maxCollectionPictures {
+			break
+		}
+	}
+	return out
+}
+
+// CollectionPicture implements extension.Services.
+func (e *Extensions) CollectionPicture(kind, id, name string, wide bool) string {
+	for _, source := range e.wanted(isCollectionIllustrator) {
+		if qualified(source, id) == "" {
+			continue
+		}
+		h, ok := e.holdOne(context.Background(), source, isCollectionIllustrator)
+		if !ok {
+			continue
+		}
+		img, _ := localPath(h.run.(extension.CollectionIllustrator).CollectionPicture(kind, id, name, wide))
+		h.release()
+		return img
+	}
+	return ""
+}
+
 // checkCollection keeps what can be shown of c, false without a title. An
 // item left out makes it incomplete: a total would be wrong. The slices of
 // the source are not changed in place.
 func (e *Extensions) checkCollection(source, kind string, c extension.Collection) (extension.Collection, bool) {
-	out := extension.Collection{Title: cleanLabel(c.Title, maxCollectionTitle, ""), Overview: cleanOverview(c.Overview), Complete: c.Complete}
+	out := extension.Collection{Title: cleanLabel(c.Title, maxCollectionTitle, ""), Overview: cleanOverview(c.Overview), Complete: c.Complete, Source: e.available[source].Manifest().Name}
 	if out.Title == "" {
 		return out, false
 	}

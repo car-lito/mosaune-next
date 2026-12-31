@@ -9,6 +9,7 @@ import (
 	"image/draw"
 	"image/jpeg"
 	"image/png"
+	"io/fs"
 	"math"
 	"net/http"
 	"os"
@@ -53,12 +54,12 @@ func ownPicture(id, name string) bool {
 	return pictureFile.MatchString(name) && strings.HasPrefix(name, id+"-")
 }
 
-func (r *running) pictures() string {
-	return filepath.Join(r.env.Data, filepath.FromSlash(picturesDir))
+func (r *running) pictureFolder(dir string) string {
+	return filepath.Join(r.env.Data, filepath.FromSlash(dir))
 }
 
-func (r *running) dropPicture(name string) {
-	if err := os.Remove(filepath.Join(r.pictures(), name)); err != nil {
+func (r *running) dropPicture(dir, name string) {
+	if err := os.Remove(filepath.Join(r.pictureFolder(dir), name)); err != nil && !errors.Is(err, fs.ErrNotExist) {
 		r.env.Log.Printf("image de collection : %v", err)
 	}
 }
@@ -66,40 +67,44 @@ func (r *running) dropPicture(name string) {
 // sweepPictures removes what an interruption left: pictures no collection
 // uses. Those of a collection that cannot be read are kept.
 func (r *running) sweepPictures() {
-	files, err := os.ReadDir(r.pictures())
+	r.sweepFolder(picturesDir, func(name string) bool {
+		c, broken := r.manual.get(name[:16])
+		return broken || (c != nil && (c.Poster.File == name || c.Backdrop.File == name))
+	})
+}
+
+func (r *running) sweepFolder(dir string, used func(name string) bool) {
+	files, err := os.ReadDir(r.pictureFolder(dir))
 	if err != nil {
 		return
 	}
 	for _, f := range files {
 		name := f.Name()
 		if strings.HasPrefix(name, ".") && strings.HasSuffix(name, ".tmp") {
-			r.dropPicture(name)
+			r.dropPicture(dir, name)
 			continue
 		}
-		if !pictureFile.MatchString(name) {
-			continue
-		}
-		c, broken := r.manual.get(name[:16])
-		if !broken && (c == nil || (c.Poster.File != name && c.Backdrop.File != name)) {
-			r.dropPicture(name)
+		if pictureFile.MatchString(name) && !used(name) {
+			r.dropPicture(dir, name)
 		}
 	}
 }
 
-// keepPicture checks a picture sent for the collection id and writes it,
-// under a new name, which is returned. No collection uses it yet.
-func (r *running) keepPicture(id string, raw []byte, kind pictureKind) (string, error) {
+// keepPicture checks a picture sent for the collection id and writes it in
+// dir, under a new name, which is returned. No collection uses it yet.
+func (r *running) keepPicture(dir, id string, raw []byte, kind pictureKind) (string, error) {
 	r.decoding.Lock() // one at a time: each may need a lot of memory
 	defer r.decoding.Unlock()
 	out, ext, err := reducePicture(raw, kind.Width, kind.Height)
 	if err != nil {
 		return "", err
 	}
-	if err := os.MkdirAll(r.pictures(), 0o700); err != nil {
+	folder := r.pictureFolder(dir)
+	if err := os.MkdirAll(folder, 0o700); err != nil {
 		return "", err
 	}
 	name := id + "-" + newID() + ext
-	return name, writeFile(r.pictures(), name, out)
+	return name, writeFile(folder, name, out)
 }
 
 // servePicture serves the picture of a collection (GET collections/{id}/image/{name}).
@@ -110,7 +115,11 @@ func (r *running) servePicture(w http.ResponseWriter, req *http.Request) {
 		http.NotFound(w, req)
 		return
 	}
-	f, err := os.Open(filepath.Join(r.pictures(), name))
+	r.sendPicture(w, req, picturesDir, name)
+}
+
+func (r *running) sendPicture(w http.ResponseWriter, req *http.Request, dir, name string) {
+	f, err := os.Open(filepath.Join(r.pictureFolder(dir), name))
 	if err != nil {
 		http.NotFound(w, req)
 		return

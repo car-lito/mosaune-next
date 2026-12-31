@@ -776,10 +776,11 @@ func (r *running) choosePicture(w http.ResponseWriter, req *http.Request, id str
 // or fond-fichier), checks it and uses it. The file of the user is only
 // read; a refusal leaves nothing behind.
 func (r *running) receivePicture(req *http.Request, id string, wide bool) error {
-	revision, raw, err := readPicture(req)
+	sent, err := readPicture(req, false)
 	if err != nil {
 		return err
 	}
+	revision := sent.revision
 	// Before the work: a page out of date is refused at once, and again when
 	// writing.
 	r.manual.writing.Lock()
@@ -792,7 +793,7 @@ func (r *running) receivePicture(req *http.Request, id string, wide bool) error 
 	if wide {
 		kind = backdropKind
 	}
-	name, err := r.keepPicture(id, raw, kind)
+	name, err := r.keepPicture(picturesDir, id, sent.raw, kind)
 	if err != nil {
 		return err
 	}
@@ -806,54 +807,69 @@ func (r *running) receivePicture(req *http.Request, id string, wide bool) error 
 	})
 	if err != nil {
 		if c, _ := r.manual.get(id); c == nil || (c.Poster.File != name && c.Backdrop.File != name) {
-			r.dropPicture(name)
+			r.dropPicture(picturesDir, name)
 		}
 	}
 	return err
 }
 
-func readPicture(req *http.Request) (revision int, raw []byte, err error) {
+// pictureForm is a form with a picture sent, or, when it offers others too,
+// the one checked.
+type pictureForm struct {
+	revision int
+	choice   string
+	raw      []byte
+}
+
+func readPicture(req *http.Request, offers bool) (pictureForm, error) {
+	sent := pictureForm{revision: -1}
+	chosen, refused := false, pictureForm{}
 	// What is too much is read and dropped, within reason: a browser that
 	// is still sending would show no answer.
 	defer func() { _, _ = io.Copy(io.Discard, io.LimitReader(req.Body, 10*maxPicture)) }()
 	form, err := req.MultipartReader()
 	if err != nil || req.URL.RawQuery != "" {
-		return 0, nil, errForm
+		return refused, errForm
 	}
-	revision = -1
 	for {
 		part, err := form.NextRawPart()
 		if errors.Is(err, io.EOF) {
 			break
 		}
 		if err != nil {
-			return 0, nil, errForm
+			return refused, errForm
 		}
 		switch {
-		case part.FormName() == "revision" && revision < 0:
+		case part.FormName() == "revision" && sent.revision < 0:
 			b, err := readPart(part, 20)
 			n, ok := revisionField(string(b))
 			if err != nil || !ok {
-				return 0, nil, errForm
+				return refused, errForm
 			}
-			revision = n
-		case part.FormName() == "fichier" && raw == nil:
+			sent.revision = n
+		case part.FormName() == "image" && offers && !chosen:
+			b, err := readPart(part, 200)
+			if err != nil {
+				return refused, errForm
+			}
+			chosen, sent.choice = true, string(b)
+		case part.FormName() == "fichier" && sent.raw == nil:
 			b, err := readPart(part, maxPicture)
 			if err != nil {
-				return 0, nil, err
+				return refused, err
 			}
-			raw = b
+			sent.raw = b
 		default:
-			return 0, nil, errForm
+			return refused, errForm
 		}
 	}
 	switch {
-	case revision < 0 || raw == nil:
-		return 0, nil, errForm
-	case len(raw) == 0:
-		return 0, nil, errPictureNone
+	case sent.revision < 0 || (sent.raw == nil && !offers):
+		return refused, errForm
+	case len(sent.raw) == 0 && !offers:
+		return refused, errPictureNone
 	}
-	return revision, raw, nil
+	return sent, nil
 }
 
 func readPart(p *multipart.Part, limit int64) ([]byte, error) {
@@ -931,9 +947,12 @@ var (
 	errManyPicked = errors.New("200 films au plus à la fois : ajoutez d’abord ceux qui sont cochés.")
 )
 
-var manualTemplate = extension.Page("collection-modifier", funcs, noticeTemplate+`
+// otherTemplate shows, under a field, the text saved meanwhile.
+const otherTemplate = `
+{{- define "autre"}}{{if .Clash}}<small class="mosaune-autre-texte"><strong>Enregistré entre-temps :</strong> <span class="mosaune-texte-libre">{{if .Other}}{{.Other}}{{else}}(vide){{end}}</span><br>Enregistrer le remplacera par votre texte.</small>{{end}}{{end}}`
+
+var manualTemplate = extension.Page("collection-modifier", funcs, noticeTemplate+otherTemplate+`
 {{- define "vignette"}}<span class="mosaune-jaquette" data-teinte="{{.Tint}}" aria-hidden="true">{{with .Image}}<img src="{{.}}" alt="" loading="lazy" decoding="async">{{end}}</span>{{end}}
-{{- define "autre"}}{{if .Clash}}<small class="mosaune-autre-texte"><strong>Enregistré entre-temps :</strong> <span class="mosaune-texte-libre">{{if .Other}}{{.Other}}{{else}}(vide){{end}}</span><br>Enregistrer le remplacera par votre texte.</small>{{end}}{{end}}
 {{- define "chercher"}}
 <form method="get" action="{{.Page}}" class="mosaune-champs-ligne" role="search">
 {{- if eq .Page "retrouver"}}<input type="hidden" name="film" value="{{.Old.ID}}">{{end}}

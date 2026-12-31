@@ -555,7 +555,12 @@ function accorderVue(neuf, etat) {
     replacerRangees(etat);
     window.scrollTo(0, etat.y || 0);
   }
-  if (focus && focus !== document.body && !focus.isConnected) titreActif(main);
+  if (focus && focus !== document.body && !focus.isConnected) {
+    // Remplacé par le même : le clavier reste où il était.
+    const meme = focus.id && main.querySelector(`#${CSS.escape(focus.id)}`);
+    if (meme) meme.focus({ preventScroll: true });
+    else titreActif(main);
+  }
   retours();
   document.dispatchEvent(new CustomEvent("mosaune:depart"));
   document.dispatchEvent(new CustomEvent("mosaune:page", { detail: { vue: true } }));

@@ -22,8 +22,13 @@ func (nav) Suggest(context.Context, string, int) []Result                       
 func (nav) Lists(context.Context, string) []List                                { return nil }
 func (nav) Collections(context.Context, string, []string) map[string]Collection { return nil }
 func (nav) Collection(context.Context, string, string) (Collection, bool)       { return Collection{}, false }
-func (nav) CollectionWanted(string, string) bool                                { return false }
-func (nav) CommitEntry(string, string, func() error) error                      { return ErrEntryChanged }
+func (nav) CollectionTitle(string, string) string                               { return "" }
+func (nav) CollectionPicture(string, string, string, bool) string               { return "" }
+func (nav) CollectionPictures(context.Context, string, string) (CollectionPictures, error) {
+	return CollectionPictures{}, ErrNoPictures
+}
+func (nav) CollectionWanted(string, string) bool           { return false }
+func (nav) CommitEntry(string, string, func() error) error { return ErrEntryChanged }
 func (nav) Sources() []Source {
 	return []Source{{ID: "tmdb", Name: "TMDB", Kinds: []string{KindFilm}}, {ID: "paroles", Name: "Paroles", Kinds: []string{"musique"}}, {ID: "muet", Name: "Muet"}}
 }

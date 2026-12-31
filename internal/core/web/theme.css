@@ -1691,6 +1691,11 @@ html:has([data-mosaune-glisse]) { cursor: grabbing; user-select: none; }
 .mosaune-onglets[data-mosaune-equipee] .mosaune-onglet { overflow-y: auto; padding: 1.25rem 1.5rem 0.5rem; }
 .mosaune-onglets[data-mosaune-equipee] .mosaune-onglet-titre { display: none; }
 .mosaune-onglet-titre { font-size: 1.1rem; }
+/* Valider reste à portée, même au milieu d'une longue liste d'images. */
+.mosaune-onglets[data-mosaune-equipee] .mosaune-fenetre-pied { position: sticky; bottom: -0.5rem; z-index: 2; align-items: center; margin: 0; padding: 0.75rem 0; background: var(--mosaune-surface); }
+.mosaune .mosaune-fenetre-pied > p { margin: 0; margin-inline-end: auto; }
+.mosaune .mosaune-fenetre-pied [hidden] { display: none; }
+.mosaune .mosaune-fenetre-pied > p:not(:has([data-mosaune-si]:not([hidden]))) { display: none; }
 .mosaune .mosaune-onglet[hidden] { display: none; }
 @media (max-width: 40rem) {
   .mosaune-onglets[data-mosaune-equipee] { grid-template-columns: minmax(0, 1fr); grid-template-rows: auto minmax(0, 1fr); }
@@ -1734,6 +1739,24 @@ html:has([data-mosaune-glisse]) { cursor: grabbing; user-select: none; }
 .mosaune-image-choix:has(input:checked) { border-color: var(--mosaune-accent); }
 .mosaune-image-choix:has(input:focus-visible) { outline: 3px solid var(--mosaune-focus); outline-offset: 2px; }
 .mosaune-image-defaut { padding: 1.75rem 0.75rem 0.75rem; text-align: center; color: var(--mosaune-texte-doux); font-size: 0.9rem; }
+
+/* Le nom d'une image, posé dessus. */
+.mosaune-image-legende { position: absolute; inset: auto 0 0; padding: 0.4rem 0.6rem; background: var(--mosaune-surface); font-size: 0.85rem; text-align: center; }
+@media (max-width: 40rem) {
+  .mosaune-images:not(.mosaune-images-larges) { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+
+/* L'image en place et celle choisie, côte à côte. */
+.mosaune-comparer { display: flex; flex-wrap: wrap; align-items: flex-start; gap: 1.25rem; margin: 0 0 1rem; }
+.mosaune-comparer figure { width: 7.5rem; margin: 0; }
+.mosaune-comparer-large figure { width: 13rem; max-width: 100%; }
+.mosaune-comparer-large .mosaune-jaquette { aspect-ratio: 16 / 9; }
+.mosaune-comparer figure[hidden], .mosaune-comparer [hidden] { display: none; }
+.mosaune-comparer canvas { display: block; width: 100%; height: 100%; object-fit: cover; }
+.mosaune-comparer figcaption { margin-top: 0.4rem; font-size: 0.9rem; overflow-wrap: anywhere; }
+/* L'image choisie manque : dit seulement alors. */
+.mosaune .mosaune-si-repli:not([data-montre]) { display: none; }
+.mosaune .mosaune-comparer:has([data-mosaune-replie]) + .mosaune-si-repli { display: block; }
 
 /* Étiquettes d'un film, en pastilles. */
 .mosaune-etiquettes { display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: 0.75rem 1.25rem; margin: 0 0 1rem; }

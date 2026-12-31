@@ -2,6 +2,7 @@ package core
 
 import (
 	"context"
+	"errors"
 	"strings"
 	"testing"
 	"time"
@@ -23,6 +24,30 @@ func (s owner) Start(env extension.Env) (extension.Running, error) {
 
 func (ownerRun) CollectionWanted(kind, id string) bool {
 	return kind == extension.KindFilm && id != "source:2"
+}
+
+func (ownerRun) CollectionTitle(kind, id string) string {
+	if id == "source:1" {
+		return " Titre\nchoisi "
+	}
+	return ""
+}
+
+func (collectorRun) CollectionPictures(_ context.Context, _, id string) (extension.CollectionPictures, error) {
+	if id == "source:3" {
+		return extension.CollectionPictures{}, errors.New("panne")
+	}
+	p := func(name, image string) extension.CollectionPicture {
+		return extension.CollectionPicture{Name: name, Image: image, Label: "L\n1"}
+	}
+	return extension.CollectionPictures{Posters: []extension.CollectionPicture{p("a", "/x/source/a.jpg"), p("a", "/x/source/b.jpg"), p("", "/x/source/c.jpg"), p("d", "https://ailleurs.test/d.jpg"), p("e\n", "/x/source/e.jpg"), p(strings.Repeat("f", 101), "/x/source/f.jpg")}, Note: "Une\nnote"}, nil
+}
+
+func (collectorRun) CollectionPicture(_, id, name string, wide bool) string {
+	if wide {
+		return "//ailleurs.test/" + name
+	}
+	return "/x/source/" + name
 }
 
 type collector struct {
@@ -114,6 +139,25 @@ func TestCollections(t *testing.T) {
 			t.Fatal(id)
 		}
 	}
+	if got["source:1"].Source != "Rayon source" {
+		t.Fatalf("source %q", got["source:1"].Source)
+	}
+	if s := e.CollectionTitle(extension.KindFilm, "source:1"); s != "Titre choisi" || e.CollectionTitle(extension.KindFilm, "source:2") != "" {
+		t.Fatal(s)
+	}
+	p, err := e.CollectionPictures(ctx, extension.KindFilm, "source:1")
+	if err != nil || len(p.Posters) != 1 || p.Posters[0] != (extension.CollectionPicture{Name: "a", Image: "/x/source/a.jpg", Label: "L 1"}) || p.Note != "Une note" {
+		t.Fatalf("%+v %v", p, err)
+	}
+	if _, err := e.CollectionPictures(ctx, extension.KindFilm, "source:3"); err == nil || err.Error() != "panne" {
+		t.Fatal(err)
+	}
+	if _, err := e.CollectionPictures(ctx, extension.KindFilm, "autre:1"); err != extension.ErrNoPictures {
+		t.Fatal(err)
+	}
+	if a, b, c := e.CollectionPicture(extension.KindFilm, "source:1", "z.jpg", false), e.CollectionPicture(extension.KindFilm, "source:1", "z.jpg", true), e.CollectionPicture(extension.KindFilm, "autre:1", "z.jpg", false); a != "/x/source/z.jpg" || b != "" || c != "" {
+		t.Fatal(a, b, c)
+	}
 	if err := e.Remove("films"); err != nil {
 		t.Fatal(err)
 	}
@@ -125,6 +169,9 @@ func TestCollections(t *testing.T) {
 	}
 	if len(e.Collections(ctx, extension.KindFilm, []string{"source:1"})) != 0 {
 		t.Fatal("collections of a removed source")
+	}
+	if _, err := e.CollectionPictures(ctx, extension.KindFilm, "source:1"); err != extension.ErrNoPictures || e.CollectionPicture(extension.KindFilm, "source:1", "z.jpg", false) != "" || e.CollectionTitle(extension.KindFilm, "source:1") != "" {
+		t.Fatal("pictures or title of removed extensions", err)
 	}
 }
 

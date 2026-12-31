@@ -19,8 +19,10 @@ type entry struct {
 	// Facts name no collection the user hid; saga keeps its ID.
 	Facts extension.Facts
 	saga  string
-	mine  []extension.Named // collections of the user, for the filter only
-	key   string            // sort key of the title
+	// What the source calls it, for old addresses, and what orders it.
+	sagaName, sagaSort string
+	mine               []extension.Named // collections of the user, for the filter only
+	key                string            // sort key of the title
 }
 
 // entries is the library in the order of the titles. The facts are asked
@@ -34,12 +36,18 @@ func (r *running) entries(ctx context.Context) []entry {
 		facts = r.env.Services.Facts(ctx, extension.KindFilm)
 	}
 	choices, readable := r.auto.choices()
+	shared, _ := r.display.all()
 	out := make([]entry, len(list))
 	for i, f := range list {
 		e := entry{shown: f, Added: added[f.ID].Added, Facts: facts[extID+"/"+f.ID], key: keys[i]}
 		e.saga = e.Facts.CollectionID
 		if !readable || !choices.wants(e.saga) {
 			e.Facts.Collection, e.Facts.CollectionID = "", ""
+		} else if t := shared[e.saga].Texts; t != nil && e.saga != "" {
+			e.sagaName, e.sagaSort = e.Facts.Collection, t.SortTitle
+			if t.Title != "" {
+				e.Facts.Collection = t.Title
+			}
 		}
 		if e.Year == 0 && !e.Custom {
 			// The source knows the year the folder does not give.
@@ -162,6 +170,7 @@ func sortEntries(list []entry, by, order string) {
 // card is a film as a grid or a row shows it.
 type card struct {
 	Title, Href, Image string
+	Fallback           string // shown when Image cannot be
 	Year               int
 	Date               string // shown in place of the year: a release to come
 	Tint               int

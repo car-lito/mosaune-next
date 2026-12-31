@@ -166,7 +166,7 @@ func TestAbsentsAtOnce(t *testing.T) {
 	wg.Wait()
 	raw, _ := os.ReadFile(filepath.Join(data, displayFile))
 	s, err := parseDisplay(raw)
-	if err != nil || s.Shared["tmdb:1"].Absent != (absentDisplay{true, 1}) {
+	if err != nil || !s.Shared["tmdb:1"].Absent.hidden() || s.Shared["tmdb:1"].Absent.revision() != 1 {
 		t.Fatal(err, string(raw))
 	}
 	for range 8 {

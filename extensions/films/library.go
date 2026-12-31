@@ -129,7 +129,7 @@ var dimensions = []dimension{
 			return e.mine
 		}
 		// By identifier: two sagas may have the same name.
-		saga := extension.Named{ID: e.Facts.CollectionID, Name: e.Facts.Collection}
+		saga := extension.Named{ID: e.Facts.CollectionID, Name: e.Facts.Collection, SortName: e.sagaSort}
 		if saga.ID == "" {
 			saga.ID = saga.Name
 		}
@@ -310,7 +310,7 @@ func namedCollection(all []entry, filters map[string]string) {
 		if e.Facts.CollectionID == want {
 			return
 		}
-		if found == "" && e.Facts.Collection == want {
+		if found == "" && (e.Facts.Collection == want || e.sagaName == want) {
 			found = e.Facts.CollectionID
 		}
 	}

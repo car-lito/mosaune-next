@@ -1,6 +1,6 @@
 # Historique
 
-## Non publié — personnes, catégories et films absents
+## Non publié — personnes, catégories et collections automatiques
 
 **Mise à jour** : même volume, même format de données. La page enregistrée d’une personne est redemandée une fois à TMDB, à son ouverture ; elle reste montrée si TMDB ne répond pas. Retour arrière possible vers la 0.16.1.
 
@@ -9,8 +9,9 @@
 - **Filmographie** en texte, rangée par année, 30 films au départ. L’ordre s’inverse d’un bouton discret ; les filtres sont derrière « Filtrer ».
 - **Catégories** : chacune a sa page, avec son titre, son nombre de films et sa grille, au lieu d’ouvrir la Bibliothèque filtrée. L’onglet garde genres, décennies, années et pays. Acteurs, réalisateurs et studios restent dans la recherche ou les filtres de la Bibliothèque.
 - **Films absents** : sur la page d’une collection automatique, un bouton les masque ou les montre de nouveau. Le choix est gardé pour chaque collection. Nouveau fichier `collections-affichage.json` ; la 0.16.1 l’ignore sans le perdre.
+- **Collections automatiques** : « Modifier » permet de choisir le titre, le titre pour le tri, la description, l’affiche et le fond, parmi les images de TMDB, celles de vos films ou un fichier. Ce que vous ne changez pas suit TMDB. Les images envoyées sont dans `collections-auto/images/`, que la 0.16.1 garde aussi.
 - **« Voir dans la Bibliothèque »** disparaît de la page des collections. Le filtre Collection de la Bibliothèque reste.
-- **Contrat** : `mosaune-chronologie` groupe ses lignes par année ; classe `mosaune-chronologie-filtres` ajoutée ; `-fonction`, `-etat` et `data-repete` retirés, comme `mosaune-personnes`.
+- **Contrat** : `mosaune-chronologie` groupe ses lignes par année ; classe `mosaune-chronologie-filtres` ajoutée ; `-fonction`, `-etat` et `data-repete` retirés, comme `mosaune-personnes`. Ajouts facultatifs : `CollectionIllustrator`, `CollectionNamer`, `Collection.Source` ; attributs `data-mosaune-contenu`, `data-mosaune-repli`, `data-mosaune-choix-image` ; classes `mosaune-comparer`, `mosaune-image-legende`, `mosaune-si-repli`.
 
 ## 0.16.1 — saisie des collections manuelles
 

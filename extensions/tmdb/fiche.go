@@ -405,7 +405,11 @@ func (r *running) fill(v *view, d *Details, st filmState) {
 	add("Studios", names(d.Companies))
 	// A collection hidden, or turned off, is named nowhere.
 	if c := d.Collection; c != nil && c.ID > 0 && r.env.Services.CollectionWanted(extension.KindFilm, qualify(c.ID)) {
-		if _, name := r.sagaOf(d.ID, factsOf(d)); name != "" {
+		_, name := r.sagaOf(d.ID, factsOf(d))
+		if own := r.env.Services.CollectionTitle(extension.KindFilm, qualify(c.ID)); own != "" {
+			name = own
+		}
+		if name != "" {
 			add("Collection", []string{name})
 			if pages, ok := r.env.Services.Provider(extension.CollectionPages); ok && v.Element != "" {
 				v.Collection, v.CollectionHref = name, pages+"collections/auto/"+qualify(c.ID)

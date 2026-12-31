@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"errors"
 	"io/fs"
+	"maps"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -12,8 +13,8 @@ import (
 
 // How the page of an automatic collection is shown. It is not in
 // collections-auto.json: an earlier version, which rewrites that file whole,
-// would drop it. Losing or not reading it hides nothing, so the collections
-// stay whatever happens to it.
+// would drop it. Losing or not reading it hides nothing: the collections are
+// then shown as their source gives them.
 const displayFile = "collections-affichage.json"
 
 // savedDisplay: Shared are the choices common to everyone. Those of an
@@ -23,14 +24,26 @@ type savedDisplay struct {
 	Shared map[string]collectionDisplay `json:"shared"` // by qualified ID, "tmdb:123"
 }
 
-// collectionDisplay has one field for each choice, with its own revision.
+// collectionDisplay has one block for each choice, with its own revision; nil
+// for one never made. The blocks are replaced, never changed in place.
 type collectionDisplay struct {
-	Absent absentDisplay `json:"absent"`
+	Absent   *absentDisplay `json:"absent,omitempty"`
+	Texts    *autoTexts     `json:"texts,omitempty"`
+	Poster   *autoPicture   `json:"poster,omitempty"`
+	Backdrop *autoPicture   `json:"backdrop,omitempty"`
 }
 
 type absentDisplay struct {
-	Hidden   bool `json:"hidden"`
-	Revision int  `json:"revision"`
+	Hidden   *bool `json:"hidden"` // never nil once read
+	Revision int   `json:"revision"`
+}
+
+func (a *absentDisplay) hidden() bool { return a != nil && *a.Hidden }
+func (a *absentDisplay) revision() int {
+	if a == nil {
+		return 0
+	}
+	return a.Revision
 }
 
 type displayChoices struct {
@@ -39,7 +52,7 @@ type displayChoices struct {
 	broken bool         // the file cannot be read: kept as it is
 }
 
-var errDisplayBroken = errors.New("Le fichier " + displayFile + " est illisible. Il est gardé tel quel et tous les films des collections sont montrés. Réparez-le ou retirez-le du volume, puis redémarrez Mosaune.")
+var errDisplayBroken = errors.New("Le fichier " + displayFile + " est illisible. Il est gardé tel quel ; les collections automatiques sont montrées sans vos modifications, avec tous leurs films. Réparez-le ou retirez-le du volume, puis redémarrez Mosaune.")
 
 func parseDisplay(raw []byte) (savedDisplay, error) {
 	var s savedDisplay
@@ -48,7 +61,13 @@ func parseDisplay(raw []byte) (savedDisplay, error) {
 		return savedDisplay{}, bad
 	}
 	for id, c := range s.Shared {
-		if !collectionRef.MatchString(id) || c.Absent.Revision < 1 {
+		if !collectionRef.MatchString(id) || c == (collectionDisplay{}) {
+			return savedDisplay{}, bad
+		}
+		if a := c.Absent; a != nil && (a.Hidden == nil || a.Revision < 1) {
+			return savedDisplay{}, bad
+		}
+		if !c.Texts.valid() || !c.Poster.valid(id) || !c.Backdrop.valid(id) {
 			return savedDisplay{}, bad
 		}
 	}
@@ -72,18 +91,19 @@ func (r *running) loadDisplay() {
 	r.env.Log.Printf("affichage des collections : %v", err)
 }
 
-// absents returns the choice for a collection; ok is false when the choices
-// could not be read.
-func (d *displayChoices) absents(ref string) (choice absentDisplay, ok bool) {
+// all returns the choices by collection, to be read only; ok is false when
+// they could not be read.
+func (d *displayChoices) all() (shared map[string]collectionDisplay, ok bool) {
 	d.mu.RLock()
 	defer d.mu.RUnlock()
-	return d.saved.Shared[ref].Absent, !d.broken
+	return d.saved.Shared, !d.broken
 }
 
-// hideAbsents keeps the choice for a collection. One already made is not
-// written again, from however old a page. The collection must still be shown:
-// r.auto stays locked until the write is over (always after r.display).
-func (r *running) hideAbsents(ref string, hidden bool, revision int) error {
+// writeDisplay changes the choices of a collection: change gets a copy, says
+// whether there is something to write, or refuses with an error. The revision
+// is checked there, under the lock that covers the write. The collection must
+// still be shown: r.auto stays locked until then (always after r.display).
+func (r *running) writeDisplay(ref string, change func(*collectionDisplay) (bool, error)) error {
 	r.display.mu.Lock()
 	defer r.display.mu.Unlock()
 	r.auto.mu.RLock()
@@ -96,19 +116,21 @@ func (r *running) hideAbsents(ref string, hidden bool, revision int) error {
 	case !r.auto.saved.wants(ref):
 		return errAutoOld
 	}
-	was := r.display.saved.Shared[ref]
-	if was.Absent.Hidden == hidden {
-		return nil
+	c := r.display.saved.Shared[ref]
+	if changed, err := change(&c); err != nil || !changed {
+		return err
 	}
-	if was.Absent.Revision != revision {
-		return errAutoOld
+	shared := maps.Clone(r.display.saved.Shared)
+	if shared == nil {
+		shared = map[string]collectionDisplay{}
 	}
-	next := savedDisplay{Format: 1, Shared: make(map[string]collectionDisplay, len(r.display.saved.Shared)+1)}
-	for k, v := range r.display.saved.Shared {
-		next.Shared[k] = v
-	}
-	was.Absent = absentDisplay{Hidden: hidden, Revision: revision + 1}
-	next.Shared[ref] = was
+	shared[ref] = c
+	return r.saveDisplay(shared)
+}
+
+// saveDisplay writes all the choices; the caller holds r.display.
+func (r *running) saveDisplay(shared map[string]collectionDisplay) error {
+	next := savedDisplay{Format: 1, Shared: shared}
 	raw, err := json.MarshalIndent(next, "", "  ")
 	if err != nil {
 		return err
@@ -118,6 +140,21 @@ func (r *running) hideAbsents(ref string, hidden bool, revision int) error {
 	}
 	r.display.saved = next
 	return nil
+}
+
+// hideAbsents keeps the choice for a collection. One already made is not
+// written again, from however old a page.
+func (r *running) hideAbsents(ref string, hidden bool, revision int) error {
+	return r.writeDisplay(ref, func(c *collectionDisplay) (bool, error) {
+		switch {
+		case c.Absent.hidden() == hidden:
+			return false, nil
+		case c.Absent.revision() != revision:
+			return false, errAutoOld
+		}
+		c.Absent = &absentDisplay{Hidden: &hidden, Revision: revision + 1}
+		return true, nil
+	})
 }
 
 // absent is a film released and surely not in the library: neither to come,

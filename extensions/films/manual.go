@@ -365,7 +365,7 @@ func (r *running) writeManual(id string, revision int, change func(*savedCollect
 	}
 	for _, old := range []string{was.Poster.File, was.Backdrop.File} {
 		if old != "" && old != c.Poster.File && old != c.Backdrop.File {
-			r.dropPicture(old)
+			r.dropPicture(picturesDir, old)
 		}
 	}
 	return c.Revision, nil
@@ -389,7 +389,7 @@ func (r *running) deleteManual(id string, revision int) error {
 	s.set(id, nil)
 	for _, p := range []string{c.Poster.File, c.Backdrop.File} {
 		if p != "" {
-			r.dropPicture(p)
+			r.dropPicture(picturesDir, p)
 		}
 	}
 	return nil
@@ -468,5 +468,13 @@ func (r *running) replaceFilm(id string, revision int, old, by string) error {
 	if _, ok := r.member(by); !ok {
 		return errManualFilm
 	}
-	return r.relink(map[string]string{old: by})
+	moved := map[string]string{old: by}
+	err = r.relink(moved)
+	if err == nil || errors.Is(err, errManualLater) {
+		if e := r.followDisplay(moved); e != nil {
+			// Only a picture is concerned: the automatic one is shown.
+			r.env.Log.Printf("collections automatiques : film retrouvé non suivi : %v", e)
+		}
+	}
+	return err
 }

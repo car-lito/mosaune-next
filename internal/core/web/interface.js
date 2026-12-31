@@ -39,8 +39,13 @@ import { equiperDeroulant } from "/noyau/deroulant.js";
 // - [data-mosaune-ordonner] : liste que l’on range (ordonner.js).
 // - form[data-mosaune-brouillon] : la saisie en cours n’est pas perdue en
 //   changeant de page (brouillon.js).
-// - input[data-mosaune-apercu] : image choisie montrée avant l’envoi
-//   (apercu.js).
+// - input[data-mosaune-apercu] : image choisie montrée avant l’envoi, fichier
+//   ou image proposée (apercu.js).
+// - [data-mosaune-contenu="<adresse>"] : contenu demandé quand l’élément
+//   devient visible (onglet ouvert), une seule fois. Un échec propose de
+//   réessayer. Son contenu de départ sert d’attente et, sans script, de lien.
+// - img[data-mosaune-repli="<adresse>"] : image montrée si celle de src ne
+//   vient pas. L’image porte alors data-mosaune-replie.
 // - a[data-mosaune-valider="<id d’un bouton>"] : si une case du formulaire de
 //   ce bouton est cochée, le lien l’envoie au lieu de l’oublier.
 // - select[data-mosaune-deroulant] : menu déroulant de Mosaune (deroulant.js).
@@ -187,6 +192,7 @@ function equiperOnglets(boite) {
   if (!liste) {
     liste = document.createElement("div");
     liste.className = "mosaune-onglets-liste";
+    liste.dataset.mosauneGenere = "";
     liste.setAttribute("role", "tablist");
     liste.setAttribute("aria-orientation", "vertical");
     boite.prepend(liste);
@@ -466,6 +472,9 @@ function tout() {
   if (brouillons.length) import("/noyau/brouillon.js").then(({ equiperBrouillon }) => brouillons.forEach((f) => "mosauneEquipee" in f.dataset || equiperBrouillon(f)), () => {});
   const apercus = document.querySelectorAll("input[data-mosaune-apercu]:not([data-mosaune-equipee])");
   if (apercus.length) import("/noyau/apercu.js").then(({ equiperApercu }) => apercus.forEach((c) => "mosauneEquipee" in c.dataset || equiperApercu(c)), () => {});
+  for (const c of document.querySelectorAll("[data-mosaune-contenu]:not([data-mosaune-equipee])")) equiperContenu(c);
+  // En erreur avant que ce script n’écoute.
+  for (const i of document.querySelectorAll("img[data-mosaune-repli]")) if (i.complete && i.src && i.naturalWidth === 0) replier(i);
   for (const s of document.querySelectorAll("[data-mosaune-suite]:not([data-mosaune-equipee])")) equiperSuite(s);
   for (const r of document.querySelectorAll(".mosaune-rangee:not([data-mosaune-equipee])")) equiperRangee(r);
   for (const t of document.querySelectorAll(".mosaune-repliable:not([data-mosaune-equipee])")) equiperRepliable(t);
@@ -487,6 +496,55 @@ window.addEventListener("click", (ev) => {
   ev.preventDefault();
   bouton.form.requestSubmit(bouton);
 }, { capture: true });
+
+// L’image choisie manque : l’autre prend sa place, une seule fois.
+function replier(img) {
+  const autre = img.dataset.mosauneRepli;
+  delete img.dataset.mosauneRepli;
+  img.dataset.mosauneReplie = "";
+  img.src = autre;
+}
+document.addEventListener("error", (ev) => ev.target instanceof HTMLImageElement && ev.target.dataset.mosauneRepli && replier(ev.target), { capture: true });
+
+function equiperContenu(el) {
+  el.dataset.mosauneEquipee = "";
+  const attente = [...el.childNodes];
+  let encours = false;
+  const veille = new IntersectionObserver((vus) => vus.some((v) => v.isIntersecting) && charger());
+  async function charger() {
+    if (encours) return;
+    encours = true;
+    veille.disconnect();
+    el.replaceChildren(...attente);
+    el.setAttribute("aria-busy", "true");
+    let recu = null;
+    try {
+      const reponse = await fetch(new URL(el.dataset.mosauneContenu, location.href), { credentials: "same-origin", headers: { Accept: "text/html" } });
+      if (reponse.ok) recu = new DOMParser().parseFromString(await reponse.text(), "text/html").body;
+    } catch {
+      // Dit plus bas.
+    }
+    encours = false;
+    el.removeAttribute("aria-busy");
+    if (recu) {
+      el.dataset.mosauneGarder = ""; // un réglage de la page ne le redemande pas
+      el.replaceChildren(...[...recu.childNodes].map((n) => document.adoptNode(n)));
+      return;
+    }
+    const texte = document.createElement("p");
+    texte.className = "mosaune-discret";
+    texte.setAttribute("role", "status");
+    texte.textContent = "Le contenu n’a pas pu être chargé. ";
+    const encore = document.createElement("button");
+    encore.type = "button";
+    encore.className = "mosaune-bouton";
+    encore.textContent = "Réessayer";
+    encore.addEventListener("click", charger);
+    texte.append(encore);
+    el.replaceChildren(texte);
+  }
+  veille.observe(el);
+}
 
 let prevu = false;
 new MutationObserver(() => {
