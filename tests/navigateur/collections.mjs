@@ -8,7 +8,7 @@
 // À lancer depuis la racine du dépôt, avec Go.
 
 import { spawn, spawnSync } from "node:child_process";
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { createServer } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -316,6 +316,104 @@ try {
   await page.cliquer(onglet("Général"));
   await page.cliquer(`document.querySelector("#textes-origine button")`);
   await page.jusqua(`document.querySelector("main h1").textContent === "Chroniques de Vey" && !!document.querySelector("#collection-description") && !document.querySelector("#textes-origine") && ${MONTREE}`, "textes de TMDB rendus");
+
+  // Une image choisie attend pendant que les textes sont enregistrés, et
+  // qu’un autre appareil change l’image en place.
+  const ailleurs = async (sorte, revision) => {
+    const corps = new FormData();
+    corps.set("revision", String(revision));
+    corps.set("fichier", new Blob([PIXEL], { type: "image/png" }), "ailleurs.png");
+    page.verifier((await fetch(`${base}${VEY}/${sorte}`, { method: "POST", body: corps, redirect: "manual" })).status === 303, `${sorte} : changé ailleurs`);
+  };
+  const bloc = (sorte) => JSON.parse(readFileSync(join(donnees, "extensions", "films", "collections-affichage.json"))).shared["tmdb:501"][sorte === "fond" ? "backdrop" : "poster"];
+  const surDisque = (nom) => existsSync(join(donnees, "extensions", "films", "collections-auto", "images", nom));
+  let textes = 0;
+  const ecrireTextes = async () => {
+    const titre = `Chroniques ${++textes}`;
+    await page.cliquer(onglet("Général"));
+    await taper("#titre", titre);
+    await page.cliquer(`document.querySelector("#enregistrer-textes")`);
+    await page.jusqua(`document.querySelector("main h1").textContent === "${titre}" && ${MONTREE}`, `textes enregistrés seuls : ${titre}`);
+  };
+  const etatChoix = (sorte) => page.eval(`(() => {
+    const f = document.querySelector("#choix-${sorte}"), a = f.querySelector("#apercu-${sorte}"), c = a.querySelector("canvas"), i = a.querySelector("img");
+    return JSON.stringify({
+      choix: f.querySelector("input[name=image]:checked")?.value || "",
+      fichier: f.querySelector("[type=file]").files.length,
+      revision: f.elements.revision.value,
+      apercu: !a.hidden && (!c.hidden ? c.getContext("2d").getImageData(0, 0, 1, 1).data[3] > 0 : !i.hidden && i.naturalWidth > 0) && !!a.querySelector("figcaption").textContent,
+      conflit: !f.querySelector("[data-mosaune-si-conflit]").hidden,
+      bouton: f.querySelector("[type=submit]").textContent,
+      garder: !f.querySelector("[data-mosaune-abandonner]").hidden });
+  })()`);
+  const attendu = async (sorte, voulu, quoi) => {
+    const vu = await etatChoix(sorte);
+    page.verifier(vu === JSON.stringify(voulu), `${sorte}, ${quoi}`, vu);
+  };
+  for (const [nom, sorte, propose, remplacer] of [["Affiche", "affiche", "source:p1.jpg", "Remplacer l’affiche actuelle"], ["Fond", "fond", "source:b1.jpg", "Remplacer le fond actuel"]]) {
+    for (const local of [true, false]) {
+      const depart = bloc(sorte).revision;
+      const utiliser = () => page.cliquer(`document.querySelector("#utiliser-${sorte}")`);
+      await page.cliquer(onglet(nom));
+      await page.jusqua(`!!document.querySelector('#images-${sorte} input[value="${propose}"]')`, `${nom} : images`);
+      if (local) await fichier(`#fichier-${sorte}`, image);
+      else await page.cliquer(`document.querySelector('#images-${sorte} input[value="${propose}"]')`);
+      const attente = { choix: local ? "" : propose, fichier: local ? 1 : 0, revision: String(depart), apercu: true, conflit: false, bouton: "Utiliser cette image", garder: true };
+      await page.jusqua(`!document.querySelector("#apercu-${sorte} ${local ? "canvas" : "img"}").hidden`, `${nom} : aperçu`);
+      await ecrireTextes();
+      await page.cliquer(onglet(nom));
+      await attendu(sorte, attente, "seul : choix, aperçu et avertissement gardés");
+      await ailleurs(sorte, depart);
+      const autreImage = bloc(sorte).file;
+      await ecrireTextes();
+      await page.cliquer(onglet(nom));
+      await attendu(sorte, attente, "changé ailleurs : le choix garde sa révision");
+      page.verifier(await page.eval(`document.querySelector("#choix-${sorte} figure img").src.endsWith("${autreImage}")`), `${sorte} : l’image de l’autre est l’actuelle`);
+      await utiliser();
+      await page.jusqua(`!document.querySelector("#choix-${sorte} [data-mosaune-si-conflit]").hidden && ${MONTREE}`, `${nom} : refus`);
+      page.verifier(bloc(sorte).file === autreImage && bloc(sorte).revision === depart + 1 && surDisque(autreImage), `${sorte} : l’image de l’autre est gardée`);
+      const refus = { ...attente, revision: String(depart + 1), conflit: true, bouton: remplacer };
+      await attendu(sorte, refus, "refus : tout est gardé, à confirmer");
+      if (local) {
+        await capture(`conflit-${sorte}-1280`);
+        await ecran(320, 640);
+        await attendre(100);
+        page.verifier(await page.eval(`(() => { const r = document.querySelector("#modifier").getBoundingClientRect(); return r.right <= innerWidth && [...document.querySelectorAll("#choix-${sorte} .mosaune-fenetre-pied button")].every((b) => { const x = b.getBoundingClientRect(); return x.width > 0 && x.left >= r.left && x.right <= r.right && x.bottom <= r.bottom + 1; }); })()`), `${sorte}, 320 px : les deux boutons restent visibles`);
+        await capture(`conflit-${sorte}-320`);
+        await ecran(1280, 1100);
+      }
+      await ecrireTextes();
+      await page.cliquer(onglet(nom));
+      await attendu(sorte, refus, "refus gardé après d’autres textes");
+      // La confirmation ne vaut que pour l’image montrée.
+      await ailleurs(sorte, depart + 1);
+      const derniere = bloc(sorte).file;
+      await utiliser();
+      await page.jusqua(`document.querySelector("#choix-${sorte}").elements.revision.value === "${depart + 2}" && ${MONTREE}`, `${nom} : second refus`);
+      page.verifier(bloc(sorte).file === derniere && surDisque(derniere), `${sorte} : encore changé, encore refusé`);
+      if (local) {
+        await utiliser();
+        await page.jusqua(`document.querySelector("#apercu-${sorte}").hidden && ${MONTREE}`, `${nom} : confirmé`);
+        page.verifier(bloc(sorte).revision === depart + 3 && bloc(sorte).file !== derniere && !surDisque(derniere), `${sorte} : remplacée après confirmation`);
+      } else {
+        await page.cliquer(`document.querySelector("#choix-${sorte} [data-mosaune-abandonner]")`);
+        page.verifier(bloc(sorte).file === derniere, `${sorte} : abandon, rien n’est écrit`);
+      }
+      const fin = String(bloc(sorte).revision);
+      await attendu(sorte, { choix: "", fichier: 0, revision: fin, apercu: false, conflit: false, bouton: "Utiliser cette image", garder: false }, local ? "enregistré : plus rien en attente" : "abandonné : plus rien en attente");
+      // Sans choix en attente, le formulaire suit la page.
+      await ailleurs(sorte, fin);
+      await ecrireTextes();
+      await page.cliquer(onglet(nom));
+      await page.jusqua(`document.querySelector("#choix-${sorte}").elements.revision.value === "${Number(fin) + 1}"`, `${nom} : suit la page`);
+      await page.cliquer(`document.querySelector('#images-${sorte} input[value="auto"]')`);
+      await utiliser();
+      await page.jusqua(`document.querySelector("#choix-${sorte} figcaption").textContent.includes("automatique") && document.querySelector("#apercu-${sorte}").hidden && ${MONTREE}`, `${nom} : automatique à la fin`);
+    }
+  }
+  await page.cliquer(onglet("Général"));
+  await page.cliquer(`document.querySelector("#textes-origine button")`);
+  await page.jusqua(`document.querySelector("main h1").textContent === "Chroniques de Vey" && ${MONTREE}`, "textes rendus après les conflits");
 
   // Masquer depuis le menu, au clavier.
   await page.aller(base + VEY);

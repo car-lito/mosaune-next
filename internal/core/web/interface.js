@@ -44,6 +44,7 @@ import { equiperDeroulant } from "/noyau/deroulant.js";
 // - [data-mosaune-contenu="<adresse>"] : contenu demandé quand l’élément
 //   devient visible (onglet ouvert), une seule fois. Un échec propose de
 //   réessayer. Son contenu de départ sert d’attente et, sans script, de lien.
+//   Une fois en place, il reçoit l’événement « mosaune:contenu ».
 // - img[data-mosaune-repli="<adresse>"] : image montrée si celle de src ne
 //   vient pas. L’image porte alors data-mosaune-replie.
 // - a[data-mosaune-valider="<id d’un bouton>"] : si une case du formulaire de
@@ -529,6 +530,7 @@ function equiperContenu(el) {
     if (recu) {
       el.dataset.mosauneGarder = ""; // un réglage de la page ne le redemande pas
       el.replaceChildren(...[...recu.childNodes].map((n) => document.adoptNode(n)));
+      el.dispatchEvent(new CustomEvent("mosaune:contenu", { bubbles: true }));
       return;
     }
     const texte = document.createElement("p");

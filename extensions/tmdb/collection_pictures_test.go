@@ -2,6 +2,7 @@ package tmdb
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -87,7 +88,7 @@ func TestSagaPictures(t *testing.T) {
 		t.Fatal(err, p.Note, f.pictures.Load())
 	}
 	f.mu.Lock()
-	f.sagas["12/images"] = `{"id":12,"posters":[{"file_path":"/neuve.jpg"}]}`
+	f.sagas["12/images"] = `{"id":12,"posters":[{"file_path":"/neuve.jpg"}],"backdrops":[]}`
 	f.mu.Unlock()
 	if p, err = ask12(run); err != nil || names12(p) != "neuve.jpg | |" || p.Note != "" {
 		t.Fatal(names12(p), p.Note, err)
@@ -106,6 +107,50 @@ func TestSagaPictures(t *testing.T) {
 	}
 }
 
+// An answer without its two lists replaces nothing; two empty lists do.
+func TestSagaPicturesIncomplete(t *testing.T) {
+	run, f, _, data := picturesRun(t)
+	name := filepath.Join(data, sagaPicturesDir, sagaName(12))
+	answer := func(body string) {
+		f.mu.Lock()
+		f.sagas["12/images"] = body
+		f.mu.Unlock()
+	}
+	answer(`{"id":12}`)
+	if _, err := ask12(run); err != errIncomplete {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(name); err == nil {
+		t.Fatal("kept")
+	}
+	answer(saga12Pictures)
+	if p, err := ask12(run); err != nil || len(p.Posters) != 4 {
+		t.Fatal(err)
+	}
+	s, _ := run.readPictures(12)
+	s.Fetched = time.Now().Add(-foundTTL - time.Hour)
+	old, _ := json.Marshal(s)
+	if err := os.WriteFile(name, old, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	for _, body := range []string{`{"id":12}`, `{"id":12,"posters":null,"backdrops":null}`, `{"id":12,"posters":[]}`, `{"id":12,"posters":null,"backdrops":[]}`, `{"id":13,"posters":[],"backdrops":[]}`} {
+		answer(body)
+		p, err := ask12(run)
+		now, _ := os.ReadFile(name)
+		if err != nil || len(p.Posters) != 4 || len(p.Backdrops) != 2 || !strings.Contains(p.Note, "mise à jour impossible") || string(now) != string(old) {
+			t.Fatal(body, names12(p), p.Note, err)
+		}
+	}
+	answer(`{"id":12,"posters":[],"backdrops":[]}`)
+	if p, err := ask12(run); err != nil || names12(p) != "| |" || p.Note != "" {
+		t.Fatal(names12(p), p.Note, err)
+	}
+	calls := f.pictures.Load()
+	if _, err := ask12(run); err != nil || f.pictures.Load() != calls {
+		t.Fatal("asked again", err)
+	}
+}
+
 // French posters are kept whatever comes before them.
 func TestSagaPicturesLimit(t *testing.T) {
 	run, f, _, _ := picturesRun(t)
@@ -115,7 +160,7 @@ func TestSagaPicturesLimit(t *testing.T) {
 	}
 	list = append(list, `{"file_path":"/fr.jpg","iso_639_1":"fr"}`)
 	f.mu.Lock()
-	f.sagas["12/images"] = `{"id":12,"posters":[` + strings.Join(list, ",") + `]}`
+	f.sagas["12/images"] = `{"id":12,"posters":[` + strings.Join(list, ",") + `],"backdrops":[]}`
 	f.mu.Unlock()
 	if p, err := ask12(run); err != nil || len(p.Posters) != maxImages || p.Posters[0].Name != "fr.jpg" || p.Posters[1].Name != "en0.jpg" {
 		t.Fatal(names12(p), err)

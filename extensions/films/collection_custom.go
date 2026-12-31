@@ -86,6 +86,19 @@ func (p *autoPicture) own() autoPicture {
 	return autoPicture{Film: p.Film, File: p.File, Offered: p.Offered}
 }
 
+// choice is the value of the radio button of this picture.
+func (p autoPicture) choice() string {
+	switch {
+	case p.File != "":
+		return ""
+	case p.Film != "":
+		return "film:" + p.Film
+	case p.Offered != "":
+		return "source:" + p.Offered
+	}
+	return "auto"
+}
+
 func (p *autoPicture) revision() int {
 	if p == nil {
 		return 0
@@ -258,8 +271,9 @@ func autoText(w http.ResponseWriter, req *http.Request) (map[string]string, int,
 
 // editAuto keeps the texts the user changed (POST collections/auto/{ref}/textes).
 // One left as it was shown stays as it is kept: following the source, even if
-// the source has changed it since. One given back the text of the source
-// follows it again.
+// the source has changed it since. A title or a description given back the text
+// of the source follows it again; an empty description, or a title for
+// sorting, is always a choice.
 func (r *running) editAuto(c collection, v map[string]string, revision int) error {
 	title, okTitle := cleanTitle(v["titre"], true)
 	sorted, okSort := cleanTitle(v["tri"], false)
@@ -291,17 +305,11 @@ func (r *running) editAuto(c collection, v map[string]string, revision int) erro
 		if !untouched("tri") {
 			next.SortTitle = sorted
 		}
-		shown := next.Title
-		if shown == "" {
-			shown = c.Theirs.Title
-		}
-		if next.SortTitle == shown {
-			next.SortTitle = ""
-		}
 		if !untouched("description") {
 			next.Overview = &overview
-			// Without its answer, nothing says what the source has.
-			if c.Known && overview == c.Theirs.Overview {
+			// Without its answer, nothing says what the source has. Emptied, it
+			// stays so, even if the source has none for now.
+			if c.Known && overview != "" && overview == c.Theirs.Overview {
 				next.Overview = nil
 			}
 		}
@@ -498,6 +506,10 @@ func (r *running) customAuto(w http.ResponseWriter, req *http.Request) {
 		if action == "textes" && errors.Is(err, errAutoOld) {
 			text = "Cette collection a changé entre-temps : rien n’a encore été enregistré. Votre saisie est gardée. Vérifiez-la, puis enregistrez."
 		}
+		// The window then asks to confirm, over the picture now in place.
+		if (action == "affiche" || action == "fond") && errors.Is(err, errAutoOld) {
+			req = req.WithContext(context.WithValue(req.Context(), pictureClash{}, action))
+		}
 		r.renderAuto(w, req, code, "", text)
 		return
 	}
@@ -531,11 +543,17 @@ type autoEdit struct {
 	Pictures []pictureEdit
 }
 
+// pictureClash is the key, in the context of a refused form, of the kind of
+// picture changed meanwhile.
+type pictureClash struct{}
+
 // pictureEdit is the tab of a picture.
 type pictureEdit struct {
 	Kind, Name string // affiche, fond
 	Wide       bool
 	Revision   int
+	Choice     string // as the form sends it, "" for a file of the user
+	Clash      bool   // refused: changed since the page was shown
 	Now        shownPicture
 	Auto       bool
 	Saved      bool
@@ -576,6 +594,7 @@ func (r *running) autoEditView(req *http.Request, c collection, d collectionDisp
 	for _, p := range []pictureEdit{{Kind: "affiche", Name: "Affiche", Now: poster}, {Kind: "fond", Name: "Fond", Wide: true, Now: backdrop}} {
 		at := *d.picture(p.Wide)
 		p.Revision, p.Auto, p.Saved = at.revision(), at.own() == autoPicture{}, q.Get("etat") == p.Kind
+		p.Choice, p.Clash = at.own().choice(), req.Context().Value(pictureClash{}) == p.Kind
 		if req.Method == http.MethodGet && q.Has("images") {
 			p.Choices = r.pictureChoices(req.Context(), c, d, p.Wide)
 		}
@@ -729,8 +748,9 @@ const autoEditTemplate = `
 {{- if $e.Problem}}
 <p class="mosaune-alerte" role="alert">{{$e.Problem}}</p>
 {{- else}}
-<form id="choix-{{.Kind}}" method="post" action="{{$at}}/{{.Kind}}" enctype="multipart/form-data" class="mosaune-formulaire" data-mosaune-choix-image{{if .Saved}} data-mosaune-enregistre{{end}}>
+<form id="choix-{{.Kind}}" method="post" action="{{$at}}/{{.Kind}}" enctype="multipart/form-data" class="mosaune-formulaire" autocomplete="off" data-mosaune-choix-image="{{.Choice}}" data-mosaune-revision="{{.Revision}}"{{if .Saved}} data-mosaune-enregistre{{end}}{{if .Clash}} data-mosaune-conflit{{end}}>
 <input type="hidden" name="revision" value="{{.Revision}}">
+<p class="mosaune-alerte" role="alert" data-mosaune-si-conflit hidden>{{if .Wide}}Un autre fond a été enregistré{{else}}Une autre affiche a été enregistrée{{end}} entre-temps : c’est maintenant l’image « {{if .Wide}}Actuel{{else}}Actuelle{{end}} ». Rien n’a été remplacé. Votre choix est gardé.</p>
 <div class="mosaune-comparer{{if .Wide}} mosaune-comparer-large{{end}}">
 <figure><span class="mosaune-jaquette" data-teinte="{{$.Tint}}">{{if .Now.Image}}<img src="{{.Now.Image}}" alt="{{.Name}} de {{$.C.Title}}"{{with .Now.Fallback}} data-mosaune-repli="{{.}}"{{end}}>{{else}}Aucune image{{end}}</span>
 <figcaption class="mosaune-discret">{{if .Wide}}Actuel{{else}}Actuelle{{end}}{{if .Auto}} · automatique{{end}}</figcaption></figure>
@@ -746,7 +766,7 @@ const autoEditTemplate = `
 {{- else}}
 <div id="images-{{.Kind}}" data-mosaune-contenu="{{$at}}/images/{{.Kind}}"><p class="mosaune-discret" role="status" data-mosaune-attente>Chargement des images…</p><noscript><p><a href="{{$at}}?images=1">Charger les images proposées</a>, puis rouvrir Modifier.</p></noscript></div>
 {{- end}}
-<div class="mosaune-fenetre-pied"><button type="submit" id="utiliser-{{.Kind}}" class="mosaune-bouton mosaune-bouton-principal">Utiliser cette image</button></div>
+<div class="mosaune-fenetre-pied"><button type="button" class="mosaune-bouton" data-mosaune-abandonner hidden>Garder l’image actuelle</button><button type="submit" id="utiliser-{{.Kind}}" class="mosaune-bouton mosaune-bouton-principal" data-mosaune-remplacer="Remplacer {{if .Wide}}le fond actuel{{else}}l’affiche actuelle{{end}}">Utiliser cette image</button></div>
 </form>
 {{- end}}
 </section>

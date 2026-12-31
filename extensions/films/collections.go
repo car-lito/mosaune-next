@@ -89,6 +89,9 @@ func makeAuto(f *finder, ref string, c extension.Collection, known bool, mine []
 	out := collection{Ref: ref, Kind: kindAuto, Title: c.Title, Overview: c.Overview, Image: c.Image, Backdrop: c.Backdrop, Source: c.Source, Known: known}
 	if !known && len(mine) > 0 {
 		out.Title = mine[0].Facts.Collection
+		if mine[0].sagaName != "" {
+			out.Title = mine[0].sagaName // the user has another title for it
+		}
 	}
 	out.customize(collectionDisplay{})
 	here := map[string]bool{} // films by ID, and by ID of the source: two files count once

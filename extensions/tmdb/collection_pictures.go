@@ -57,7 +57,7 @@ type pictureAsk struct {
 func (r *running) readPictures(id int) (savedPictures, bool) {
 	raw, err := os.ReadFile(filepath.Join(r.env.Data, sagaPicturesDir, sagaName(id)))
 	var p savedPictures
-	if err != nil || len(raw) > maxJSON || json.Unmarshal(raw, &p) != nil || p.Format != sagaPicturesFormat || p.ID != id {
+	if err != nil || len(raw) > maxJSON || json.Unmarshal(raw, &p) != nil || p.Format != sagaPicturesFormat || p.ID != id || p.Posters == nil || p.Backdrops == nil {
 		return savedPictures{}, false
 	}
 	p.Posters, p.Backdrops = images(p.Posters), images(p.Backdrops)
@@ -157,7 +157,9 @@ func (c *client) sagaPictures(ctx context.Context, key Key, id int, wanted func(
 	if err := c.getIf(ctx, key, "/3/collection/"+strconv.Itoa(id)+"/images", params, &p, wanted); err != nil {
 		return savedPictures{}, err
 	}
-	if p.ID != id {
+	// A saga without pictures has two empty lists. One missing says nothing:
+	// it must not replace the list kept.
+	if p.ID != id || p.Posters == nil || p.Backdrops == nil {
 		return savedPictures{}, errIncomplete
 	}
 	// Sorted before the limit: a French poster is never cut by the others.

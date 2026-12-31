@@ -7,20 +7,27 @@
 // d’image de plus. data-mosaune-octets : taille maximale acceptée.
 // Le serveur vérifie toujours le fichier à l’envoi.
 //
-// Dans un form[data-mosaune-choix-image], l’image vient d’un fichier ou d’un
-// bouton radio « image » (.mosaune-image-choix), jamais des deux : choisir
-// l’un oublie l’autre. L’élément nommé contient aussi un
-// <img data-mosaune-apercu-image>. Quand la vue revient avec
-// data-mosaune-enregistre sur le formulaire, après son envoi, le choix est
-// celui de la page et l’aperçu s’efface ; après un refus, il reste.
+// form[data-mosaune-choix-image="<valeur>"][data-mosaune-revision="<n>"] :
+// l’image vient d’un fichier ou d’un bouton radio « image »
+// (.mosaune-image-choix), jamais des deux : choisir l’un oublie l’autre.
+// <valeur> est le bouton de l’image en place, « » si aucun. L’élément nommé
+// contient aussi un <img data-mosaune-apercu-image>.
+//
+// Un choix qui attend forme un tout : l’image, son aperçu, ce que la page en
+// dit et la révision que l’utilisateur avait sous les yeux (champ caché
+// « revision »). Rien de cela ne suit la page quand elle revient après un
+// autre enregistrement : cette révision ne permet d’écrire que sur l’image
+// vue. Le choix prend fin :
+// - enregistré : data-mosaune-enregistre sur le formulaire, après son envoi ;
+// - abandonné : button[data-mosaune-abandonner], ou retour à l’image en place.
+// Refusé parce que l’image a changé entre-temps, le formulaire revient avec
+// data-mosaune-conflit : [data-mosaune-si-conflit] le dit, le bouton d’envoi
+// prend le nom de son data-mosaune-remplacer, et cliquer dessus est alors une
+// confirmation, valable pour la seule image montrée par ce refus.
 
-const effacer = new WeakMap(); // par formulaire
-const envoyes = new WeakSet();
+const suivis = new WeakMap(); // par formulaire
 document.addEventListener("mosaune:page", () => {
-  for (const f of document.querySelectorAll("form[data-mosaune-choix-image]")) {
-    if (!envoyes.delete(f)) continue;
-    if (f.hasAttribute("data-mosaune-enregistre")) effacer.get(f)?.();
-  }
+  for (const f of document.querySelectorAll("form[data-mosaune-choix-image]")) suivis.get(f)?.();
 });
 
 const COTE = 960; // points, côté le plus long de l’aperçu
@@ -32,9 +39,8 @@ export function equiperApercu(champ) {
   const toile = boite?.querySelector("canvas");
   const texte = boite?.querySelector("[data-mosaune-apercu-texte]");
   if (!toile || !texte) return;
-  const choix = champ.form?.hasAttribute("data-mosaune-choix-image") ? champ.form : null;
   const image2 = boite.querySelector("[data-mosaune-apercu-image]");
-  const radios = () => (choix ? [...choix.querySelectorAll('input[type="radio"][name="image"]')] : []);
+  const form = champ.form?.hasAttribute("data-mosaune-choix-image") && image2 ? champ.form : null;
   let numero = 0;
 
   const montrer = async () => {
@@ -44,7 +50,6 @@ export function equiperApercu(champ) {
     texte.textContent = "";
     boite.hidden = !fichier;
     if (image2) image2.hidden = true;
-    for (const r of radios()) r.checked = !fichier && r.defaultChecked;
     if (!fichier) return;
     const max = Number(champ.dataset.mosauneOctets) || Infinity;
     if (fichier.size > max) {
@@ -70,28 +75,95 @@ export function equiperApercu(champ) {
     }
     image.close();
   };
-  champ.addEventListener("change", montrer);
-  if (choix && image2) {
-    choix.addEventListener("change", (ev) => {
-      const r = ev.target;
-      if (r.type !== "radio" || r.name !== "image") return;
-      numero++;
-      champ.value = "";
-      toile.hidden = true;
-      boite.hidden = r.defaultChecked; // déjà celle de la page
-      const etiquette = r.closest(".mosaune-image-choix");
-      const src = etiquette?.querySelector("img")?.src;
-      image2.hidden = !src;
-      if (src) image2.src = src;
-      texte.textContent = `${etiquette?.textContent.trim() || "Votre choix"} : pas encore enregistré`;
-    });
-    choix.addEventListener("submit", () => envoyes.add(choix));
-    effacer.set(choix, () => {
-      for (const r of radios()) r.defaultChecked = r.checked;
-      champ.value = "";
-      numero++;
-      boite.hidden = true;
-    });
+  if (!form) {
+    champ.addEventListener("change", montrer);
+    if (champ.files.length) montrer();
+    return;
   }
-  if (champ.files.length) montrer();
+
+  // Le choix qui attend : sa valeur (« » : un fichier) et s’il a été refusé.
+  // La révision qui l’accompagne est dans son champ.
+  let attente = null;
+  let envoi = null; // ce qui est parti, jusqu’à la page suivante
+  const revision = form.elements.namedItem("revision");
+  const envoyer = form.querySelector('button[type="submit"]');
+  const nom = envoyer.textContent;
+  const abandonner = form.querySelector("[data-mosaune-abandonner]");
+  const radios = () => [...form.querySelectorAll('input[type="radio"][name="image"]')];
+  // Laissés tels quels par accorder.js : l’aperçu, qui n’appartient qu’à ce
+  // script, et la révision tant qu’un choix attend.
+  boite.setAttribute("data-mosaune-garder", "");
+  const tenir = (oui) => revision.toggleAttribute("data-mosaune-garder", oui);
+  const montrerEtat = () => {
+    const place = form.dataset.mosauneChoixImage;
+    for (const r of radios()) r.checked = r.value === (attente ? attente.valeur : place);
+    if (!attente) revision.value = form.dataset.mosauneRevision;
+    tenir(!!attente);
+    for (const e of form.querySelectorAll("[data-mosaune-si-conflit]")) e.hidden = !attente?.conflit;
+    envoyer.textContent = (attente?.conflit && envoyer.dataset.mosauneRemplacer) || nom;
+    if (abandonner) abandonner.hidden = !attente;
+  };
+  const oublier = () => {
+    attente = null;
+    champ.value = "";
+    montrer();
+    montrerEtat();
+  };
+  // Un second choix garde la révision du premier : ce qui a changé depuis
+  // n’a pas encore été dit.
+  const choisir = (valeur) => {
+    attente = { valeur, conflit: !!attente?.conflit };
+    montrerEtat();
+  };
+  const prendre = (r) => {
+    if (r.value === form.dataset.mosauneChoixImage) return oublier(); // déjà en place
+    numero++;
+    champ.value = "";
+    choisir(r.value);
+    toile.hidden = true;
+    boite.hidden = false;
+    const etiquette = r.closest(".mosaune-image-choix");
+    const src = etiquette?.querySelector("img")?.src;
+    image2.hidden = !src;
+    if (src) image2.src = src;
+    texte.textContent = `${etiquette?.textContent.trim() || "Votre choix"} : pas encore enregistré`;
+  };
+  const prendreFichier = () => {
+    if (!champ.files.length) return oublier();
+    choisir("");
+    montrer();
+  };
+
+  champ.addEventListener("change", prendreFichier);
+  form.addEventListener("change", (ev) => ev.target.type === "radio" && ev.target.name === "image" && prendre(ev.target));
+  form.addEventListener("mosaune:contenu", montrerEtat); // les images à choisir viennent d’arriver
+  abandonner?.addEventListener("click", () => {
+    oublier();
+    envoyer.focus({ preventScroll: true }); // ce bouton vient de disparaître
+  });
+  form.addEventListener("submit", () => {
+    envoi = { numero, revision: revision.value };
+  });
+  suivis.set(form, () => {
+    const parti = envoi;
+    envoi = null;
+    if (parti && attente) {
+      if (form.hasAttribute("data-mosaune-enregistre")) {
+        if (parti.numero === numero) return oublier();
+        // Autre choix fait pendant l’envoi : il suit cet enregistrement-là, pas
+        // ce qu’un autre aurait changé depuis.
+        if (form.dataset.mosauneRevision !== parti.revision) revision.value = String(Number(parti.revision) + 1);
+        attente.conflit = false;
+      } else if (form.hasAttribute("data-mosaune-conflit")) {
+        attente.conflit = true;
+        revision.value = form.dataset.mosauneRevision;
+      }
+    }
+    montrerEtat();
+  });
+
+  // Choisi avant l’arrivée de ce script.
+  const coche = radios().find((r) => r.checked && r.value !== form.dataset.mosauneChoixImage);
+  if (champ.files.length) prendreFichier();
+  else if (coche) prendre(coche);
 }

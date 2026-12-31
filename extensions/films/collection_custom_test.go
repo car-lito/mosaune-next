@@ -234,6 +234,84 @@ func TestAutoTextsUnknownSource(t *testing.T) {
 	}
 }
 
+// The source has the same text as the user, or none: what the user chose stays.
+func TestAutoTextsStayChosen(t *testing.T) {
+	media, _ := sagaMedia(t)
+	run, data := start(t, extension.Env{Media: media, Services: player{}})
+	source := func(title, overview string) {
+		c := testCollections["tmdb:1"]
+		c.Title, c.Overview = title, overview
+		testCollections["tmdb:1"] = c
+	}
+	source("La Saga", "")
+	saveTexts(t, run, 303, map[string]string{"description": "Mon résumé", "tri": "Alpha"})
+	saveTexts(t, run, 303, map[string]string{"description": ""})
+	source("Alpha", "Une nouvelle description")
+	_, page := get(t, run, sagaPath)
+	lacks(t, page, "Une nouvelle description")
+	contains(t, page, "ne montrer aucune description")
+	// Each of the other texts saved alone.
+	saveTexts(t, run, 303, map[string]string{"description": "Seulement ce texte"})
+	saveTexts(t, run, 303, map[string]string{"titre": "Bêta"})
+	saveTexts(t, run, 303, map[string]string{"titre": "Alpha"}) // that of the source again
+	if d := display1(t, data).Texts; d.SortTitle != "Alpha" || d.Title != "" || d.Overview == nil {
+		t.Fatalf("%+v", d)
+	}
+	source("Gamma", "")
+	if d := display1(t, data).Texts; d.SortTitle != "Alpha" {
+		t.Fatalf("%+v", d)
+	}
+	saveTexts(t, run, 303, map[string]string{"tri": ""}) // emptied: sorted like the title
+	if d := display1(t, data).Texts; d.SortTitle != "" {
+		t.Fatalf("%+v", d)
+	}
+}
+
+// Without the answer of the source, its title is the one it gave to the films.
+func TestAutoTitleOfSource(t *testing.T) {
+	media, _ := sagaMedia(t)
+	delete(testCollections, "tmdb:1")
+	run, data := start(t, extension.Env{Media: media, Services: player{}})
+	_, page := get(t, run, sagaPath)
+	theirs := between(page, "<h1 id=\"title\">", "</h1>")
+	saveTexts(t, run, 303, map[string]string{"titre": "Mon titre"})
+	_, page = get(t, run, sagaPath)
+	contains(t, page, "À l’origine : "+theirs)
+	lacks(t, page, "À l’origine : Mon titre")
+	submit(t, run, sagaPath+"/masquer", url.Values{"revision": {"0"}})
+	raw, _ := os.ReadFile(filepath.Join(data, "collections-auto.json"))
+	contains(t, string(raw), theirs)
+	lacks(t, string(raw), "Mon titre")
+}
+
+// A picture changed meanwhile: the page of the refusal says so in its own tab
+// only, with the revision to confirm.
+func TestAutoPictureClash(t *testing.T) {
+	media, _ := sagaMedia(t)
+	offerPictures(t)
+	run, _ := start(t, extension.Env{Media: media, Services: player{}})
+	for kind, choice := range map[string]string{"affiche": "source:p1.jpg", "fond": "source:b1.jpg"} {
+		mustImage(t, run, kind, "0", "", asPNG(t, halves(90, 120, true)))
+		_, page := get(t, run, sagaPath)
+		lacks(t, page, "data-mosaune-conflit")
+		contains(t, page, `data-mosaune-choix-image="" data-mosaune-revision="1"`)
+		for _, file := range [][]byte{nil, asPNG(t, halves(80, 120, false))} {
+			code, page := sendImage(t, run, kind, "0", choice, file)
+			form := between(page, `<form id="choix-`+kind+`"`, ">")
+			if code != 409 || !strings.Contains(form, `data-mosaune-revision="1" data-mosaune-conflit`) || strings.Count(page, "data-mosaune-conflit") != 1 {
+				t.Fatal(kind, code, form)
+			}
+		}
+		mustImage(t, run, kind, "1", choice, nil)
+		_, page = get(t, run, sagaPath)
+		contains(t, page, `data-mosaune-choix-image="`+choice+`" data-mosaune-revision="2"`)
+		mustImage(t, run, kind, "2", "auto", nil)
+	}
+	if _, page := sendImage(t, run, "affiche", "3", "source:inconnue.jpg", nil); strings.Contains(page, "data-mosaune-conflit") {
+		t.Fatal("not a clash")
+	}
+}
+
 func TestAutoPictures(t *testing.T) {
 	media, ids := sagaMedia(t)
 	offerPictures(t)
