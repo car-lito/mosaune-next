@@ -24,6 +24,25 @@
 // data-mosaune-conflit : [data-mosaune-si-conflit] le dit, le bouton d’envoi
 // prend le nom de son data-mosaune-remplacer, et cliquer dessus est alors une
 // confirmation, valable pour la seule image montrée par ce refus.
+//
+// Ce bouton est celui qui vient d’être activé, au même endroit et avec le
+// focus : la confirmation demande donc un geste nouveau. Après chaque refus,
+// il attend REPIT (aria-disabled). Sont ignorés, et relancent cette attente :
+// un geste fait pendant celle-ci ou commencé avant le refus, la suite d’un
+// double clic et la répétition d’une touche tenue.
+
+const REPIT = 600; // ms ; plus long qu’un double clic ou un double toucher
+
+// Début de l’appui en cours, souris, doigt ou touche ; null entre deux. Un
+// lecteur d’écran peut activer un bouton sans aucun appui.
+let appui = null;
+const appuyer = (ev) => {
+  if (!ev.repeat) appui = performance.now();
+  else appui ??= 0; // touche déjà tenue avant ce script
+};
+const relacher = () => setTimeout(() => (appui = null)); // après le clic que le relâchement déclenche
+for (const type of ["pointerdown", "keydown"]) document.addEventListener(type, appuyer, true);
+for (const type of ["pointerup", "pointercancel", "keyup"]) document.addEventListener(type, relacher, true);
 
 const suivis = new WeakMap(); // par formulaire
 document.addEventListener("mosaune:page", () => {
@@ -85,6 +104,8 @@ export function equiperApercu(champ) {
   // La révision qui l’accompagne est dans son champ.
   let attente = null;
   let envoi = null; // ce qui est parti, jusqu’à la page suivante
+  let refus = null; // heure du dernier refus, ou du dernier geste ignoré depuis
+  let repit = 0;
   const revision = form.elements.namedItem("revision");
   const envoyer = form.querySelector('button[type="submit"]');
   const nom = envoyer.textContent;
@@ -94,6 +115,17 @@ export function equiperApercu(champ) {
   // script, et la révision tant qu’un choix attend.
   boite.setAttribute("data-mosaune-garder", "");
   const tenir = (oui) => revision.toggleAttribute("data-mosaune-garder", oui);
+  const enRepit = () => !!attente?.conflit && performance.now() - refus < REPIT;
+  const montrerRepit = () => {
+    clearTimeout(repit);
+    if (!enRepit()) return envoyer.removeAttribute("aria-disabled");
+    envoyer.setAttribute("aria-disabled", "true");
+    repit = setTimeout(montrerRepit, refus + REPIT - performance.now() + 1);
+  };
+  const reposer = () => {
+    refus = performance.now();
+    montrerRepit();
+  };
   const montrerEtat = () => {
     const place = form.dataset.mosauneChoixImage;
     for (const r of radios()) r.checked = r.value === (attente ? attente.valeur : place);
@@ -102,6 +134,7 @@ export function equiperApercu(champ) {
     for (const e of form.querySelectorAll("[data-mosaune-si-conflit]")) e.hidden = !attente?.conflit;
     envoyer.textContent = (attente?.conflit && envoyer.dataset.mosauneRemplacer) || nom;
     if (abandonner) abandonner.hidden = !attente;
+    montrerRepit();
   };
   const oublier = () => {
     attente = null;
@@ -141,6 +174,13 @@ export function equiperApercu(champ) {
     oublier();
     envoyer.focus({ preventScroll: true }); // ce bouton vient de disparaître
   });
+  // Entrée dans un champ passe aussi par un clic sur ce bouton.
+  envoyer.addEventListener("click", (ev) => {
+    if (!attente?.conflit) return;
+    if (!enRepit() && ev.detail < 2 && (appui === null || appui > refus)) return;
+    ev.preventDefault();
+    reposer();
+  });
   form.addEventListener("submit", () => {
     envoi = { numero, revision: revision.value };
   });
@@ -156,6 +196,7 @@ export function equiperApercu(champ) {
         attente.conflit = false;
       } else if (form.hasAttribute("data-mosaune-conflit")) {
         attente.conflit = true;
+        refus = performance.now();
         revision.value = form.dataset.mosauneRevision;
       }
     }

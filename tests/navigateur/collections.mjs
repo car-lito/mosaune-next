@@ -353,7 +353,48 @@ try {
   for (const [nom, sorte, propose, remplacer] of [["Affiche", "affiche", "source:p1.jpg", "Remplacer l’affiche actuelle"], ["Fond", "fond", "source:b1.jpg", "Remplacer le fond actuel"]]) {
     for (const local of [true, false]) {
       const depart = bloc(sorte).revision;
-      const utiliser = () => page.cliquer(`document.querySelector("#utiliser-${sorte}")`);
+      const bouton = `document.querySelector("#utiliser-${sorte}")`;
+      const utiliser = () => page.cliquer(bouton);
+      // Une confirmation : après l’attente qui suit un refus.
+      const pret = () => page.jusqua(`!${bouton}.hasAttribute("aria-disabled")`, `${nom} : confirmation possible`);
+      // Le geste qui a été refusé ne confirme rien, même poursuivi.
+      const rienConfirme = async (fichierEnPlace, rev, geste) => {
+        await attendre(300);
+        page.verifier(bloc(sorte).file === fichierEnPlace && bloc(sorte).revision === rev && surDisque(fichierEnPlace) && (await page.eval(`!document.querySelector("#choix-${sorte} [data-mosaune-si-conflit]").hidden`)), `${sorte} : ${geste} ne confirme rien`);
+      };
+      const refuse = (rev) => page.jusqua(`!document.querySelector("#choix-${sorte} [data-mosaune-si-conflit]").hidden && document.querySelector("#choix-${sorte}").elements.revision.value === "${rev}" && ${MONTREE}`, `${nom} : refus, révision ${rev}`);
+      const doubleClic = async (rev) => {
+        const p = await page.eval(`(() => { const b = ${bouton}; b.scrollIntoView({ block: "nearest" }); const r = b.getBoundingClientRect(); return { x: r.x + r.width / 2, y: r.y + r.height / 2 }; })()`);
+        const souris = async (clickCount) => {
+          for (const type of ["mousePressed", "mouseReleased"]) await page.envoyer("Input.dispatchMouseEvent", { type, ...p, button: "left", clickCount });
+        };
+        await page.envoyer("Input.dispatchMouseEvent", { type: "mouseMoved", ...p });
+        await souris(1);
+        await refuse(rev);
+        await souris(2);
+        await souris(1); // deux touchers d’un doigt comptent chacun pour un
+        await attendre(700);
+        await souris(3); // double clic réglé très lent
+      };
+      const entree = (type, autoRepeat = false) => page.envoyer("Input.dispatchKeyEvent", { type, autoRepeat, key: "Enter", code: "Enter", windowsVirtualKeyCode: 13, text: type === "keyDown" ? "\r" : undefined });
+      const entreeTenue = async (rev) => {
+        await page.eval(`(${bouton}.focus({ preventScroll: true }), true)`);
+        await entree("keyDown");
+        await refuse(rev);
+        await attendre(700); // une répétition tardive, puis de plus en plus serrées
+        for (let i = 0; i < 25; i++) {
+          await entree("keyDown", true);
+          await attendre(33);
+        }
+        await entree("keyUp");
+      };
+      // Au clavier : la touche relâchée, puis pressée de nouveau.
+      const confirmerAuClavier = async () => {
+        page.verifier(await page.eval(`document.activeElement === ${bouton}`), `${sorte} : le bouton garde le focus`);
+        await pret();
+        await entree("keyDown");
+        await entree("keyUp");
+      };
       await page.cliquer(onglet(nom));
       await page.jusqua(`!!document.querySelector('#images-${sorte} input[value="${propose}"]')`, `${nom} : images`);
       if (local) await fichier(`#fichier-${sorte}`, image);
@@ -369,8 +410,9 @@ try {
       await page.cliquer(onglet(nom));
       await attendu(sorte, attente, "changé ailleurs : le choix garde sa révision");
       page.verifier(await page.eval(`document.querySelector("#choix-${sorte} figure img").src.endsWith("${autreImage}")`), `${sorte} : l’image de l’autre est l’actuelle`);
-      await utiliser();
-      await page.jusqua(`!document.querySelector("#choix-${sorte} [data-mosaune-si-conflit]").hidden && ${MONTREE}`, `${nom} : refus`);
+      if (local) await doubleClic(depart + 1);
+      else await entreeTenue(depart + 1);
+      await rienConfirme(autreImage, depart + 1, local ? "le double clic" : "la touche Entrée tenue");
       page.verifier(bloc(sorte).file === autreImage && bloc(sorte).revision === depart + 1 && surDisque(autreImage), `${sorte} : l’image de l’autre est gardée`);
       const refus = { ...attente, revision: String(depart + 1), conflit: true, bouton: remplacer };
       await attendu(sorte, refus, "refus : tout est gardé, à confirmer");
@@ -388,11 +430,17 @@ try {
       // La confirmation ne vaut que pour l’image montrée.
       await ailleurs(sorte, depart + 1);
       const derniere = bloc(sorte).file;
-      await utiliser();
-      await page.jusqua(`document.querySelector("#choix-${sorte}").elements.revision.value === "${depart + 2}" && ${MONTREE}`, `${nom} : second refus`);
+      await pret();
+      if (local) await entreeTenue(depart + 2);
+      else await doubleClic(depart + 2);
+      await rienConfirme(derniere, depart + 2, local ? "la touche tenue, au second refus," : "le double clic, au second refus,");
       page.verifier(bloc(sorte).file === derniere && surDisque(derniere), `${sorte} : encore changé, encore refusé`);
       if (local) {
-        await utiliser();
+        if (sorte === "affiche") await confirmerAuClavier();
+        else {
+          await pret();
+          await utiliser();
+        }
         await page.jusqua(`document.querySelector("#apercu-${sorte}").hidden && ${MONTREE}`, `${nom} : confirmé`);
         page.verifier(bloc(sorte).revision === depart + 3 && bloc(sorte).file !== derniere && !surDisque(derniere), `${sorte} : remplacée après confirmation`);
       } else {

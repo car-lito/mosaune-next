@@ -662,7 +662,8 @@ select[data-mosaune-deroulant] { padding-right: 2.2rem; }
   cursor: pointer;
 }
 .mosaune .mosaune-deroulant:hover, .mosaune .mosaune-deroulant[aria-expanded="true"] { border-color: var(--mosaune-accent); }
-.mosaune .mosaune-deroulant:disabled { opacity: 0.5; cursor: default; }
+.mosaune .mosaune-deroulant:disabled,
+.mosaune .mosaune-bouton[aria-disabled="true"] { opacity: 0.5; cursor: default; }
 .mosaune-deroulant::after {
   content: "";
   flex: none;
