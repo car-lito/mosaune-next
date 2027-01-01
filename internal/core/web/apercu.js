@@ -28,21 +28,36 @@
 // Ce bouton est celui qui vient d’être activé, au même endroit et avec le
 // focus : la confirmation demande donc un geste nouveau. Après chaque refus,
 // il attend REPIT (aria-disabled). Sont ignorés, et relancent cette attente :
-// un geste fait pendant celle-ci ou commencé avant le refus, la suite d’un
-// double clic et la répétition d’une touche tenue.
+// un geste commencé avant la fin de celle-ci, même relâché après, la suite
+// d’un double clic et la répétition d’une touche tenue.
 
 const REPIT = 600; // ms ; plus long qu’un double clic ou un double toucher
 
-// Début de l’appui en cours, souris, doigt ou touche ; null entre deux. Un
-// lecteur d’écran peut activer un bouton sans aucun appui.
-let appui = null;
-const appuyer = (ev) => {
-  if (!ev.repeat) appui = performance.now();
-  else appui ??= 0; // touche déjà tenue avant ce script
+// Début de l’appui en cours, null entre deux : touche qui active un bouton, et
+// bouton principal de la souris ou doigt. Séparés, car relâcher l’un n’est pas
+// relâcher l’autre. Un lecteur d’écran peut activer un bouton sans appui.
+const appuis = { touche: null, pointeur: null };
+const sorteAppui = (ev) => {
+  if (ev.type.startsWith("pointer")) return ev.button > 0 ? null : "pointeur";
+  return ev.key === "Enter" || ev.key === " " ? "touche" : null;
 };
-const relacher = () => setTimeout(() => (appui = null)); // après le clic que le relâchement déclenche
+const appuyer = (ev) => {
+  const sorte = sorteAppui(ev);
+  if (!sorte) return;
+  if (!ev.repeat) appuis[sorte] = performance.now();
+  else appuis[sorte] ??= 0; // déjà tenue avant ce script
+};
+const relacher = (ev) => {
+  const sorte = sorteAppui(ev);
+  if (!sorte) return;
+  const debut = appuis[sorte];
+  // Après le clic que le relâchement déclenche, sauf si un autre appui a suivi.
+  setTimeout(() => appuis[sorte] === debut && (appuis[sorte] = null));
+};
 for (const type of ["pointerdown", "keydown"]) document.addEventListener(type, appuyer, true);
 for (const type of ["pointerup", "pointercancel", "keyup"]) document.addEventListener(type, relacher, true);
+// Relâché dans une autre fenêtre : rien ne le dirait ici.
+window.addEventListener("blur", () => (appuis.touche = appuis.pointeur = null));
 
 const suivis = new WeakMap(); // par formulaire
 document.addEventListener("mosaune:page", () => {
@@ -177,7 +192,8 @@ export function equiperApercu(champ) {
   // Entrée dans un champ passe aussi par un clic sur ce bouton.
   envoyer.addEventListener("click", (ev) => {
     if (!attente?.conflit) return;
-    if (!enRepit() && ev.detail < 2 && (appui === null || appui > refus)) return;
+    const appui = appuis[ev.detail ? "pointeur" : "touche"]; // un clic du clavier a un detail nul
+    if (!enRepit() && ev.detail < 2 && (appui === null || appui >= refus + REPIT)) return;
     ev.preventDefault();
     reposer();
   });

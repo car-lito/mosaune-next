@@ -388,6 +388,20 @@ try {
         }
         await entree("keyUp");
       };
+      // Appui commencé pendant l’attente, relâché une fois le bouton réactivé.
+      const appuiLong = async (souris) => {
+        const p = await page.eval(`(() => { const b = ${bouton}, r = b.getBoundingClientRect(); b.focus({ preventScroll: true }); return { x: r.x + r.width / 2, y: r.y + r.height / 2 }; })()`);
+        const geste = (debut) =>
+          souris
+            ? page.envoyer("Input.dispatchMouseEvent", { type: debut ? "mousePressed" : "mouseReleased", ...p, button: "left", clickCount: 1 })
+            : page.envoyer("Input.dispatchKeyEvent", { type: debut ? "keyDown" : "keyUp", key: " ", code: "Space", windowsVirtualKeyCode: 32, text: debut ? " " : undefined });
+        // La suite d’un double clic, ignorée, relance l’attente.
+        for (const type of ["mousePressed", "mouseReleased"]) await page.envoyer("Input.dispatchMouseEvent", { type, ...p, button: "left", clickCount: 2 });
+        await geste(true);
+        page.verifier(await page.eval(`${bouton}.getAttribute("aria-disabled") === "true"`), `${sorte} : appui commencé pendant l’attente`);
+        await pret();
+        await geste(false);
+      };
       // Au clavier : la touche relâchée, puis pressée de nouveau.
       const confirmerAuClavier = async () => {
         page.verifier(await page.eval(`document.activeElement === ${bouton}`), `${sorte} : le bouton garde le focus`);
@@ -434,6 +448,15 @@ try {
       if (local) await entreeTenue(depart + 2);
       else await doubleClic(depart + 2);
       await rienConfirme(derniere, depart + 2, local ? "la touche tenue, au second refus," : "le double clic, au second refus,");
+      for (const souris of [false, true]) {
+        await appuiLong(souris);
+        await rienConfirme(derniere, depart + 2, `${souris ? "la souris" : "Espace"}, pendant l’attente puis relâché après,`);
+      }
+      // Activation sans appui, comme un lecteur d’écran : l’envoi est retenu
+      // ici, seul compte qu’il parte ou non.
+      const sansAppui = () => page.eval(`(() => { let parti = false; const voir = (ev) => { parti = true; ev.preventDefault(); ev.stopImmediatePropagation(); }; window.addEventListener("submit", voir, true); ${bouton}.click(); window.removeEventListener("submit", voir, true); return parti; })()`);
+      await pret();
+      page.verifier(await sansAppui(), `${sorte} : activation sans appui acceptée après l’attente`);
       page.verifier(bloc(sorte).file === derniere && surDisque(derniere), `${sorte} : encore changé, encore refusé`);
       if (local) {
         if (sorte === "affiche") await confirmerAuClavier();
