@@ -198,7 +198,7 @@ try {
     if (detour) {
       await page.eval(`(() => { window.__fiche = document.querySelector("main"); const a = document.createElement("a"); a.href = location.pathname + "?detour=1"; a.id = "detour"; a.textContent = "détour"; document.querySelector("h1").after(a); return true; })()`);
       await page.cliquer(`document.getElementById("detour")`);
-      await page.jusqua(`window.__meme && location.search === "?detour=1" && document.querySelector("main") !== window.__fiche && !!document.querySelector(".mosaune-fil a")`, "autre fiche ouverte sur place");
+      await page.jusqua(`window.__meme && location.search === "?detour=1" && document.querySelector("main") !== window.__fiche && !document.querySelector("main[data-mosaune-arrive], main[data-mosaune-preparation]") && !!document.querySelector(".mosaune-fil a")`, "autre fiche ouverte sur place");
     }
     await page.cliquer(`document.querySelector(".mosaune-fil a")`);
     const nom = detour ? "lien « Films » après un détour" : "lien « Films » vers Découvrir";
