@@ -305,6 +305,7 @@ type collectionView struct {
 	Image, Fallback  string // the poster (shownPicture)
 	Behind           string // Fallback of the backdrop
 	Edit             *autoEdit
+	Queue            string // address of its queue, "" without one
 	Facts            []string
 	Heading          string
 	Cards            []card
@@ -340,6 +341,7 @@ func (r *running) renderAuto(w http.ResponseWriter, req *http.Request, code int,
 	if req.Method == http.MethodPost {
 		data.Up = "../../../"
 	}
+	var scripts []string
 	choices, ok := r.auto.choices()
 	data.Revision = choices.revisionOf(ref)
 	hidden, isHidden := choices.Hidden[ref]
@@ -380,12 +382,16 @@ func (r *running) renderAuto(w http.ResponseWriter, req *http.Request, code int,
 			}
 		}
 		data.Cards = r.memberCards(req.Context(), c, data.Up)
+		var player string
+		if data.Queue, player = r.queueAddress(c, data.Up); player != "" {
+			scripts = append(scripts, player)
+		}
 	}
 	title := data.C.Title
 	if title == "" {
 		title = "Collection"
 	}
-	data.Shell = extension.NewShell(req, r.env.Services, title+" · Films")
+	data.Shell = extension.NewShell(req, r.env.Services, title+" · Films", scripts...)
 	if data.State == "" {
 		// Hiding the absent films changes the page in place.
 		data.Shell.View = "films/collections/auto/" + ref
@@ -401,9 +407,13 @@ func (r *running) findAuto(ctx context.Context, ref string) (collection, bool) {
 	if r.env.Services == nil {
 		return collection{}, false
 	}
-	all := r.entries(ctx)
-	mine := groupCollections(all)[ref]
 	c, known := r.env.Services.Collection(ctx, extension.KindFilm, ref)
+	return r.buildAuto(r.entries(ctx), ref, c, known)
+}
+
+// buildAuto is findAuto once the source has answered.
+func (r *running) buildAuto(all []entry, ref string, c extension.Collection, known bool) (collection, bool) {
+	mine := groupCollections(all)[ref]
 	if !known && len(mine) == 0 {
 		return collection{}, false
 	}
@@ -829,6 +839,9 @@ var collectionTemplate = extension.Page("collection", funcs, cardTemplate+notice
 <p id="collection-description" class="mosaune-resume mosaune-texte-libre">{{.}}</p>
 {{- end}}
 <div class="mosaune-actions">
+{{- with .Queue}}
+<button type="button" id="tout-lire" class="mosaune-bouton mosaune-bouton-principal" data-icone="lecture" data-mosaune-file="{{.}}">Tout lire</button>
+{{- end}}
 {{- if .Manual}}
 <a class="mosaune-bouton" id="modifier-collection" href="{{.Ref}}/modifier" data-icone="modifier">Modifier</a>
 {{- else}}

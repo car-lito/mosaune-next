@@ -145,7 +145,12 @@ func (r *running) manualPage(w http.ResponseWriter, req *http.Request) {
 	if c.ByDate {
 		data.Heading = "Dans l’ordre de sortie"
 	}
-	data.Shell = extension.NewShell(req, r.env.Services, c.Title+" · Films")
+	var scripts []string
+	var player string
+	if data.Queue, player = r.queueAddress(model, data.Up); player != "" {
+		scripts = append(scripts, player)
+	}
+	data.Shell = extension.NewShell(req, r.env.Services, c.Title+" · Films", scripts...)
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
 	_ = collectionTemplate.Execute(w, data)
 }
@@ -291,6 +296,8 @@ const (
 
 func (r *running) manualForm(w http.ResponseWriter, req *http.Request) {
 	switch req.PathValue("action") {
+	case "file":
+		r.manualQueue(w, req)
 	case "modifier", "ajouter", "retrouver", "affiche", "fond":
 		r.renderManual(w, req, req.PathValue("action"), http.StatusOK, nil)
 	case "ordre", "deplacer", "retirer", "supprimer":

@@ -175,7 +175,7 @@ type player struct{ prefix, details string }
 
 func (p player) Provider(c string) (string, bool) {
 	switch c {
-	case extension.VideoPlayer:
+	case extension.VideoPlayer, extension.VideoQueue:
 		return p.prefix, p.prefix != ""
 	case extension.FilmDetails:
 		return p.details, p.details != ""

@@ -41,7 +41,7 @@ Capacité `file-lecture` (`extension.VideoQueue`), fournie par le même lecteur.
 - elle donne la liste avec `extension.WriteQueue` : titre, puis pour chaque vidéo son adresse, son type, son titre et son affiche. 1000 vidéos au plus, adresses de ce serveur seulement ;
 - sa page pose un bouton `data-mosaune-file="<adresse de la liste>"`, seulement si un lecteur fournit la capacité. Le bouton suit ensuite l’état réel : Pause, Reprendre.
 
-Aucune page ne propose encore de file : ce sera fait pour les collections de Films.
+Une adresse qui répond 404 (collection supprimée depuis l’affichage de la page) donne « Cette liste n’est plus disponible ». Les [collections de Films](films.md#tout-lire) proposent leur file.
 
 - **Une demande, au clic**. Puis plus rien n’est demandé au serveur pour la file. Ni le fichier suivant ni les affiches ne sont chargés d’avance ; celles du panneau le sont à son ouverture, au fil du défilement. `file.js` et `enchainement.js` sont chargés à la première file.
 - **Liste vide, en échec ou trop lente** (15 s, scripts et feuille de style compris) : dit, et ce qui est en lecture continue. Une seule demande à la fois, la plus récente. Toute commande de lecture donnée entre-temps (lecture, pause, déplacement, autre vidéo) ou la fermeture du lecteur l’abandonne ; un passage automatique, le volume ou le panneau, non.
@@ -130,6 +130,7 @@ Chaque option ne s’affiche que si elle a un effet réel sur le média et l’a
 
 - `node tests/navigateur/lecture.mjs [navigateur]` : boutons de la page et état réel, avec deux films synthétiques : fiche du film en cours, autre fiche, retour arrière, bandeau, fin, erreur, fermeture.
 - `node tests/navigateur/file.mjs [navigateur] [partie]` : la file, donnée par une famille fictive (`serveur-file`).
+- `node tests/navigateur/tout-lire.mjs [navigateur]` : « Tout lire » des collections de Films, modifiées ou supprimées entre l’affichage et le clic.
 - `go test ./...` : routes du lecteur, du fichier servi par plages (`Range`) et des capacités entre extensions. `internal/extension/media_test.go` vérifie, avec une limite réduite à 300 ms, qu’un transfert lent mais actif n’est pas coupé (fichier entier et plage), que le même transfert sans `ServeMedia` l’est, qu’un client qui ne lit plus est abandonné et qu’une annulation, côté client ou côté serveur, arrête l’envoi.
 - `node tests/navigateur/lecteur.mjs <adresse> [navigateur]` : parcours complet dans un vrai navigateur sans fenêtre, piloté par son protocole de débogage, sans dépendance :
   - Films installe le lecteur ;

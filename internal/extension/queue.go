@@ -15,7 +15,8 @@ import (
 //
 // plays it from its first video. The address is asked once, at the click;
 // the queue then lives in the player until it is closed or the page is
-// loaded again. The element follows the queue as one of a video does
+// loaded again. An address that answers 404 is said to be a list no longer
+// there. The element follows the queue as one of a video does
 // (VideoPlayer); without aria-label nor title, its text says it.
 //
 // A page shows such an element only when a provider runs.

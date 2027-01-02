@@ -57,6 +57,8 @@ export class File {
 export async function demander(adresse, signal) {
   if (!interne(adresse, location.href)) throw new Refus("Cette file de lecture n’est pas lisible.");
   const r = await fetch(adresse, { signal, credentials: "same-origin", headers: { Accept: "application/json" } });
+  // La collection, par exemple, a été supprimée depuis l’affichage de la page.
+  if (r.status === 404) throw new Refus("Cette liste n’est plus disponible. Rechargez la page.");
   if (!r.ok || !(r.headers.get("Content-Type") || "").startsWith("application/json")) throw new Error(String(r.status));
   return new File(adresse, (await r.json()) || {});
 }

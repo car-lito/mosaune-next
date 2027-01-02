@@ -137,7 +137,8 @@ try {
     await page.eval(`(window.__v = ${V}, true)`);
     await poser("vide", adresseFile("Vide", []));
     await poser("absente", "/x/famille/rien");
-    for (const [nom, texte] of [["vide", "Rien à lire ici"], ["absente", "n’a pas pu être chargée"]]) {
+    await poser("autre", "/x/films/"); // une page, pas une liste
+    for (const [nom, texte] of [["vide", "Rien à lire ici"], ["absente", "plus disponible"], ["autre", "n’a pas pu être chargée"]]) {
       await page.cliquer(B(nom));
       await page.jusqua(`${notifications}.includes("${texte}") && !${B(nom)}.hasAttribute("aria-busy")`, `file ${nom} : dite`, 10000, notifications);
       page.verifier(await page.eval(`window.__v === ${V} && !${V}.paused && !${L}.hasAttribute("file") && ${L}.mode === "bandeau" && ${V}.src.endsWith("${id("Alpha")}")`), `file ${nom} : le film continue`);

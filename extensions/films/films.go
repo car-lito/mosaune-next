@@ -132,6 +132,7 @@ func (f films) Start(env extension.Env) (extension.Running, error) {
 	r.mux.HandleFunc("GET /collections/creer", func(w http.ResponseWriter, _ *http.Request) { seeOther(w, "../collections") })
 	r.mux.HandleFunc("POST /fiche/{id}/collections", r.filmInManual)
 	r.mux.HandleFunc("GET /collections/auto/{ref}", r.autoCollection)
+	r.mux.HandleFunc("GET /collections/auto/{ref}/file", r.autoQueue)
 	r.mux.HandleFunc("POST /collections/auto/{ref}/masquer", r.hideAuto)
 	r.mux.HandleFunc("POST /collections/auto/{ref}/afficher", r.showAuto)
 	r.mux.HandleFunc("POST /collections/auto/{ref}/absents", r.setAbsents)

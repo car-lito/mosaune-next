@@ -99,6 +99,16 @@ Les choix sont dans les données de **Films** (`collections-auto.json`), pas dan
 - **Fichiers envoyés** : mêmes règles que ceux des [manuelles](#images-envoyées), dans `collections-auto/images/`, un dossier que la 0.16.1 ne nettoie pas. Rien n’y est effacé si `collections-affichage.json` est illisible.
 - **Coût** : aucune demande de plus pour montrer une collection. La liste des images se charge à l’ouverture de l’onglet ([TMDB](tmdb.md#sagas)).
 
+### Tout lire
+
+« Tout lire », sur la page d’une collection automatique ou manuelle, lit ses films à la suite dans la [file du lecteur](lecteur.md#file-de-lecture). Code : `queue.go`. Adresses `collections/<id>/file` et `collections/auto/<identifiant>/file`.
+
+- **Films pris** : ceux de la bibliothèque, dans l’ordre de la page, ordre choisi compris. Ni absent, ni à venir, ni à vérifier, ni introuvable. Masquer les absents ne change rien.
+- **Pas de bouton** sans film à lire, ou sans lecteur qui fournit `file-lecture`.
+- **Calculée au clic**, par le même code que la page : une modification faite depuis l’affichage compte. Collection supprimée, masquée ou désactivée entre-temps : 404, et c’est dit. Plus aucun film : liste vide, et c’est dit.
+- **Une file lancée ne change plus.** L’adresse du bouton porte une empreinte des films et de leur ordre : si la liste a changé, la page propose « Tout lire », et non la pause de l’ancienne.
+- **Coût** : une demande, au clic. Aucun fichier n’est ouvert. La source n’est interrogée que sur ce qu’elle garde en mémoire (`Services.Collections`).
+
 ## Collections manuelles
 
 Code : `manual.go` (données), `manual_pages.go` (pages) et `pictures.go` (images envoyées). Elles appartiennent à Films : aucune source ni l’interrupteur des automatiques n’y change rien.
