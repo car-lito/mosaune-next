@@ -382,6 +382,7 @@ try {
 
   if (!partie || partie === "3") {
     // ——— La dernière commande de lecture prime sur une file demandée avant ———
+    await ecran(1280, 800);
     await neuve("Delta");
     // Les touches du casque et du clavier : ce que le lecteur a enregistré.
     await page.eval(`(() => { const s = navigator.mediaSession, f = s.setActionHandler.bind(s); window.__touches = {}; s.setActionHandler = (n, a) => { window.__touches[n] = a; f(n, a); }; return true; })()`);
