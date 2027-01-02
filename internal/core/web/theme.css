@@ -13,6 +13,8 @@
  *   --lecteur-bandeau-hauteur, --lecteur-apercu-largeur
  * Zones disponibles : lecture position barre duree muet volume plein-ecran
  * reduire agrandir fermer, et pour le bandeau video titre.
+ * Pendant une file de lecture, les mêmes jetons suivis de -file, avec en plus
+ * les zones precedent suivant file.
  * Chaque élément du lecteur est aussi exposé comme « part » CSS
  * (mosaune-lecteur::part(bouton lecture) { … }).
  */

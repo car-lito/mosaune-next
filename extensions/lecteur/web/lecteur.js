@@ -15,12 +15,19 @@
 // leur nom (aria-label, et title s’ils en ont un) dit ce que fait un clic, et
 // ce clic met en pause ou reprend, sans changer la place du lecteur. Vidéo
 // finie, en erreur ou fermée : ils redeviennent tels que la page les a faits.
+//
+// File de lecture (extension.VideoQueue) : un clic sur un élément portant
+// data-mosaune-file demande la liste à cette adresse, une fois, et la lit
+// (file.js, enchainement.js, chargés alors). Si elle n’arrive pas ou qu’elle
+// est vide, ce qui est en lecture continue. L’élément suit l’état de sa file
+// de la même façon ; sans aria-label ni title, c’est son texte qui change.
 
 const base = new URL(".", import.meta.url);
 const CLE_VOLUME = "mosaune.lecteur.volume";
 const PAS = 5;
 const PAS_LONG = 10;
 const INACTIVITE = 3000;
+const ATTENTE_FILE = 15000;
 
 // Chaque icône est une « part » nommée : un thème peut la masquer et en
 // dessiner une autre (::part(icone-lecture), ::part(bouton lecture)::before).
@@ -91,6 +98,10 @@ class Lecteur extends HTMLElement {
     this.position = $('[data-zone="position"]');
     this.total = $('[data-zone="duree"]');
     this.minuteur = 0;
+    this.file = null; // Enchainement, dès la première file
+    this.numero = 0; // de la vidéo chargée
+    this.aPlacer = 0; // position voulue, avant que la vidéo n’en ait une
+    this.perdue = 0; // position au moment d’une panne
 
     if (!document.fullscreenEnabled) this.boutons["plein-ecran"].hidden = true;
     this.restaurerVolume();
@@ -104,6 +115,15 @@ class Lecteur extends HTMLElement {
     v.addEventListener("waiting", () => this.toggleAttribute("attente", true));
     for (const type of ["playing", "canplay", "pause", "error"]) v.addEventListener(type, () => this.toggleAttribute("attente", false));
     v.addEventListener("error", () => this.erreur());
+    // Un déplacement peut quitter la fin ou l’atteindre, même en pause.
+    v.addEventListener("seeked", () => this.etatLecture());
+    v.addEventListener("loadedmetadata", () => {
+      if (this.aPlacer) this.aller(this.aPlacer);
+      this.aPlacer = 0;
+    });
+    v.addEventListener("ended", () => this.file?.fini());
+    for (const type of ["play", "seeking"]) v.addEventListener(type, () => this.file?.bouge());
+    v.addEventListener("playing", () => this.file?.lit());
 
     this.zone.addEventListener("click", () => (this.mode === "bandeau" ? this.agrandir() : this.basculer()));
     this.zone.addEventListener("dblclick", () => this.mode === "grand" && this.pleinEcran());
@@ -119,6 +139,7 @@ class Lecteur extends HTMLElement {
 
     for (const type of ["pointermove", "pointerdown", "keydown", "focusin"]) this.addEventListener(type, () => this.activite());
     this.surPage = () => {
+      this.file?.fermerPanneau();
       if (this.mode === "grand" && !document.fullscreenElement) this.reduire();
     };
     this.surPleinEcran = () => this.etatPleinEcran();
@@ -145,6 +166,8 @@ class Lecteur extends HTMLElement {
     document.removeEventListener("keydown", this.surTouche);
     delete document.documentElement.dataset.mosauneLecteur;
     lecteurOuvert = null;
+    this.annulerDemande();
+    this.file?.oublier();
     accorderBoutons();
   }
 
@@ -169,28 +192,67 @@ class Lecteur extends HTMLElement {
     return v.paused ? "en-pause" : "en-cours";
   }
 
-  lire({ adresse, titre, type }) {
-    // Après une erreur, la même adresse est redemandée.
-    if (this.video.getAttribute("src") !== adresse || this.video.error) {
-      this.message.hidden = true;
-      this.removeAttribute("erreur");
-      this.video.src = adresse;
-      this.dataset.type = type || "";
-    }
-    this.titre.textContent = titre || "";
-    this.video.setAttribute("aria-label", titre || "Vidéo");
+  lire(video) {
+    this.annulerDemande();
     this.mode = "grand";
-    this.jouer();
+    if (!this.file?.lireDepuisPage(video.adresse)) {
+      this.file?.remplacer();
+      this.charger(video);
+      this.jouer();
+    }
     this.boutons.lecture.focus({ preventScroll: true });
   }
 
+  // Ouvre une vidéo sans la lancer ni changer la place du lecteur. Celle qui
+  // est déjà ouverte reste où elle en est, sauf relire. Après une erreur, la
+  // même adresse est redemandée.
+  charger({ adresse, titre, type, position = 0, relire = false }) {
+    const v = this.video;
+    const meme = v.getAttribute("src") === adresse;
+    if (!meme || v.error) {
+      this.message.hidden = true;
+      this.removeAttribute("erreur");
+      this.numero++;
+      this.aPlacer = position || (meme ? this.perdue : 0);
+      this.perdue = 0;
+      v.src = adresse;
+      this.dataset.type = type || "";
+    } else if (relire) {
+      if (v.readyState) v.currentTime = position;
+      else this.aPlacer = position;
+    }
+    this.ouverte = { adresse, titre, type };
+    this.titre.textContent = titre || "";
+    v.setAttribute("aria-label", titre || "Vidéo");
+  }
+
+  get instant() {
+    return this.aPlacer || this.video.currentTime || this.perdue;
+  }
+
+  annulerDemande() {
+    demande?.controle.abort();
+    demande = null;
+  }
+
   jouer() {
+    const { numero } = this;
     const p = this.video.play();
-    if (p) p.catch(() => this.etatLecture());
+    if (!p) return;
+    p.catch((e) => {
+      this.etatLecture();
+      if (e.name === "NotAllowedError" && numero === this.numero) this.file?.refuse();
+    });
   }
 
   basculer() {
-    if (this.video.paused || this.video.ended) this.jouer();
+    if (this.video.error) {
+      this.video.removeAttribute("src"); // redemandée, à la position perdue
+      const { perdue } = this;
+      this.charger({ ...this.ouverte, position: perdue });
+      this.file?.actualiser();
+      this.jouer();
+    } else if (this.video.paused || this.video.ended) this.jouer();
     else this.video.pause();
   }
 
@@ -291,6 +353,11 @@ class Lecteur extends HTMLElement {
     if (this.mode !== "grand" && !dedans) return;
     const origine = ev.composedPath()[0];
     if (origine instanceof HTMLElement && (origine.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(origine.tagName))) return;
+    if (this.file?.touche(ev)) {
+      ev.preventDefault();
+      this.activite();
+      return;
+    }
     const surBouton = origine instanceof HTMLButtonElement;
     const v = this.video;
     switch (ev.key) {
@@ -351,7 +418,7 @@ class Lecteur extends HTMLElement {
     this.removeAttribute("inactif");
     clearTimeout(this.minuteur);
     this.minuteur = setTimeout(() => {
-      if (this.mode === "grand" && !this.video.paused && !this.commandes.matches(":focus-within, :hover")) this.toggleAttribute("inactif", true);
+      if (this.mode === "grand" && !this.video.paused && !this.file?.occupe && !this.commandes.matches(":focus-within, :hover")) this.toggleAttribute("inactif", true);
     }, INACTIVITE);
   }
 
@@ -420,49 +487,62 @@ class Lecteur extends HTMLElement {
       [e.MEDIA_ERR_DECODE]: "Ce navigateur n’a pas pu décoder cette vidéo.",
       [e.MEDIA_ERR_SRC_NOT_SUPPORTED]: "Ce navigateur ne sait pas lire ce fichier : format ou codec non pris en charge. La conversion sur le serveur n’existe pas encore.",
     };
-    this.message.textContent = textes[e.code] || "La lecture a échoué.";
-    this.message.hidden = false;
+    this.perdue = e.code === e.MEDIA_ERR_NETWORK ? this.video.currentTime : 0;
+    this.dire(textes[e.code] || "La lecture a échoué.");
     this.toggleAttribute("erreur", true);
     this.etatLecture();
+    this.file?.echoue(e.code);
+  }
+
+  dire(texte) {
+    this.message.textContent = texte;
+    this.message.hidden = false;
   }
 }
 
 // ——— Boutons de la page ———
 
 let lecteurOuvert = null;
+let demande = null; // de file, en attente de réponse : { adresse, controle }
 
 // Par élément : l’adresse de sa vidéo, lue quand sa page arrive (l’adresse du
 // document peut changer avant qu’elle ne parte), et les noms donnés par la
 // page. Un nom changé depuis par la page remplace celui qui est retenu.
 const connus = new WeakMap();
-const NOMS = ["aria-label", "title"];
+const DE_FILE = "[data-mosaune-file]";
 
 function connu(el) {
+  const src = el.matches(DE_FILE) ? el.dataset.mosauneFile : el.dataset.src;
   let c = connus.get(el);
-  if (!c || c.src !== el.dataset.src) {
-    c = { src: el.dataset.src, adresse: new URL(el.dataset.src, location.href).href, noms: c?.noms || {} };
+  if (!c || c.src !== src) {
+    c = { src, adresse: new URL(src, location.href).href, noms: c?.noms || {} };
     connus.set(el, c);
   }
   return c;
 }
 
+const etatDe = (el, { adresse }) => (el.matches(DE_FILE) ? lecteurOuvert?.file : lecteurOuvert)?.etatDe(adresse) || null;
+
 function nommer(el, noms, etat) {
-  const court = el.hasAttribute("title");
+  const attributs = ["aria-label", "title"].filter((a) => el.hasAttribute(a));
+  const court = el.hasAttribute("title") || !attributs.length;
+  if (!attributs.length && !el.childElementCount) attributs.push("");
   const titre = el.dataset.titre || "la vidéo";
   const voulu = etat === "en-cours" ? (court ? "Pause" : `Mettre en pause ${titre}`) : court ? "Reprendre" : `Reprendre ${titre}`;
-  for (const a of NOMS) {
-    const vu = el.getAttribute(a);
-    if (vu === null) continue;
+  for (const a of attributs) {
+    const vu = a ? el.getAttribute(a) : el.textContent;
     if (!noms[a] || vu !== noms[a].pose) noms[a] = { page: vu };
     const nom = (noms[a].pose = etat ? voulu : noms[a].page);
-    if (nom !== vu) el.setAttribute(a, nom);
+    if (nom === vu) continue;
+    if (a) el.setAttribute(a, nom);
+    else el.textContent = nom;
   }
 }
 
 function accorderBoutons() {
-  for (const el of document.querySelectorAll("[data-mosaune-lire]")) {
+  for (const el of document.querySelectorAll(`[data-mosaune-lire], ${DE_FILE}`)) {
     const c = connu(el);
-    const etat = lecteurOuvert?.etatDe(c.adresse) || null;
+    const etat = etatDe(el, c);
     if (etat) el.dataset.mosauneLecture = etat;
     else delete el.dataset.mosauneLecture;
     nommer(el, c.noms, etat);
@@ -485,11 +565,43 @@ function lecteur() {
   return el;
 }
 
+// Une seule demande à la fois : la plus récente. Lire une vidéo, rétablir une
+// file ou fermer le lecteur abandonne aussi celle qui attend.
+async function lancerFile(cible, adresse) {
+  if (demande?.adresse === adresse) return; // double clic
+  demande?.controle.abort();
+  const moi = (demande = { adresse, controle: new AbortController() });
+  const delai = setTimeout(() => moi.controle.abort(), ATTENTE_FILE);
+  cible.setAttribute("aria-busy", "true");
+  try {
+    const [{ demander }, { Enchainement, preparer }] = await Promise.all([import("./file.js"), import("./enchainement.js")]);
+    const [file] = await Promise.all([demander(adresse, moi.controle.signal), preparer()]);
+    if (demande !== moi) return;
+    const l = lecteur();
+    l.file ??= new Enchainement(l);
+    l.file.lancer(file);
+  } catch (e) {
+    if (demande !== moi) return;
+    // Un Refus (file.js) porte un texte fait pour être montré.
+    const texte = e?.constructor?.name === "Refus" ? e.message : "La file de lecture n’a pas pu être chargée.";
+    document.dispatchEvent(new CustomEvent("mosaune:notifier", { detail: { texte, type: "erreur" } }));
+  } finally {
+    clearTimeout(delai);
+    if (demande === moi) demande = null;
+    if (demande?.adresse !== adresse) cible.removeAttribute("aria-busy");
+  }
+}
+
 document.addEventListener("click", (ev) => {
-  const cible = ev.target instanceof Element ? ev.target.closest("[data-mosaune-lire]") : null;
+  const cible = ev.target instanceof Element ? ev.target.closest(`[data-mosaune-lire], ${DE_FILE}`) : null;
   if (!cible || ev.defaultPrevented) return;
   ev.preventDefault();
-  const { adresse } = connu(cible);
-  if (lecteurOuvert?.etatDe(adresse)) lecteurOuvert.basculer();
+  const c = connu(cible);
+  const { adresse } = c;
+  const etat = etatDe(cible, c);
+  if (cible.matches(DE_FILE)) {
+    if (etat) lecteurOuvert.file.basculer();
+    else lancerFile(cible, adresse);
+  } else if (etat) lecteurOuvert.basculer();
   else lecteur().lire({ adresse, titre: cible.dataset.titre, type: cible.dataset.type });
 });

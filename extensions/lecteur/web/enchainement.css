@@ -1,0 +1,203 @@
+/*
+ * File de lecture dans le lecteur (enchainement.js) : mêmes jetons et mêmes
+ * règles que lecteur.css, chargé après elle au premier besoin. Disposition
+ * avec une file : --lecteur-zones-*-file et --lecteur-colonnes-*-file, zones
+ * « precedent suivant file » en plus.
+ */
+[data-zone="precedent"] { grid-area: precedent; }
+[data-zone="suivant"] { grid-area: suivant; }
+[data-zone="file"] { grid-area: file; }
+button:disabled {
+  opacity: 0.4;
+  cursor: default;
+}
+.titre small {
+  display: block;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  font-size: 0.8em;
+  opacity: 0.75;
+}
+
+:host([mode="grand"][file]) .commandes {
+  grid-template-columns: var(--lecteur-colonnes-grand-file, auto auto auto auto minmax(6rem, 1fr) auto auto minmax(4rem, 7rem) auto auto auto auto);
+  grid-template-areas: var(--lecteur-zones-grand-file, "precedent lecture suivant position barre duree muet volume file plein-ecran reduire fermer");
+}
+:host([mode="bandeau"][file]) .cadre {
+  grid-template-columns: var(--lecteur-colonnes-bandeau-file, var(--lecteur-apercu-largeur, 8rem) minmax(0, 1fr) auto auto auto auto auto auto auto);
+  grid-template-areas: var(--lecteur-zones-bandeau-file, "video titre position precedent lecture suivant file agrandir fermer");
+}
+
+/* Carte du décompte et des avis, panneau de la file. */
+.volets-file {
+  position: absolute;
+  z-index: 2;
+  right: calc(var(--mosaune-espace, 0.5rem) * 1.5);
+  bottom: calc(var(--lecteur-bandeau-hauteur, 4.5rem) + var(--mosaune-espace, 0.5rem) * 1.5);
+  display: flex;
+  flex-direction: column;
+  align-items: end;
+  gap: var(--mosaune-espace, 0.5rem);
+  width: 23rem;
+  max-width: calc(100% - 3 * var(--mosaune-espace, 0.5rem));
+  max-height: calc(100vh - var(--lecteur-bandeau-hauteur, 4.5rem) - 3rem);
+  pointer-events: none;
+}
+.carte-file,
+.panneau-file {
+  box-sizing: border-box;
+  max-width: 100%;
+  pointer-events: auto;
+  padding: 0.9rem;
+  border: 1px solid var(--mosaune-bordure, GrayText);
+  border-radius: var(--mosaune-rayon-carte, 1rem);
+  background: var(--mosaune-surface, Canvas);
+  color: var(--mosaune-texte, CanvasText);
+  box-shadow: var(--mosaune-ombre, none);
+}
+.carte-file[hidden],
+.panneau-file[hidden] {
+  display: none;
+}
+.carte-file {
+  flex: none;
+  width: 22rem;
+}
+.carte-file[image]:not([hidden]) {
+  display: grid;
+  grid-template-columns: 3.4rem minmax(0, 1fr);
+  gap: 0.9rem;
+}
+:is(.carte-file, .file-avant) :is(small, strong) {
+  display: block;
+  overflow-wrap: anywhere;
+}
+:is(.carte-file, .panneau-file) small,
+.panneau-file p { color: var(--mosaune-texte-doux, GrayText); }
+.carte-file strong { margin-top: 0.15rem; }
+.actions-carte {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--mosaune-espace, 0.5rem);
+  margin-top: 0.7rem;
+}
+.bouton-carte,
+.bouton-principal {
+  padding: 0.3rem 0.9rem;
+  border: 1px solid var(--mosaune-bordure, GrayText);
+  border-radius: var(--mosaune-rayon-bouton, 999px);
+}
+.bouton-carte:hover { background: var(--mosaune-surface-2, transparent); }
+.bouton-principal {
+  border-color: transparent;
+  background: var(--mosaune-accent, ButtonFace);
+  color: var(--mosaune-sur-accent, ButtonText);
+  font-weight: 600;
+}
+.bouton-principal:hover { background: color-mix(in srgb, var(--mosaune-accent, ButtonFace) 85%, var(--mosaune-texte, CanvasText)); }
+
+.panneau-file {
+  display: flex;
+  flex-direction: column;
+  width: 100%;
+  min-height: 0;
+}
+.panneau-file header {
+  display: flex;
+  align-items: start;
+  justify-content: space-between;
+  gap: 1rem;
+  margin-bottom: 0.4rem;
+}
+.panneau-file h2 {
+  margin: 0;
+  font: inherit;
+  font-size: 1.05rem;
+  font-weight: 600;
+}
+.panneau-file p {
+  margin: 0.15rem 0 0;
+  font-size: 0.85rem;
+}
+.panneau-file ol {
+  flex: 0 1 auto;
+  margin: 0;
+  padding: 2px;
+  overflow: auto;
+  list-style: none;
+}
+.panneau-file li {
+  content-visibility: auto;
+  contain-intrinsic-height: auto 4.4rem;
+}
+.element-file {
+  display: grid;
+  grid-template-columns: 2rem 2.4rem minmax(0, 1fr);
+  gap: 0.7rem;
+  place-items: center stretch;
+  width: 100%;
+  padding: 0.4rem 0.5rem;
+  text-align: left;
+}
+.element-file > :last-child { overflow-wrap: anywhere; }
+.element-file:hover { background: var(--mosaune-surface-2, transparent); }
+.element-file[aria-current] { background: color-mix(in srgb, var(--mosaune-accent, Highlight) 18%, transparent); }
+.element-file[passe] { opacity: 0.6; }
+.numero-file {
+  text-align: center;
+  color: var(--mosaune-texte-doux, GrayText);
+  font-variant-numeric: tabular-nums;
+}
+.element-file[aria-current] .numero-file {
+  color: var(--mosaune-accent, Highlight);
+  font-weight: 700;
+}
+.vignette-file {
+  display: block;
+  aspect-ratio: 2 / 3;
+  overflow: hidden;
+  border-radius: 0.35rem;
+  background: var(--mosaune-surface-2, GrayText);
+}
+.vignette-file img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+.file-avant {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 1rem;
+  margin-top: 0.6rem;
+  padding-top: 0.7rem;
+  border-top: 1px solid var(--mosaune-bordure, GrayText);
+}
+.file-avant button { flex: none; }
+
+@media (max-width: 47.5rem) {
+  :host([mode="bandeau"][file]) .cadre {
+    grid-template-columns: var(--lecteur-colonnes-bandeau-file, 5rem minmax(0, 1fr) auto auto auto auto);
+    grid-template-areas: var(--lecteur-zones-bandeau-file, "video titre lecture suivant file fermer");
+  }
+  /* L’aperçu agrandit déjà, Précédent est dans le panneau et en grand. */
+  :host([mode="bandeau"][file]) :is([data-zone="position"], [data-zone="precedent"], [data-zone="agrandir"]) { display: none; }
+  :host([mode="grand"][file]) .commandes {
+    grid-template-columns: var(--lecteur-colonnes-grand-file, repeat(8, minmax(0, 1fr)));
+    grid-template-areas: var(--lecteur-zones-grand-file, "barre barre barre barre barre barre barre barre" "position position . . . . duree duree" "precedent lecture suivant muet file plein-ecran reduire fermer");
+    justify-items: center;
+    gap: 0;
+  }
+  :host([mode="grand"][file]) [data-zone="barre"] { justify-self: stretch; }
+  :host([mode="grand"][file]) [data-zone="position"] { justify-self: start; }
+  :host([mode="grand"][file]) [data-zone="duree"] { justify-self: end; }
+  :host([mode="grand"][file]) [data-zone="volume"] { display: none; }
+  :host([mode="grand"]) .volets-file {
+    bottom: 8.5rem;
+    max-height: calc(100vh - 10rem);
+  }
+}
+@media (max-width: 24rem) {
+  :host([file]) button[data-zone] { min-width: 2.2rem; }
+}

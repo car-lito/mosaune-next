@@ -3,6 +3,7 @@ package lecteur
 import (
 	"net/http"
 	"net/http/httptest"
+	"slices"
 	"strings"
 	"testing"
 
@@ -11,14 +12,14 @@ import (
 
 func TestServesThePlayer(t *testing.T) {
 	m := New().Manifest()
-	if m.ID != "lecteur" || len(m.Provides) != 1 || m.Provides[0] != extension.VideoPlayer || len(m.Needs) != 0 {
+	if m.ID != "lecteur" || !slices.Equal(m.Provides, []string{extension.VideoPlayer, extension.VideoQueue}) || len(m.Needs) != 0 {
 		t.Fatal(m)
 	}
 	run, err := New().Start(extension.Env{})
 	if err != nil {
 		t.Fatal(err)
 	}
-	for path, kind := range map[string]string{"/lecteur.js": "text/javascript", "/lecteur.css": "text/css"} {
+	for path, kind := range map[string]string{"/lecteur.js": "text/javascript", "/lecteur.css": "text/css", "/file.js": "text/javascript", "/enchainement.js": "text/javascript", "/enchainement.css": "text/css"} {
 		w := httptest.NewRecorder()
 		run.ServeHTTP(w, httptest.NewRequest(http.MethodGet, path, nil))
 		if w.Code != 200 || !strings.HasPrefix(w.Header().Get("Content-Type"), kind) {

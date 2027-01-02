@@ -15,6 +15,7 @@ Le lecteur est une extension à part, `lecteur` (`extensions/lecteur`). Elle fou
   - fermeture.
 - **Bandeau** : en changeant de page dans Mosaune, la vidéo continue en bas de l’écran, avec un aperçu, le titre, la position, la lecture et la pause. Cliquer l’aperçu rouvre la vidéo en grand au même instant. C’est le même élément vidéo qui continue : rien n’est rechargé.
 - **Boutons de la page** : ceux du film ouvert suivent la lecture réelle. En cours, le triangle devient deux barres et un clic met en pause ; en pause, un clic reprend. Le lecteur ne change pas de place : le bandeau reste un bandeau. Film fini, en erreur ou lecteur fermé : ils redeviennent « Lire », qui ouvre la vidéo en grand. Les boutons des autres films restent « Lire ».
+- **File de lecture** : voir [plus bas](#file-de-lecture).
 - **Clavier** :
   - Espace ou K : lecture et pause ;
   - ← et → : 5 secondes en arrière ou en avant ;
@@ -22,6 +23,7 @@ Le lecteur est une extension à part, `lecteur` (`extensions/lecteur`). Elle fou
   - ↑ et ↓ : volume ;
   - M : couper le son ;
   - F : plein écran ;
+  - Maj+N et Maj+P : vidéo suivante et précédente d’une file ;
   - Échap : bandeau.
 
   Les deux barres se règlent aussi aux flèches, à Début, Fin et Page.
@@ -32,19 +34,37 @@ Le navigateur ne connaît pas tout Mosaune : la navigation sans rechargement vie
 - **Formulaires pendant la lecture** : une demande d’action (Réindexer, Installer…) n’est jamais renvoyée automatiquement. Si sa réponse se perd, le serveur l’a peut-être déjà traitée : un avis le dit et propose « Vérifier la page » (simple rechargement) ou « Renvoyer la demande » (un envoi par clic). Une demande dépassée par un clic plus récent est abandonnée sans suite. Une réponse d’erreur en texte brut est affichée dans le même avis.
 - **Transfert du fichier** : le noyau limite chaque réponse à 30 secondes, ce qui protège les pages ordinaires. Un film peut prendre plus longtemps sur une connexion lente : le fichier est donc servi par `extension.ServeMedia`, où la limite ne court qu’entre deux envois. Le transfert continue tant qu’il avance, s’arrête après 30 secondes sans progrès, et s’arrête aussi dès que le navigateur abandonne ou que l’extension est retirée.
 
+## File de lecture
+
+Capacité `file-lecture` (`extension.VideoQueue`), fournie par le même lecteur. Une extension qui possède des vidéos peut en faire lire plusieurs à la suite :
+
+- elle donne la liste avec `extension.WriteQueue` : titre, puis pour chaque vidéo son adresse, son type, son titre et son affiche. 1000 vidéos au plus, adresses de ce serveur seulement ;
+- sa page pose un bouton `data-mosaune-file="<adresse de la liste>"`, seulement si un lecteur fournit la capacité. Le bouton suit ensuite l’état réel : Pause, Reprendre.
+
+Aucune page ne propose encore de file : ce sera fait pour les collections de Films.
+
+- **Une demande, au clic**. Puis plus rien n’est demandé au serveur pour la file. Ni le fichier suivant ni les affiches ne sont chargés d’avance ; celles du panneau le sont à son ouverture, au fil du défilement. `file.js` et `enchainement.js` sont chargés à la première file.
+- **Liste vide, en échec ou trop lente** (15 s) : dit, et ce qui est en lecture continue. Une seule demande à la fois, la plus récente ; lire une vidéo ou fermer le lecteur l’abandonne.
+- **Durée de vie** : l’onglet et le lecteur. La file suit la navigation, le bandeau et le plein écran ; fermer le lecteur ou recharger la page l’efface.
+- **Fin d’une vidéo** : la suivante dans 5 secondes, avec « Lire maintenant » et « Annuler ». Annuler garde la file et rien ne passe plus seul. Reprendre, se déplacer dans la vidéo ou en changer annule aussi le décompte. Atteindre la fin en pause ne le lance pas.
+- **Précédent** revient au début après 5 secondes de lecture, sinon à la vidéo d’avant.
+- **Lire une vidéo de la file** depuis sa page mène à sa place. En lire une autre, ou lancer une autre file, met la file de côté : « Rétablir la file » rend sa vidéo et sa position, en pause. Une seule est gardée ; elle reste proposée dans le panneau.
+- **Erreurs** : le serveur dit si le fichier existe encore. Disparu : la suivante aussitôt, avec un avis. Format non lu : la suivante après le décompte. Trois échecs de suite, ou panne du serveur : la file s’arrête et garde sa place. Une vidéo lue, ou un choix à la main, remet le compte à zéro.
+- **Lecture refusée par le navigateur** sans clic : la vidéo suivante est prête, en pause, et la page le dit.
+
 ## Thèmes
 
 Le thème sobre est `/noyau/theme.css`. Il ne déclare que des jetons. Un thème peut changer :
 
 - **les couleurs et les espacements** : jetons `--mosaune-*` et `--mosaune-video-*` ;
-- **la disposition** : `--lecteur-zones-grand` et `--lecteur-colonnes-grand`, `--lecteur-zones-bandeau` et `--lecteur-colonnes-bandeau`, au format des zones de grille CSS. Les zones disponibles sont `lecture position barre duree muet volume plein-ecran reduire agrandir fermer`, plus `video titre` pour le bandeau. Le test dans le navigateur inverse ainsi l’ordre des commandes ;
+- **la disposition** : `--lecteur-zones-grand` et `--lecteur-colonnes-grand`, `--lecteur-zones-bandeau` et `--lecteur-colonnes-bandeau`, au format des zones de grille CSS. Les zones disponibles sont `lecture position barre duree muet volume plein-ecran reduire agrandir fermer`, plus `video titre` pour le bandeau. Avec une file, les mêmes jetons suivis de `-file` (`--lecteur-zones-grand-file`…) ont en plus les zones `precedent suivant file`. Le test dans le navigateur inverse ainsi l’ordre des commandes ;
 - **chaque élément** : par `mosaune-lecteur::part(…)`, par exemple `::part(bouton lecture)`, `::part(barre)`, `::part(icone-lecture)`. Une icône peut être masquée et remplacée par un dessin du thème (`::part(bouton lecture)::before`).
 
 La politique de sécurité des pages interdit les styles et scripts intégrés à la page : un thème est un fichier servi par Mosaune.
 
 ## Choix de la base
 
-La première version n’embarque pas de lecteur tiers. Elle dessine ses commandes au-dessus du moteur multimédia du navigateur (`HTMLMediaElement`). Il s’agit d’un seul fichier de 18 Kio sans dépendance (`lecteur.js`) et de sa feuille de style (6 Kio).
+La première version n’embarque pas de lecteur tiers. Elle dessine ses commandes au-dessus du moteur multimédia du navigateur (`HTMLMediaElement`). Il s’agit d’un fichier de 25 Kio sans dépendance (`lecteur.js`) et de sa feuille de style (6 Kio). La première file de lecture charge 24 Kio de plus (`file.js`, `enchainement.js`, `enchainement.css`).
 
 Bases examinées le 11 décembre 2026 :
 
@@ -109,6 +129,7 @@ Chaque option ne s’affiche que si elle a un effet réel sur le média et l’a
 ## Essais
 
 - `node tests/navigateur/lecture.mjs [navigateur]` : boutons de la page et état réel, avec deux films synthétiques : fiche du film en cours, autre fiche, retour arrière, bandeau, fin, erreur, fermeture.
+- `node tests/navigateur/file.mjs [navigateur] [partie]` : la file, donnée par une famille fictive (`serveur-file`).
 - `go test ./...` : routes du lecteur, du fichier servi par plages (`Range`) et des capacités entre extensions. `internal/extension/media_test.go` vérifie, avec une limite réduite à 300 ms, qu’un transfert lent mais actif n’est pas coupé (fichier entier et plage), que le même transfert sans `ServeMedia` l’est, qu’un client qui ne lit plus est abandonné et qu’une annulation, côté client ou côté serveur, arrête l’envoi.
 - `node tests/navigateur/lecteur.mjs <adresse> [navigateur]` : parcours complet dans un vrai navigateur sans fenêtre, piloté par son protocole de débogage, sans dépendance :
   - Films installe le lecteur ;

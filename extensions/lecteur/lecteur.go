@@ -17,7 +17,7 @@ import (
 	"mosaune/internal/extension"
 )
 
-//go:embed web/lecteur.js web/lecteur.css
+//go:embed web/*.js web/*.css
 var embedded embed.FS
 
 var files, _ = fs.Sub(embedded, "web")
@@ -31,8 +31,8 @@ func (lecteur) Manifest() extension.Manifest {
 	return extension.Manifest{
 		ID:       "lecteur",
 		Name:     "Lecteur vidéo",
-		Summary:  "Lecteur vidéo de Mosaune, commun aux rubriques : lecture, pause, position, volume, plein écran et bandeau pendant la navigation.",
-		Provides: []string{extension.VideoPlayer},
+		Summary:  "Lecteur vidéo de Mosaune, commun aux rubriques : lecture, pause, position, volume, plein écran, bandeau pendant la navigation et file de lecture.",
+		Provides: []string{extension.VideoPlayer, extension.VideoQueue},
 	}
 }
 
