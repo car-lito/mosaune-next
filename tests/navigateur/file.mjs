@@ -5,8 +5,9 @@
 //
 //   node tests/navigateur/file.mjs [navigateur] [partie]
 //
-// Partie 1 : enchaînement et commandes ; 2 : réponses tardives, erreurs, petit
-// écran. Sans numéro, les deux à la suite.
+// Partie 1 : enchaînement et commandes ; 2 : réponses tardives, erreurs,
+// petit écran ; 3 : commandes pendant une demande, délai, pause gardée. Sans
+// numéro, les trois à la suite.
 //
 // À lancer depuis la racine du dépôt, avec Go.
 
@@ -88,7 +89,7 @@ try {
   const commande = (c) => presser(o(`[data-commande="${c}"]`));
   const SUR_CARTE = (nom) => `[...${o(".carte-file")}.querySelectorAll("button")].find((b) => b.textContent === "${nom}")`;
   const DECOMPTE = `!!${SUR_CARTE("Lire maintenant")}`;
-  const CARTE = `${o(".carte-file")}.hidden ? "" : ${o(".carte-file")}.textContent`;
+  const CARTE = `${o(".carte-file:not([hidden])")}?.textContent || ""`;
   const LIRE = `document.querySelector("main:not([inert]) #lire")`;
   const etat = () => page.eval(`({ titre: ${o(".titre")}.textContent, src: ${V}.getAttribute("src"), t: ${V}.currentTime, pause: ${V}.paused, mode: ${L}.mode, carte: ${CARTE} })`);
   const enPlace = (nom, rang, quoi) => page.jusqua(`${V}.getAttribute("src").endsWith("${id(nom)}") && ${o(".titre")}.textContent.startsWith("${nom}${rang}")`, quoi, 10000, `${o(".titre")}.textContent`);
@@ -114,7 +115,7 @@ try {
   };
 
   const partie = process.argv[3] || "";
-  if (partie !== "2") {
+  if (!partie || partie === "1") {
     // ——— Sans file : rien de plus n’est chargé. m04-b ———
     await neuve("Alpha");
     await page.cliquer(LIRE);
@@ -263,7 +264,7 @@ try {
   await joue("Bravo", "2 sur 3", "la file rétablie s’enchaîne");
 
   }
-  if (partie !== "1") {
+  if (!partie || partie === "2") {
     // ——— Réponses tardives ———
     await neuve("Delta");
     await poser("lente", adresseFile("Lente", ["Echo", "Delta"], 1500));
@@ -315,65 +316,154 @@ try {
     await page.cliquer(B("bruts"));
     for (const suite of [1, 2]) {
       await page.jusqua(`${DECOMPTE} && ${o(".titre")}.textContent.includes("${suite} sur 4")`, `échec ${suite}`);
-  }
-  await page.jusqua(`(${CARTE}).includes("trois vidéos de suite")`, "trois échecs : arrêt", 15000, CARTE);
-  await attendre(5600);
-  page.verifier((await etat()).titre.includes("3 sur 4"), "plus rien ne passe", await etat());
-  await commande("suivant");
-  await joue("Alpha", "4 sur 4", "Suivant à la main repart");
-  await commande("fermer");
+    }
+    await page.jusqua(`(${CARTE}).includes("trois vidéos de suite")`, "trois échecs : arrêt", 15000, CARTE);
+    await attendre(5600);
+    page.verifier((await etat()).titre.includes("3 sur 4"), "plus rien ne passe", await etat());
+    await commande("suivant");
+    await joue("Alpha", "4 sur 4", "Suivant à la main repart");
+    await commande("fermer");
 
-  // Panne : la file s’arrête à sa place, Réessayer la reprend.
-  await page.envoyer("Fetch.enable", { patterns: [{ urlPattern: "*/x/films/fichier/*" }] });
-  couper = id("Echo"); // jamais lu : rien en cache
-  await page.eval(`(${B("tout")}?.remove(), true)`);
-  await poser("tout", adresseFile("Soirée", ["Echo", "Bravo", "Charlie"]));
-  await page.cliquer(B("tout"));
-  await page.jusqua(`(${CARTE}).includes("ne répond pas")`, "panne : dite", 10000, CARTE);
-  await attendre(1000);
-  page.verifier((await etat()).titre.startsWith("Echo1 sur 3"), "panne : la file garde sa place");
-  couper = "";
-  await presser(SUR_CARTE("Réessayer"));
-  await joue("Echo", "1 sur 3", "réessayé");
-  await page.envoyer("Fetch.disable");
+    // Panne : la file s’arrête à sa place, Réessayer la reprend.
+    await page.envoyer("Fetch.enable", { patterns: [{ urlPattern: "*/x/films/fichier/*" }] });
+    couper = id("Echo"); // jamais lu : rien en cache
+    await page.eval(`(${B("tout")}?.remove(), true)`);
+    await poser("tout", adresseFile("Soirée", ["Echo", "Bravo", "Charlie"]));
+    await page.cliquer(B("tout"));
+    await page.jusqua(`(${CARTE}).includes("ne répond pas")`, "panne : dite", 10000, CARTE);
+    await attendre(1000);
+    page.verifier((await etat()).titre.startsWith("Echo1 sur 3"), "panne : la file garde sa place");
+    couper = "";
+    await presser(SUR_CARTE("Réessayer"));
+    // Deux clics : le second, pendant le chargement, ne met pas en pause.
+    await page.eval(`(${SUR_CARTE("Réessayer") + "?.click()"}, true)`);
+    await joue("Echo", "1 sur 3", "réessayé");
+    await page.jusqua(`(${CARTE}) === ""`, "la carte de panne part à la reprise", 3000, CARTE);
+    await page.envoyer("Fetch.disable");
 
-  // ——— Lecture automatique refusée ———
-  await finir();
-  await page.jusqua(DECOMPTE, "avant un refus");
-  await page.eval(`(window.__play = ${V}.play, ${V}.play = () => Promise.reject(new DOMException("non", "NotAllowedError")), true)`);
-  await page.jusqua(`(${CARTE}).includes("refusée")`, "refus du navigateur : dit", 10000, CARTE);
-  const vu = await etat();
-  page.verifier(vu.titre.startsWith("Bravo2 sur 3") && vu.pause && (await page.eval(`${o('[data-commande="lecture"]')}.getAttribute("aria-label")`)) === "Lecture", "le suivant est prêt, montré en pause", vu);
-  await page.eval(`(delete ${V}.play, true)`);
-  await presser(SUR_CARTE("Lire"));
-  await joue("Bravo", "2 sur 3", "un clic le lance");
-  await page.jusqua(`(${CARTE}) === ""`, "l’avis disparaît", 3000, CARTE);
-
-  // ——— Petit écran ———
-  const dedans = (sel) => page.eval(`[...${L}.shadowRoot.querySelectorAll(${JSON.stringify(sel)})].filter((e) => e.getBoundingClientRect().width).every((e) => { const r = e.getBoundingClientRect(); return r.left >= 0 && r.right <= document.documentElement.clientWidth + 0.5 && r.top >= 0 && r.bottom <= innerHeight + 0.5; })`);
-  for (const [l, h] of [[390, 844], [320, 568]]) {
-    await ecran(l, h);
-    if ((await etat()).mode !== "grand") await presser(o(".zone"));
-    await attendre(200);
-    page.verifier(await dedans("button:not(.zone), .temps, .barre"), `${l} px, grand : tout tient`);
-    await capture(`grand-${l}`);
-      await page.eval(`(${V}.play(), true)`);
-      await page.jusqua(`!${V}.ended && !${V}.paused`, `${l} px : en lecture`);
+    // ——— Lecture automatique refusée ———
     await finir();
-    await page.jusqua(DECOMPTE, `${l} px : décompte`);
-    page.verifier(await dedans(".carte-file, .carte-file button"), `${l} px, grand : le décompte tient`);
-    await capture(`decompte-grand-${l}`);
-    await commande("reduire");
-    page.verifier(await dedans("button:not(.zone), .carte-file, .carte-file button"), `${l} px, bandeau : tout tient`);
-    await capture(`decompte-bandeau-${l}`);
-    await presser(SUR_CARTE("Annuler"));
-    await commande("file");
-    await attendre(200);
-    page.verifier(await dedans(".panneau-file, .panneau-file button"), `${l} px, bandeau : le panneau tient`);
-    await capture(`panneau-bandeau-${l}`);
-    await presser(o(".fermer-file"));
+    await page.jusqua(DECOMPTE, "avant un refus");
+    await page.eval(`(window.__play = ${V}.play, ${V}.play = () => Promise.reject(new DOMException("non", "NotAllowedError")), true)`);
+    await page.jusqua(`(${CARTE}).includes("refusée")`, "refus du navigateur : dit", 10000, CARTE);
+    const vu = await etat();
+    page.verifier(vu.titre.startsWith("Bravo2 sur 3") && vu.pause && (await page.eval(`${o('[data-commande="lecture"]')}.getAttribute("aria-label")`)) === "Lecture", "le suivant est prêt, montré en pause", vu);
+    await page.eval(`(delete ${V}.play, true)`);
+    await presser(SUR_CARTE("Lire"));
+    await joue("Bravo", "2 sur 3", "un clic le lance");
+    await page.jusqua(`(${CARTE}) === ""`, "l’avis disparaît", 3000, CARTE);
+
+    // ——— Petit écran ———
+    const dedans = (sel) => page.eval(`[...${L}.shadowRoot.querySelectorAll(${JSON.stringify(sel)})].filter((e) => e.getBoundingClientRect().width).every((e) => { const r = e.getBoundingClientRect(); return r.left >= 0 && r.right <= document.documentElement.clientWidth + 0.5 && r.top >= 0 && r.bottom <= innerHeight + 0.5; })`);
+    for (const [l, h] of [[390, 844], [320, 568]]) {
+      await ecran(l, h);
+      if ((await etat()).mode !== "grand") await presser(o(".zone"));
+      await attendre(200);
+      page.verifier(await dedans("button:not(.zone), .temps, .barre"), `${l} px, grand : tout tient`);
+      await capture(`grand-${l}`);
+        await page.eval(`(${V}.play(), true)`);
+        await page.jusqua(`!${V}.ended && !${V}.paused`, `${l} px : en lecture`);
+      await finir();
+      await page.jusqua(DECOMPTE, `${l} px : décompte`);
+      page.verifier(await dedans(".carte-file, .carte-file button"), `${l} px, grand : le décompte tient`);
+      await capture(`decompte-grand-${l}`);
+      await commande("reduire");
+      page.verifier(await dedans("button:not(.zone), .carte-file, .carte-file button"), `${l} px, bandeau : tout tient`);
+      await capture(`decompte-bandeau-${l}`);
+      await presser(SUR_CARTE("Annuler"));
+      await commande("file");
+      await attendre(200);
+      page.verifier(await dedans(".panneau-file, .panneau-file button"), `${l} px, bandeau : le panneau tient`);
+      await capture(`panneau-bandeau-${l}`);
+      await presser(o(".fermer-file"));
+    }
+
   }
 
+  if (!partie || partie === "3") {
+    // ——— La dernière commande de lecture prime sur une file demandée avant ———
+    await neuve("Delta");
+    // Les touches du casque et du clavier : ce que le lecteur a enregistré.
+    await page.eval(`(() => { const s = navigator.mediaSession, f = s.setActionHandler.bind(s); window.__touches = {}; s.setActionHandler = (n, a) => { window.__touches[n] = a; f(n, a); }; return true; })()`);
+    await poser("courante", adresseFile("Courante", ["Alpha", "Bravo", "Charlie"]));
+    await page.cliquer(B("courante"));
+    await joue("Alpha", "1 sur 3", "file en cours");
+    await commande("reduire");
+    await poser("lente", adresseFile("Lente", ["Echo", "Delta"], 1200));
+    const occupee = `${B("lente")}.hasAttribute("aria-busy")`;
+    const pendant = async (quoi, geste, verif) => {
+      await page.cliquer(B("lente"));
+      page.verifier(await page.eval(occupee), `${quoi} : file demandée`);
+      await geste();
+      await page.jusqua(`!${occupee}`, `${quoi} : demande abandonnée aussitôt`, 800);
+      await attendre(1500);
+      const e = await etat();
+      page.verifier(e.titre.endsWith("Courante") && e.mode === "bandeau" && verif(e), `${quoi} : prime sur la réponse tardive`, e);
+    };
+    await pendant("Suivant", () => commande("suivant"), (e) => e.titre.startsWith("Bravo") && !e.pause);
+    await pendant("Pause", () => page.cliquer(B("courante")), (e) => e.pause);
+    await pendant("Reprendre", () => page.cliquer(B("courante")), (e) => !e.pause);
+    await pendant("Précédent", () => commande("precedent"), (e) => !e.pause);
+    await pendant("flèche droite", () => page.eval(`(${o(".zone")}.focus(), true)`).then(() => touche("ArrowRight")), (e) => e.t > 4);
+    await pendant("Pause du casque", () => page.eval(`(window.__touches.pause(), true)`), (e) => e.pause);
+    await pendant("Lecture du casque", () => page.eval(`(window.__touches.play(), true)`), (e) => !e.pause);
+    // Ce qui n’est pas une commande de lecture ne l’abandonne pas.
+    await page.cliquer(B("lente"));
+    await commande("file");
+    await page.eval(`(${V}.muted = true, true)`);
+    await joue("Echo", "1 sur 2 · Lente", "panneau et volume : la file demandée arrive");
+    await commande("fermer");
+    page.verifier(await page.eval(`window.__touches.play === null && window.__touches.pause === null`), "fermé : touches rendues");
+    // Un passage automatique non plus.
+    await poser("auto", adresseFile("Auto", ["Perdu", "Alpha"], 0));
+    await poser("apres", adresseFile("Apres", ["Bravo"], 1200));
+    await page.cliquer(B("auto"));
+    await page.jusqua(`!!${L}`, "lecteur ouvert");
+    await page.eval(`(${B("apres")}.click(), true)`);
+    await joue("Bravo", "1 sur 1 · Apres", "fichier passé tout seul : la file demandée arrive");
+    await commande("fermer");
+
+    // ——— Rétablir garde la pause, même si le fichier ne se lit pas ———
+    for (const [nom, film, avis] of [["illisible", "Brut un", "Format non lu"], ["disparu", "Charlie", "Fichier introuvable"]]) {
+      await poser(nom, adresseFile(nom, [film, "Bravo"]));
+      await page.cliquer(B(nom));
+      if (nom === "illisible") {
+        await page.jusqua(DECOMPTE, "format non lu : décompte");
+        await presser(SUR_CARTE("Annuler"));
+      } else await joue(film, "1 sur 2", "encore là");
+      await commande("reduire");
+      await page.cliquer(LIRE);
+      await joue("Delta", "", "autre film");
+      if (nom === "disparu") rmSync(chemin("Charlie"));
+      await presser(SUR_CARTE("Rétablir la file"));
+      await page.jusqua(`!!${V}.error && (${CARTE}).includes("${avis}")`, `${nom}, rétabli : dit`, 10000, CARTE);
+      await attendre(5600);
+      const e = await etat();
+      page.verifier(e.pause && e.titre.startsWith(film + "1 sur 2") && !(await page.eval(DECOMPTE)), `${nom}, rétabli : rien ne part tout seul`, e);
+      await commande("suivant");
+      await joue("Bravo", "2 sur 2", "Suivant à la main");
+      await commande("fermer");
+    }
+
+    // ——— Le délai couvre toute la préparation ———
+    await neuve("Delta");
+    await page.cliquer(LIRE);
+    await joue("Delta", "", "film seul");
+    await commande("reduire");
+    await page.eval(`(() => { const f = window.fetch; window.fetch = async (...a) => { if (String(a[0]).endsWith("/enchainement.css")) await new Promise((r) => (window.__suite = r)); return f(...a); }; return true; })()`);
+    await poser("styles", adresseFile("Styles", ["Alpha", "Bravo"]));
+    const clic = Date.now();
+    await page.cliquer(B("styles"));
+    await page.jusqua(`!!window.__suite`, "feuille retenue");
+    await page.jusqua(`!${B("styles")}.hasAttribute("aria-busy")`, "délai passé : bouton rendu", 17000);
+    page.verifier(Date.now() - clic > 14000, "après 15 s", Date.now() - clic);
+    await page.jusqua(`${notifications}.includes("n’a pas pu être chargée")`, "et dit");
+    await page.eval(`(window.__suite(), true)`);
+    await attendre(1000);
+    page.verifier((await etat()).titre === "Delta (2020)" && !(await etat()).pause && (await etat()).mode === "bandeau", "la feuille tardive ne lance rien", await etat());
+    await page.eval(`(window.__suite = null, true)`);
+    await page.cliquer(B("styles"));
+    await joue("Alpha", "1 sur 2 · Styles", "redemandée, elle part");
   }
 
   // ——— Rechargement complet : plus de lecteur ni de file ———

@@ -44,11 +44,11 @@ Capacité `file-lecture` (`extension.VideoQueue`), fournie par le même lecteur.
 Aucune page ne propose encore de file : ce sera fait pour les collections de Films.
 
 - **Une demande, au clic**. Puis plus rien n’est demandé au serveur pour la file. Ni le fichier suivant ni les affiches ne sont chargés d’avance ; celles du panneau le sont à son ouverture, au fil du défilement. `file.js` et `enchainement.js` sont chargés à la première file.
-- **Liste vide, en échec ou trop lente** (15 s) : dit, et ce qui est en lecture continue. Une seule demande à la fois, la plus récente ; lire une vidéo ou fermer le lecteur l’abandonne.
+- **Liste vide, en échec ou trop lente** (15 s, scripts et feuille de style compris) : dit, et ce qui est en lecture continue. Une seule demande à la fois, la plus récente. Toute commande de lecture donnée entre-temps (lecture, pause, déplacement, autre vidéo) ou la fermeture du lecteur l’abandonne ; un passage automatique, le volume ou le panneau, non.
 - **Durée de vie** : l’onglet et le lecteur. La file suit la navigation, le bandeau et le plein écran ; fermer le lecteur ou recharger la page l’efface.
 - **Fin d’une vidéo** : la suivante dans 5 secondes, avec « Lire maintenant » et « Annuler ». Annuler garde la file et rien ne passe plus seul. Reprendre, se déplacer dans la vidéo ou en changer annule aussi le décompte. Atteindre la fin en pause ne le lance pas.
 - **Précédent** revient au début après 5 secondes de lecture, sinon à la vidéo d’avant.
-- **Lire une vidéo de la file** depuis sa page mène à sa place. En lire une autre, ou lancer une autre file, met la file de côté : « Rétablir la file » rend sa vidéo et sa position, en pause. Une seule est gardée ; elle reste proposée dans le panneau.
+- **Lire une vidéo de la file** depuis sa page mène à sa place. En lire une autre, ou lancer une autre file, met la file de côté : « Rétablir la file » rend sa vidéo et sa position, en pause, même si elle ne se lit plus. Une seule est gardée ; elle reste proposée dans le panneau.
 - **Erreurs** : le serveur dit si le fichier existe encore. Disparu : la suivante aussitôt, avec un avis. Format non lu : la suivante après le décompte. Trois échecs de suite, ou panne du serveur : la file s’arrête et garde sa place. Une vidéo lue, ou un choix à la main, remet le compte à zéro.
 - **Lecture refusée par le navigateur** sans clic : la vidéo suivante est prête, en pause, et la page le dit.
 
@@ -64,7 +64,7 @@ La politique de sécurité des pages interdit les styles et scripts intégrés �
 
 ## Choix de la base
 
-La première version n’embarque pas de lecteur tiers. Elle dessine ses commandes au-dessus du moteur multimédia du navigateur (`HTMLMediaElement`). Il s’agit d’un fichier de 25 Kio sans dépendance (`lecteur.js`) et de sa feuille de style (6 Kio). La première file de lecture charge 24 Kio de plus (`file.js`, `enchainement.js`, `enchainement.css`).
+La première version n’embarque pas de lecteur tiers. Elle dessine ses commandes au-dessus du moteur multimédia du navigateur (`HTMLMediaElement`). Il s’agit d’un fichier de 26 Kio sans dépendance (`lecteur.js`) et de sa feuille de style (6 Kio). La première file de lecture charge 24 Kio de plus (`file.js`, `enchainement.js`, `enchainement.css`).
 
 Bases examinées le 11 décembre 2026 :
 

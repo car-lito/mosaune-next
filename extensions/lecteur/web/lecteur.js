@@ -102,6 +102,7 @@ class Lecteur extends HTMLElement {
     this.numero = 0; // de la vidéo chargée
     this.aPlacer = 0; // position voulue, avant que la vidéo n’en ait une
     this.perdue = 0; // position au moment d’une panne
+    this.voulue = false; // lecture demandée ; une erreur met seule la vidéo en pause
 
     if (!document.fullscreenEnabled) this.boutons["plein-ecran"].hidden = true;
     this.restaurerVolume();
@@ -134,7 +135,7 @@ class Lecteur extends HTMLElement {
     this.boutons.agrandir.addEventListener("click", () => this.agrandir());
     this.boutons.fermer.addEventListener("click", () => this.fermer());
 
-    this.curseur(this.barre, (r) => this.aller(r * this.video.duration), (ev) => this.toucheBarre(ev));
+    this.curseur(this.barre, (r) => this.deplacer(r * this.video.duration), (ev) => this.toucheBarre(ev));
     this.curseur(this.volume, (r) => this.regler(r), (ev) => this.toucheVolume(ev));
 
     for (const type of ["pointermove", "pointerdown", "keydown", "focusin"]) this.addEventListener(type, () => this.activite());
@@ -157,6 +158,7 @@ class Lecteur extends HTMLElement {
     document.addEventListener("mosaune:panne", this.surPage); // l’avis serait dessous
     document.addEventListener("fullscreenchange", this.surPleinEcran);
     document.addEventListener("keydown", this.surTouche);
+    this.touchesMultimedias(() => this.relancer(), () => this.suspendre());
   }
 
   disconnectedCallback() {
@@ -164,6 +166,7 @@ class Lecteur extends HTMLElement {
     document.removeEventListener("mosaune:panne", this.surPage);
     document.removeEventListener("fullscreenchange", this.surPleinEcran);
     document.removeEventListener("keydown", this.surTouche);
+    this.touchesMultimedias(null, null);
     delete document.documentElement.dataset.mosauneLecteur;
     lecteurOuvert = null;
     this.annulerDemande();
@@ -230,6 +233,10 @@ class Lecteur extends HTMLElement {
     return this.aPlacer || this.video.currentTime || this.perdue;
   }
 
+  // Une file demandée et pas encore arrivée ne remplace pas ce que
+  // l’utilisateur a choisi depuis : chacune de ses commandes de lecture
+  // (lecture, pause, déplacement, autre vidéo) passe par ici. Ce qui arrive
+  // tout seul, comme la fin d’un décompte, n’y passe pas.
   annulerDemande() {
     demande?.controle.abort();
     demande = null;
@@ -237,6 +244,7 @@ class Lecteur extends HTMLElement {
 
   jouer() {
     const { numero } = this;
+    this.voulue = true;
     const p = this.video.play();
     if (!p) return;
     p.catch((e) => {
@@ -246,14 +254,44 @@ class Lecteur extends HTMLElement {
   }
 
   basculer() {
+    const v = this.video;
+    if (v.error || v.paused || v.ended) this.relancer();
+    else this.suspendre();
+  }
+
+  // Demander la lecture. Recommencer pendant qu’elle se prépare ne change rien.
+  relancer() {
+    this.annulerDemande();
     if (this.video.error) {
       this.video.removeAttribute("src"); // redemandée, à la position perdue
       const { perdue } = this;
       this.charger({ ...this.ouverte, position: perdue });
       this.file?.actualiser();
-      this.jouer();
-    } else if (this.video.paused || this.video.ended) this.jouer();
-    else this.video.pause();
+    }
+    this.jouer();
+  }
+
+  suspendre() {
+    this.annulerDemande();
+    this.voulue = false;
+    this.video.pause();
+  }
+
+  // Lecture et Pause du clavier ou du casque : sans cela, le navigateur agit
+  // seul sur la vidéo, et rien ne dit que c’est une commande.
+  touchesMultimedias(play, pause) {
+    try {
+      navigator.mediaSession?.setActionHandler("play", play);
+      navigator.mediaSession?.setActionHandler("pause", pause);
+    } catch {
+      /* touche inconnue de ce navigateur */
+    }
+  }
+
+  // Déplacement voulu par l’utilisateur.
+  deplacer(t) {
+    this.annulerDemande();
+    this.aller(t);
   }
 
   aller(t) {
@@ -329,9 +367,9 @@ class Lecteur extends HTMLElement {
   toucheBarre(ev) {
     const t = this.video.currentTime;
     const sauts = { ArrowLeft: -PAS, ArrowRight: PAS, ArrowDown: -PAS, ArrowUp: PAS, PageDown: -60, PageUp: 60 };
-    if (ev.key in sauts) this.aller(t + sauts[ev.key]);
-    else if (ev.key === "Home") this.aller(0);
-    else if (ev.key === "End") this.aller(this.video.duration);
+    if (ev.key in sauts) this.deplacer(t + sauts[ev.key]);
+    else if (ev.key === "Home") this.deplacer(0);
+    else if (ev.key === "End") this.deplacer(this.video.duration);
     else return false;
     return true;
   }
@@ -371,18 +409,18 @@ class Lecteur extends HTMLElement {
         this.basculer();
         break;
       case "ArrowLeft":
-        this.aller(v.currentTime - PAS);
+        this.deplacer(v.currentTime - PAS);
         break;
       case "ArrowRight":
-        this.aller(v.currentTime + PAS);
+        this.deplacer(v.currentTime + PAS);
         break;
       case "j":
       case "J":
-        this.aller(v.currentTime - PAS_LONG);
+        this.deplacer(v.currentTime - PAS_LONG);
         break;
       case "l":
       case "L":
-        this.aller(v.currentTime + PAS_LONG);
+        this.deplacer(v.currentTime + PAS_LONG);
         break;
       case "ArrowUp":
         if (this.mode !== "grand") return;
@@ -565,18 +603,27 @@ function lecteur() {
   return el;
 }
 
-// Une seule demande à la fois : la plus récente. Lire une vidéo, rétablir une
-// file ou fermer le lecteur abandonne aussi celle qui attend.
+// Une seule demande à la fois : la plus récente. Une commande de lecture ou la
+// fermeture du lecteur abandonne celle qui attend (annulerDemande). Le délai
+// couvre tout : scripts, feuille de style et liste ; ce qui arrive après
+// l’abandon ne lance rien.
 async function lancerFile(cible, adresse) {
   if (demande?.adresse === adresse) return; // double clic
   demande?.controle.abort();
   const moi = (demande = { adresse, controle: new AbortController() });
+  const { signal } = moi.controle;
+  const abandon = new Promise((_, rejeter) => signal.addEventListener("abort", () => rejeter(signal.reason), { once: true }));
   const delai = setTimeout(() => moi.controle.abort(), ATTENTE_FILE);
+  const preparation = async () => {
+    const [{ demander }, { Enchainement, preparer }] = await Promise.all([import("./file.js"), import("./enchainement.js")]);
+    const [file] = await Promise.all([demander(adresse, signal), preparer()]);
+    return { file, Enchainement };
+  };
   cible.setAttribute("aria-busy", "true");
   try {
-    const [{ demander }, { Enchainement, preparer }] = await Promise.all([import("./file.js"), import("./enchainement.js")]);
-    const [file] = await Promise.all([demander(adresse, moi.controle.signal), preparer()]);
+    const { file, Enchainement } = await Promise.race([preparation(), abandon]);
     if (demande !== moi) return;
+    demande = null; // arrivée
     const l = lecteur();
     l.file ??= new Enchainement(l);
     l.file.lancer(file);

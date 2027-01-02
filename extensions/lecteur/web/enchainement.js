@@ -161,14 +161,13 @@ export class Enchainement {
 
   lit() {
     this.echecs = 0;
-    if (this.attendUnClic) this.masquerCarte();
+    if (this.carteArret) this.masquerCarte();
   }
 
   // Le navigateur a refusé de lancer la lecture sans un clic.
   refuse() {
     if (!this.file) return;
-    this.montrerCarte({ texte: "Lecture automatique refusée par le navigateur", titre: this.file.element.titre, boutons: [["Lire", () => this.lecteur.jouer()]] });
-    this.attendUnClic = true;
+    this.montrerCarte({ texte: "Lecture automatique refusée par le navigateur", titre: this.file.element.titre, boutons: [["Lire", () => this.lecteur.relancer()]], arret: true });
   }
 
   // Le navigateur dit seulement « pas lu » : le serveur dit si le fichier
@@ -189,15 +188,20 @@ export class Enchainement {
     }
     if (statut === 0 || statut >= 500) {
       lecteur.dire("Le fichier n’a pas pu être chargé depuis Mosaune.");
-      this.montrerCarte({ texte: "La file est arrêtée : Mosaune ne répond pas", titre: element.titre, boutons: [["Réessayer", () => lecteur.basculer()]] });
+      this.montrerCarte({ texte: "La file est arrêtée : Mosaune ne répond pas", titre: element.titre, boutons: [["Réessayer", () => lecteur.relancer()]], arret: true });
       return;
     }
     const absent = statut >= 400;
     if (absent) lecteur.dire("Ce fichier est introuvable.");
     const raison = absent ? "Fichier introuvable" : "Format non lu par ce navigateur";
+    // En pause (file rétablie) : rien ne part tout seul.
+    if (!lecteur.voulue) {
+      this.montrerCarte({ texte: raison, titre: element.titre, arret: true });
+      return;
+    }
     if (++this.echecs >= ECHECS || !file.suivant) {
       const fin = file.suivant ? "La file est arrêtée : trois vidéos de suite n’ont pas pu être lues" : `${raison}. La file est terminée`;
-      this.montrerCarte({ texte: fin, titre: element.titre });
+      this.montrerCarte({ texte: fin, titre: element.titre, arret: true });
     } else if (absent) {
       this.aller(file.place + 1, { suite: true });
       this.montrerCarte({ texte: "Fichier introuvable, passé", titre: element.titre, duree: ANNONCE });
@@ -213,7 +217,10 @@ export class Enchainement {
   aller(place, { suite = false, garder = false } = {}) {
     this.annulerDecompte();
     this.masquerCarte();
-    if (!suite) this.echecs = 0;
+    if (!suite) {
+      this.lecteur.annulerDemande();
+      this.echecs = 0;
+    }
     const e = this.file.aller(place);
     this.lecteur.charger({ ...e, relire: !garder });
     this.actualiser();
@@ -242,12 +249,11 @@ export class Enchainement {
     const voulue = this.avant;
     if (!voulue) return;
     this.avant = null;
-    this.lecteur.annulerDemande();
     this.mettreDeCote();
     this.masquerCarte();
     this.echecs = 0;
     this.file = voulue.file;
-    this.lecteur.video.pause();
+    this.lecteur.suspendre();
     this.lecteur.charger({ ...this.file.element, position: voulue.position, relire: true });
     this.actualiser();
     this.lecteur.boutons.lecture.focus({ preventScroll: true });
@@ -266,7 +272,7 @@ export class Enchainement {
       element: suivant,
       boutons: [
         ["Lire maintenant", () => this.suivant()],
-        ["Annuler", () => this.annulerDecompte()],
+        ["Annuler", () => (this.lecteur.annulerDemande(), this.annulerDecompte())],
       ],
     });
     this.enDecompte = true;
@@ -285,8 +291,11 @@ export class Enchainement {
     if (this.enDecompte) this.masquerCarte();
   }
 
-  montrerCarte({ texte, reste, titre, element, boutons = [], duree }) {
+  // arret : la carte dit pourquoi rien ne joue, et disparaît dès que la
+  // lecture reprend. Les autres avis restent jusqu’à leur terme.
+  montrerCarte({ texte, reste, titre, element, boutons = [], duree, arret = false }) {
     this.masquerCarte();
+    this.carteArret = arret;
     const actions = boutons.map(([nom, action], i) => {
       const b = creer("button", { part: i ? "bouton-carte" : "bouton-carte bouton-principal", texte: nom });
       b.addEventListener("click", action);
@@ -303,7 +312,7 @@ export class Enchainement {
   masquerCarte() {
     for (const m of this.minuteries.splice(0)) clearInterval(m);
     this.enDecompte = false;
-    this.attendUnClic = false;
+    this.carteArret = false;
     if (this.carte.hidden) return;
     const focus = this.carte.contains(this.lecteur.shadowRoot.activeElement);
     this.carte.hidden = true;
