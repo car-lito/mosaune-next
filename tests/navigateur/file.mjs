@@ -94,7 +94,8 @@ try {
   const enPlace = (nom, rang, quoi) => page.jusqua(`${V}.getAttribute("src").endsWith("${id(nom)}") && ${o(".titre")}.textContent.startsWith("${nom}${rang}")`, quoi, 10000, `${o(".titre")}.textContent`);
   const joue = (nom, rang, quoi) => enPlace(nom, rang, quoi).then(() => page.jusqua(`!${V}.paused && !${V}.ended && ${V}.currentTime > 0`, `${quoi} : en lecture`));
   const mode = (m) => page.jusqua(`${L}?.mode === "${m}"`, `mode ${m}`);
-  const finir = () => page.eval(`(${V}.currentTime = ${V}.duration - 0.4, true)`);
+  // La durée n’est connue qu’une fois la vidéo ouverte.
+  const finir = () => page.jusqua(`${V}.readyState > 0 && (${V}.currentTime = ${V}.duration - 0.4, true)`, "vidéo ouverte, près de la fin");
   const touche = async (key, modifiers = 0) => {
     for (const type of ["keyDown", "keyUp"]) await page.envoyer("Input.dispatchKeyEvent", { type, key, modifiers, windowsVirtualKeyCode: key.toUpperCase().charCodeAt(0) });
   };
