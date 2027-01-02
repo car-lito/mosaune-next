@@ -83,6 +83,12 @@ func ValidSecretFile(name string) bool { return secretFile.MatchString(name) }
 //	data-titre  the title shown by the player
 //	data-type   the MIME type of the file, when known
 //
+// While that film is the one open, the element follows it: the attribute
+// data-mosaune-lecture is "en-cours" or "en-pause", its aria-label and its
+// title, when it has them, say what a click does, and a click pauses or
+// resumes. Finished, failed or closed, the element is again as the page made
+// it.
+//
 // The page must also load the kernel's /noyau/mosaune.js and
 // /noyau/theme.css: the player keeps playing in a strip at the bottom while
 // the user moves through Mosaune, and follows the theme tokens.

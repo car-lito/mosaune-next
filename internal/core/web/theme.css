@@ -88,6 +88,7 @@
   --mosaune-icone-musique: url("icones/musique.svg");
   --mosaune-icone-reglages: url("icones/reglages.svg");
   --mosaune-icone-lecture: url("icones/lecture.svg");
+  --mosaune-icone-pause: url("icones/pause.svg");
   --mosaune-icone-note: url("icones/note.svg");
   --mosaune-icone-lien: url("icones/lien.svg");
   --mosaune-icone-retour: url("icones/retour.svg");
@@ -287,6 +288,9 @@ html[data-mosaune-script] .mosaune-contenu[data-mosaune-preparation]:not([data-m
 [data-icone="musique"] { --icone: var(--mosaune-icone-musique); }
 [data-icone="reglages"] { --icone: var(--mosaune-icone-reglages); }
 [data-icone="lecture"] { --icone: var(--mosaune-icone-lecture); }
+[data-icone="pause"],
+[data-mosaune-lecture="en-cours"][data-icone="lecture"],
+[data-mosaune-lecture="en-cours"] [data-icone="lecture"] { --icone: var(--mosaune-icone-pause); }
 [data-icone="note"] { --icone: var(--mosaune-icone-note); }
 [data-icone="lien"] { --icone: var(--mosaune-icone-lien); }
 [data-icone="retour"] { --icone: var(--mosaune-icone-retour); }
@@ -1260,6 +1264,9 @@ html[data-mosaune-lecteur="bandeau"] .mosaune-pied-fixe { bottom: calc(var(--lec
   height: calc(var(--taille, 4rem) * 0.42);
   margin-left: calc(var(--taille, 4rem) * 0.03);
 }
+/* La pause est déjà centrée. */
+[data-mosaune-lecture="en-cours"].mosaune-rond-lecture::before,
+[data-mosaune-lecture="en-cours"] .mosaune-rond-lecture::before { margin-left: 0; }
 .mosaune .mosaune-rond-lecture:hover {
   background: color-mix(in srgb, var(--mosaune-accent) 85%, var(--mosaune-texte));
 }

@@ -1,6 +1,7 @@
 Icônes de ce dossier : MingCute (https://github.com/Richard9394/MingCute),
 reprises sans modification du tracé, sous la licence Apache 2.0 ci-dessous.
-Exception : reglages.svg, dessiné pour Mosaune.
+Exceptions, dessinées pour Mosaune : bas.svg, coche.svg, grille-*.svg,
+liste.svg, pause.svg et reglages.svg.
 
 
                                  Apache License

@@ -14,6 +14,7 @@ Le lecteur est une extension à part, `lecteur` (`extensions/lecteur`). Elle fou
   - réduction dans un bandeau ;
   - fermeture.
 - **Bandeau** : en changeant de page dans Mosaune, la vidéo continue en bas de l’écran, avec un aperçu, le titre, la position, la lecture et la pause. Cliquer l’aperçu rouvre la vidéo en grand au même instant. C’est le même élément vidéo qui continue : rien n’est rechargé.
+- **Boutons de la page** : ceux du film ouvert suivent la lecture réelle. En cours, le triangle devient deux barres et un clic met en pause ; en pause, un clic reprend. Le lecteur ne change pas de place : le bandeau reste un bandeau. Film fini, en erreur ou lecteur fermé : ils redeviennent « Lire », qui ouvre la vidéo en grand. Les boutons des autres films restent « Lire ».
 - **Clavier** :
   - Espace ou K : lecture et pause ;
   - ← et → : 5 secondes en arrière ou en avant ;
@@ -107,6 +108,7 @@ Chaque option ne s’affiche que si elle a un effet réel sur le média et l’a
 
 ## Essais
 
+- `node tests/navigateur/lecture.mjs [navigateur]` : boutons de la page et état réel, avec deux films synthétiques : fiche du film en cours, autre fiche, retour arrière, bandeau, fin, erreur, fermeture.
 - `go test ./...` : routes du lecteur, du fichier servi par plages (`Range`) et des capacités entre extensions. `internal/extension/media_test.go` vérifie, avec une limite réduite à 300 ms, qu’un transfert lent mais actif n’est pas coupé (fichier entier et plage), que le même transfert sans `ServeMedia` l’est, qu’un client qui ne lit plus est abandonné et qu’une annulation, côté client ou côté serveur, arrête l’envoi.
 - `node tests/navigateur/lecteur.mjs <adresse> [navigateur]` : parcours complet dans un vrai navigateur sans fenêtre, piloté par son protocole de débogage, sans dépendance :
   - Films installe le lecteur ;

@@ -35,7 +35,7 @@ Chaque couleur peut être donnée pour les deux modes avec `light-dark(clair, so
 | Fenêtres | `--mosaune-voile` (derrière une fenêtre ouverte) |
 | Formes | `--mosaune-rayon`, `--mosaune-rayon-bouton`, `--mosaune-rayon-carte`, `--mosaune-rayon-affiche`, `--mosaune-espace`, `--mosaune-marge`, `--mosaune-ombre`, `--mosaune-affiche-largeur`, `--mosaune-portrait-taille` ; facultatifs : `--mosaune-rayon-lecture`, `--mosaune-rayon-portrait` (rond par défaut), `--mosaune-fond-opacite` (image de fond d’une fiche) |
 | Jaquettes sans affiche | `--mosaune-jaquette-0` à `--mosaune-jaquette-5`, `--mosaune-jaquette-texte` |
-| Icônes | `--mosaune-icone-rubrique` (générique), `-accueil`, `-films`, `-series`, `-musique`, `-reglages`, `-lecture`, `-note`, `-lien`, `-retour`, `-modifier`, `-fermer`, `-present`, `-barre-reduire`, `-barre-ouvrir`, `-recherche`, `-filtre`, `-ajouter`, `-gauche`, `-droite`, `-bas`, `-coche`, `-grille-petite`, `-grille-moyenne`, `-grille-grande`, `-liste` |
+| Icônes | `--mosaune-icone-rubrique` (générique), `-accueil`, `-films`, `-series`, `-musique`, `-reglages`, `-lecture`, `-pause`, `-note`, `-lien`, `-retour`, `-modifier`, `-fermer`, `-present`, `-barre-reduire`, `-barre-ouvrir`, `-recherche`, `-filtre`, `-ajouter`, `-gauche`, `-droite`, `-bas`, `-coche`, `-grille-petite`, `-grille-moyenne`, `-grille-grande`, `-liste` |
 | Logo | `--mosaune-logo` : fond CSS (par exemple `url(…) center / cover`) qui remplace la marque dessinée |
 | Lecteur vidéo | `--mosaune-video-*`, `--lecteur-*` : voir [lecteur.md](lecteur.md) |
 

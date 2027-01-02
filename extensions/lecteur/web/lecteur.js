@@ -9,6 +9,12 @@
 // « Réduire » ou un changement de page la place dans un bandeau en bas ;
 // cliquer l’aperçu la rouvre en grand, au même instant : c’est le même
 // élément <video> qui continue.
+//
+// Les éléments de la vidéo ouverte suivent son état réel : ils portent
+// data-mosaune-lecture="en-cours" ou "en-pause" (le thème en tire l’icône),
+// leur nom (aria-label, et title s’ils en ont un) dit ce que fait un clic, et
+// ce clic met en pause ou reprend, sans changer la place du lecteur. Vidéo
+// finie, en erreur ou fermée : ils redeviennent tels que la page les a faits.
 
 const base = new URL(".", import.meta.url);
 const CLE_VOLUME = "mosaune.lecteur.volume";
@@ -121,6 +127,7 @@ class Lecteur extends HTMLElement {
 
   // Un élément personnalisé ne reçoit ses attributs qu’une fois inséré.
   connectedCallback() {
+    lecteurOuvert = this;
     this.etatLecture();
     this.etatPosition();
     this.etatVolume();
@@ -137,6 +144,8 @@ class Lecteur extends HTMLElement {
     document.removeEventListener("fullscreenchange", this.surPleinEcran);
     document.removeEventListener("keydown", this.surTouche);
     delete document.documentElement.dataset.mosauneLecteur;
+    lecteurOuvert = null;
+    accorderBoutons();
   }
 
   get mode() {
@@ -152,9 +161,17 @@ class Lecteur extends HTMLElement {
     this.activite();
   }
 
-  lire({ src, titre, type }) {
-    const adresse = new URL(src, location.href).href;
-    if (this.video.currentSrc !== adresse && this.video.getAttribute("src") !== adresse) {
+  // L’état d’une adresse, tel que les boutons de la page le montrent :
+  // "en-cours", "en-pause", ou null quand un clic doit (re)lancer la vidéo.
+  etatDe(adresse) {
+    const v = this.video;
+    if (v.getAttribute("src") !== adresse || v.error || v.ended) return null;
+    return v.paused ? "en-pause" : "en-cours";
+  }
+
+  lire({ adresse, titre, type }) {
+    // Après une erreur, la même adresse est redemandée.
+    if (this.video.getAttribute("src") !== adresse || this.video.error) {
       this.message.hidden = true;
       this.removeAttribute("erreur");
       this.video.src = adresse;
@@ -342,6 +359,7 @@ class Lecteur extends HTMLElement {
     const enCours = !this.video.paused && !this.video.ended;
     this.toggleAttribute("en-lecture", enCours);
     this.boutons.lecture.setAttribute("aria-label", enCours ? "Pause" : "Lecture");
+    accorderBoutons();
     this.activite();
   }
 
@@ -409,6 +427,51 @@ class Lecteur extends HTMLElement {
   }
 }
 
+// ——— Boutons de la page ———
+
+let lecteurOuvert = null;
+
+// Par élément : l’adresse de sa vidéo, lue quand sa page arrive (l’adresse du
+// document peut changer avant qu’elle ne parte), et les noms donnés par la
+// page. Un nom changé depuis par la page remplace celui qui est retenu.
+const connus = new WeakMap();
+const NOMS = ["aria-label", "title"];
+
+function connu(el) {
+  let c = connus.get(el);
+  if (!c || c.src !== el.dataset.src) {
+    c = { src: el.dataset.src, adresse: new URL(el.dataset.src, location.href).href, noms: c?.noms || {} };
+    connus.set(el, c);
+  }
+  return c;
+}
+
+function nommer(el, noms, etat) {
+  const court = el.hasAttribute("title");
+  const titre = el.dataset.titre || "la vidéo";
+  const voulu = etat === "en-cours" ? (court ? "Pause" : `Mettre en pause ${titre}`) : court ? "Reprendre" : `Reprendre ${titre}`;
+  for (const a of NOMS) {
+    const vu = el.getAttribute(a);
+    if (vu === null) continue;
+    if (!noms[a] || vu !== noms[a].pose) noms[a] = { page: vu };
+    const nom = (noms[a].pose = etat ? voulu : noms[a].page);
+    if (nom !== vu) el.setAttribute(a, nom);
+  }
+}
+
+function accorderBoutons() {
+  for (const el of document.querySelectorAll("[data-mosaune-lire]")) {
+    const c = connu(el);
+    const etat = lecteurOuvert?.etatDe(c.adresse) || null;
+    if (etat) el.dataset.mosauneLecture = etat;
+    else delete el.dataset.mosauneLecture;
+    nommer(el, c.noms, etat);
+  }
+}
+// La page est en place, mais pas encore montrée.
+document.addEventListener("mosaune:page", accorderBoutons);
+accorderBoutons();
+
 if (!customElements.get("mosaune-lecteur")) customElements.define("mosaune-lecteur", Lecteur);
 
 function lecteur() {
@@ -426,5 +489,7 @@ document.addEventListener("click", (ev) => {
   const cible = ev.target instanceof Element ? ev.target.closest("[data-mosaune-lire]") : null;
   if (!cible || ev.defaultPrevented) return;
   ev.preventDefault();
-  lecteur().lire({ src: cible.dataset.src, titre: cible.dataset.titre, type: cible.dataset.type });
+  const { adresse } = connu(cible);
+  if (lecteurOuvert?.etatDe(adresse)) lecteurOuvert.basculer();
+  else lecteur().lire({ adresse, titre: cible.dataset.titre, type: cible.dataset.type });
 });
